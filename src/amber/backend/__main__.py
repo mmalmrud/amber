@@ -13,6 +13,7 @@ from amber.backend.controller import Controller
 from amber.backend.inputs import EvdevInputs, MockInputs
 from amber.backend.wm import Desktop
 from amber.backend.mpd import MockMpd, MpdService
+from amber.backend.spotify import SoloistClient
 
 
 def build(mock: bool) -> Controller:
@@ -23,7 +24,8 @@ def build(mock: bool) -> Controller:
         ctrl.inputs = MockInputs(ctrl.on_input)
     else:
         ctrl = Controller(CamillaClient(svc["camilla_host"], svc["camilla_port"]), MpdService(svc["mpd_host"], svc["mpd_port"]),
-                          desktop=Desktop(settings.effective))
+                          desktop=Desktop(settings.effective),
+                          spotify=SoloistClient("127.0.0.1", cfg["spotify"]["ws_port"]) if cfg["spotify"]["enabled"] else None)
         ctrl.inputs = EvdevInputs(ctrl.on_input)
     return ctrl
 

@@ -9,7 +9,7 @@ import pwd
 import sys
 from pathlib import Path
 
-from . import apt, binaries, boot_config, finish, preflight, settings_step, system_files, users
+from . import apt, binaries, boot_config, finish, preflight, settings_step, soloist, system_files, users
 from .context import Context, StepError, out
 
 STEPS = [
@@ -19,6 +19,7 @@ STEPS = [
     ("users", users),
     ("settings", settings_step),
     ("system files", system_files),
+    ("soloist", soloist),
     ("boot config", boot_config),
 ]
 

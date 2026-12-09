@@ -1,0 +1,11 @@
+[Unit]
+Description=Amber: weekly Spotify Soloist update (builds expire after 90 days)
+
+[Timer]
+OnBootSec=5min
+OnCalendar=weekly
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,6 +1,7 @@
 """Copy every file under system/ to the same path under / (templates), manage units."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from .context import Context, StepError
@@ -9,6 +10,8 @@ from . import settings_step
 BEGIN, END = "# BEGIN amber", "# END amber"
 SPECIAL = ("boot-config.block", "boot-overlays")   # handled by boot_config.py
 HOME_DIRS = ["music", ".config/mpd/playlists"]
+# our own user units (system/home/.config/systemd/user): enabled by symlink, as `systemctl --user enable` would
+OWN_USER_UNITS = {"amber-soloist.service": "default.target.wants", "amber-soloist-update.timer": "timers.target.wants"}
 GLOBAL_USER_UNITS = ["mpd.service", "pipewire.socket", "pipewire-pulse.socket",
                      "wireplumber.service"]
 
@@ -46,6 +49,10 @@ def action_for(rel: str, ctx: Context):
         ctx.restart.add("systemd-journald.service")
     elif rel.startswith("etc/dconf/db/"):
         ctx.dconf_update = True
+    elif rel.startswith("home/.config/systemd/user/"):
+        ctx.user_units_changed = True
+        if name in OWN_USER_UNITS:                    # not the oneshot update service: restarting it would run an update
+            ctx.user_restart.add(name)
     elif rel.startswith("home/.config/mpd/"):
         ctx.user_restart.add("mpd.service")
     elif rel.startswith(("home/.config/pipewire/", "home/.config/wireplumber/")):
@@ -60,12 +67,48 @@ def startup_gain_db(audio: dict) -> str:
     return str(min(float(audio.get("startup_volume_db", -40.0)), STARTUP_GAIN_CEILING_DB))
 
 
+def shell_quote(value: str) -> str:
+    """value as one POSIX-shell single-quoted word."""
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def systemd_quote(value: str) -> str:
+    """Text for use inside "..." in a unit's ExecStart: escape the characters systemd treats specially."""
+    return (value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$")
+            .replace("\n", " "))
+
+
+def enable_own_user_units(ctx: Context) -> list[str]:
+    """`systemctl --user enable` equivalent that needs no user bus: the .wants symlinks."""
+    changes = []
+    udir = ctx.target(ctx.home / ".config/systemd/user")
+    for unit, wants in OWN_USER_UNITS.items():
+        if not (udir / unit).is_file():
+            continue
+        link = udir / wants / unit
+        if link.is_symlink() and os.readlink(link) == f"../{unit}":
+            continue
+        changes.append(f"enable user unit {unit}")
+        if not ctx.check:
+            link.parent.mkdir(parents=True, exist_ok=True)
+            if link.is_symlink() or link.exists():
+                link.unlink()
+            link.symlink_to(f"../{unit}")
+            ctx.user_units_changed = True
+            ctx.user_restart.add(unit)
+    return changes
+
+
 def run(ctx: Context) -> list[str]:
     changes = []
     base = ctx.repo / "system"
     audio = settings_step.effective(ctx).get("audio", {})
+    spotify = settings_step.effective(ctx).get("spotify", {})
     extra = {"AMBER_SAMPLE_RATE": str(audio.get("sample_rate", 48000)),
-             "AMBER_STARTUP_GAIN_DB": startup_gain_db(audio)}
+             "AMBER_STARTUP_GAIN_DB": startup_gain_db(audio),
+             "AMBER_SPOTIFY_NAME": systemd_quote(str(spotify.get("device_name", "Amber"))),
+             "AMBER_SPOTIFY_PORT": str(spotify.get("ws_port", 9090)),
+             "AMBER_USER_AGENT": shell_quote(str(settings_step.effective(ctx).get("apps", {}).get("user_agent", "mobile")))}
 
     for src in sorted(p for p in base.rglob("*") if p.is_file()):
         rel = src.relative_to(base).as_posix()
@@ -91,6 +134,7 @@ def run(ctx: Context) -> list[str]:
         if ctx.ensure_dir(ctx.home / d):
             changes.append(f"mkdir ~/{d}")
 
+    changes += enable_own_user_units(ctx)
     changes += dconf(ctx)
     changes += units(ctx)
     return changes

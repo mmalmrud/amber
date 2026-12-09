@@ -59,6 +59,7 @@ export function showCover(canvas, url, progressive) {
   const ph = placeholder();
   if (!url) return run(ph);
   const img = new Image();
+  if (/^https?:/i.test(url) && new URL(url).origin !== location.origin) img.crossOrigin = 'anonymous';   // e.g. Spotify's CDN: keep the canvas readable
   img.onload = () => my === token && run(img);
   img.onerror = () => my === token && run(ph);
   img.src = url;

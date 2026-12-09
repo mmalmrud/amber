@@ -172,11 +172,11 @@ def test_settings_edits_round_trip(page, backend):
     page.get_by_text("BACK").click()
     page.get_by_text("AUDIO SETTINGS").click()
     row(page, "audio.sample_rate").locator("button.arr").last.click()
-    wait_for(lambda: saved(data)["audio"]["sample_rate"] == 96000, "sample rate 96000")
+    wait_for(lambda: saved(data)["audio"]["sample_rate"] == 48000, "sample rate 48000")
     shot(page, "sys-audio")
     page.get_by_text("BACK").click()
     page.get_by_text("AUDIO SETTINGS").click()
-    row(page, "audio.sample_rate").locator("button.arr").first.click()   # back to 48000 for the following tests
+    row(page, "audio.sample_rate").locator("button.arr").first.click()   # back to the 44100 default for the following tests
     wait_for(lambda: "sample_rate" not in saved(data).get("audio", {}), "sample rate back to the default (override dropped)")
 
 

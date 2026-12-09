@@ -60,7 +60,7 @@ def test_two_runs_with_real_core(real_core_env, capsys):
     shell = (home / "amber/shell.sh").read_text()
     assert "--app=http://127.0.0.1:8080/" in shell and "--ozone-platform=wayland" in (home / "amber/chromium.sh").read_text()
     assert 'device.name = "~alsa_card.*"' in (home / "wireplumber/wireplumber.conf.d/51-amber.conf").read_text()
-    assert "default.clock.rate          = 48000" in (home / "pipewire/pipewire.conf.d/50-amber-loopback.conf").read_text()
+    assert "default.clock.rate          = 44100" in (home / "pipewire/pipewire.conf.d/50-amber-loopback.conf").read_text()
     for unit in ("amber-backend", "camilladsp"):
         assert (env.root / f"etc/systemd/system/{unit}.service").exists()
     assert 'subject.user == "pi"' in (env.root / "etc/polkit-1/rules.d/50-amber-power.rules").read_text()

@@ -209,7 +209,7 @@
     "tap": "post"
   },
   "audio": {
-    "sample_rate": 48000,
+    "sample_rate": 44100,
     "resampler": "balanced",
     "dither": "tpdf",
     "output_bits": 24,
@@ -280,15 +280,17 @@
   "apps": {
     "_comment": "Chromium --app windows driven through sway. app_id patterns are regexes matched (re.search) against the sway app_id; Chromium names them chrome-<host>__<path>-<profile>.",
     "launcher": "~/.config/amber/chromium.sh",
+    "user_agent": "mobile",
     "extension_id": "ggfldpaebcoockdlebljbhbnhajlcegj",
     "shell": {
       "app_id": "^chrome-127\\.0\\.0\\.1__"
     },
     "spotify": {
+      "mode": "soloist",
       "url": "https://open.spotify.com/",
       "app_id": "^chrome-open\\.spotify\\.com__",
       "filter": "grayscale(1) sepia(1) saturate(4) hue-rotate(-15deg)",
-      "zoom": 1.5,
+      "zoom": 1.0,
       "zoom_mode": "tabs",
       "osk_on_focus": true
     },
@@ -296,5 +298,10 @@
       "url": "https://www.youtube.com/tv",
       "app_id": "^chrome-www\\.youtube\\.com__"
     }
+  },
+  "spotify": {
+    "enabled": true,
+    "device_name": "Amber",
+    "ws_port": 9090
   }
 }

@@ -1,6 +1,6 @@
 # Amber
 
-A DIY Raspberry Pi 5 hifi streamer. Players (NAS via MPD, Spotify web player, Bluetooth, YouTube) play into
+A DIY Raspberry Pi 5 hifi streamer. Players (NAS via MPD, Spotify via Soloist, Bluetooth, YouTube) play into
 PipeWire, an ALSA loopback feeds CamillaDSP (EQ, crossover/sub, headphone switching, volume), which drives a
 HiFiBerry DAC8x. A small Python backend controls it all; the UI is a 960x544 web shell shown by Chromium in
 kiosk mode on a touch panel, with a rotary encoder for volume. Design: `docs/ARCHITECTURE.md`, mockups in
@@ -25,12 +25,39 @@ cd ~/amber && git pull --ff-only && ./install.sh
 
 ## Spotify on the player
 
-Tap SRC, then SPOTIFY: Spotify's web player opens full screen in amber colours. Tap the login fields; the on-screen
-keyboard appears (or use the KBD button, bottom right of the header or on the Spotify page). Log in once, the
-session lives in the shared Chromium profile. HOME (or an encoder long-press) returns to the Amber shell.
+Spotify plays through Soloist, Spotify's official headless Connect client (needs Spotify Premium). The Pi shows up as a
+Spotify Connect device ("Amber", setting `spotify.device_name`); the Amber UI shows the track, cover and transport.
+
+1. Create an API key at <https://developer.spotify.com/dashboard/soloist>.
+2. `./install.sh` asks for it once (input hidden) and stores it in `data/secrets/soloist.env` (mode 600, gitignored; never
+   committed or logged). With `--yes` and no key, Spotify is skipped with a warning; add the key later by running
+   `./install.sh` again (or write `SOLOIST_API_KEY=<key>` into that file).
+3. The installer downloads Soloist from Spotify's CDN onto the Pi (`~/.local/bin/soloist`; the binary is never part of this
+   repo, per Spotify's terms) and enables the user unit `amber-soloist.service`.
+4. First pairing: open any Spotify app on the same network, tap the Connect devices button and choose "Amber". The session
+   is kept in `~/.local/share/soloist`. Playing from the app selects SPOTIFY on the player; SRC > SPOTIFY shows a hint
+   until browsing arrives.
+
+Soloist builds expire 90 days after their build date, so `amber-soloist-update.timer` (weekly and 5 min after boot) runs
+`python -m amber.soloist_update`: it downloads the current build, installs it atomically when it differs, and restarts
+Soloist when nothing is playing (or when the running build has less than 7 days left); an expired build (exit status 10)
+triggers the update at once. Status: `.venv/bin/python -m amber.soloist_update --status`, logs:
+`journalctl --user -u amber-soloist -u amber-soloist-update`.
+
+Volume: Soloist is kept at 100 %; volume is applied in CamillaDSP. Moving the volume slider in the Spotify app is mapped to
+the DSP volume (`dB = min + (max - min) * (percent/100)^0.5` within the current output's limits) and Soloist is set back to
+100 %. The default sample rate is 44100 Hz (`audio.sample_rate`) so Spotify lossless and CD rips are not resampled.
+
+The old Chromium web player is still in the code: set `apps.spotify.mode` to `"webplayer"` (default `"soloist"`). Notes for it:
+tap the login fields; the on-screen
+keyboard appears (or use the KBD button in the header, or the small handle on the left edge of the Spotify page, which expands to KBD and HOME for 4 s). Log in once, the
+session lives in the shared Chromium profile. HOME (in that menu, or an encoder long-press) returns to the Amber shell.
 The keyboard is squeekboard with the Swedish layout (dconf default set by the installer); to change it, in the
 sway session run `gsettings set org.gnome.desktop.input-sources sources "[('xkb','us')]"` and restart squeekboard.
-Look and zoom: `apps.spotify.filter` / `apps.spotify.zoom` in `config/defaults.json` (or `data/settings.json`).
+Mobile UI: Chromium runs with an Android Chrome user agent built from the installed version (browser-wide, set in
+`chromium.sh`). `apps.user_agent`: `"mobile"` (default), `"desktop"` (no override; then raise `apps.spotify.zoom`, e.g. 1.5)
+or a literal UA string; re-run `install.sh` after changing it.
+Look and zoom: `apps.spotify.filter` / `apps.spotify.zoom` (default 1.0) in `config/defaults.json` (or `data/settings.json`).
 Screenshot for debugging: `ssh pi bash ~/amber/tools/screenshot.sh`, then `scp pi:/tmp/amber-shot.png .`.
 
 ## Develop (no Pi needed)

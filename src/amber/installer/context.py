@@ -40,6 +40,7 @@ class Context:
     requirements_changed: bool = False                # install.sh reinstalled the Python requirements
     settings_migrated: bool = False
     units_changed: bool = False
+    user_units_changed: bool = False                  # ~/.config/systemd/user changed: --user daemon-reload
     dconf_update: bool = False                        # /etc/dconf/db changed: run `dconf update`
     codename: str = ""
     warnings: list = field(default_factory=list)

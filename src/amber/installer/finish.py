@@ -65,6 +65,8 @@ def restart(ctx: Context) -> list[str]:
             ctx.warn(f"restart {u} failed: {r.err.strip()}")
     env = {"XDG_RUNTIME_DIR": f"/run/user/{ctx.uid}",
            "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{ctx.uid}/bus"}
+    if ctx.user_units_changed:
+        ctx.runner.run(["systemctl", "--user", "daemon-reload"], env=env)
     for u in user:
         r = ctx.runner.run(["systemctl", "--user", "restart", u], env=env)
         if r.rc != 0:
@@ -87,6 +89,8 @@ def write_state(ctx: Context, changed: bool):
         "reboot_needed": wanted_reboot,
         "boot_id": boot_id(ctx),
     }
+    if prev.get("soloist"):                      # written by the soloist step / timer, not ours to drop
+        state["soloist"] = prev["soloist"]
     if ctx.eeprom_pending:
         state["eeprom_pending"] = ctx.eeprom_pending
     path = ctx.data / "install-state.json"

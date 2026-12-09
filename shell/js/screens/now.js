@@ -85,7 +85,9 @@ export function createNow(ctx) {
     duration = n.duration || 0;
     if (k !== key) {
       key = k; typeTitle((n.title || 'NOTHING PLAYING').toUpperCase(), animate);
-      setMq(artist, (n.artist || '').toUpperCase()); setMq(album, (n.album || '').toUpperCase());
+      const hint = n.source === 'spotify' && !n.title && store.get('apps.spotify.mode') !== 'webplayer';   // until S3 brings browsing
+      setMq(artist, (hint ? 'CAST TO ' + (store.get('spotify.device_name') || 'Amber') + ' FROM THE SPOTIFY APP' : n.artist || '').toUpperCase());
+      setMq(album, (n.album || '').toUpperCase());
       coverUrl = undefined;                       // force a cover redraw for the new track
     }
     if (n.cover_url !== coverUrl) { coverUrl = n.cover_url; showCover(canvas, coverUrl, animate); }

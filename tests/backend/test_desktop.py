@@ -143,7 +143,7 @@ async def test_api_apps_spotify(env):
     try:
         r = await client.get("/api/apps/spotify", headers={"Origin": ext})
         body = await r.json()
-        assert body["zoom"] == 1.5 and "grayscale" in body["filter"] and set(body) == {"filter", "zoom", "zoom_mode", "osk_on_focus"}
+        assert body["zoom"] == ctrl.cfg["apps"]["spotify"]["zoom"] and "grayscale" in body["filter"] and set(body) == {"filter", "zoom", "zoom_mode", "osk_on_focus"}
         assert (await client.get("/api/apps/spotify", headers={"Origin": "https://evil.example"})).status == 403
         assert (await client.get("/api/apps/youtube", headers={"Origin": ext})).status == 404
     finally:

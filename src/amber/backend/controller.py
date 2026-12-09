@@ -11,6 +11,7 @@ import asyncio
 import copy
 import json
 import logging
+import re
 import subprocess
 import time
 from typing import Any, Callable
@@ -20,6 +21,7 @@ from amber.backend import state as state_store
 from amber.backend.camilla import AUX1, AUX2, AUX3
 from amber.backend.idle import IdleConfig, IdleMachine
 from amber.backend.mpd import empty_now
+from amber.backend.spotify import empty_spotify_now
 from amber.backend.volume import VolumeModel
 from amber.backend.wm import MockDesktop
 
@@ -32,6 +34,18 @@ AUDIO_HOLD_S = 5.0
 CLIP_HOLD_S = 3.0
 LOOP_BACKOFF_MAX_S = 10.0     # a failing background loop retries after 1, 2, 4 ... this many seconds
 POWEROFF_STEP_TIMEOUT_S = 3.0
+SPOTIFY_URI = re.compile(r"^spotify:[a-z]+(:[A-Za-z0-9_.-]+)+$")
+SPOTIFY_TRANSPORT = {"play": "play", "pause": "pause", "next": "skip_next", "prev": "skip_prev"}
+
+
+def percent_to_db(percent: float, min_db: float, max_db: float) -> float:
+    """Phone volume slider (0-100 %) -> dB: dB = min + (max - min) * (p/100)^0.5.
+    Perceptual-ish: the lower half of the slider covers the quiet 20 dB, 50 % is about 3/4 of the way up
+    the range in dB terms (-28 dB for -80..-6), 100 % is max_db (so the caps of the active output hold)."""
+    x = max(0.0, min(100.0, float(percent))) / 100.0
+    return min_db + (max_db - min_db) * x ** 0.5
+
+
 DSP_KEYS = ("dsp.", "sub.", "output.", "vu.", "audio.", "room_correction.")
 
 
@@ -58,8 +72,12 @@ class Controller:
     def __init__(self, camilla, mpd, *, clock: Callable[[], float] = time.monotonic, ramp_s: float = 0.45,
                  throttle_s: float = 0.1, dsp_min_interval_s: float = 0.2, state_delay_s: float = 1.0,
                  persist_delay_s: float = 1.0, poweroff_step_timeout_s: float = POWEROFF_STEP_TIMEOUT_S,
-                 poweroff: Callable[[], Any] | None = None, version: str | None = None, desktop: Any = None):
+                 poweroff: Callable[[], Any] | None = None, version: str | None = None, desktop: Any = None,
+                 spotify: Any = None):
         self.camilla, self.mpd = camilla, mpd
+        self.spotify = spotify                  # SoloistClient (or None: no Spotify)
+        if spotify is not None:
+            spotify.on_now, spotify.on_volume = self._on_spotify, self._on_spotify_volume
         self.desktop = desktop or MockDesktop()
         self.inputs: Any = None
         self.clock = clock
@@ -111,6 +129,8 @@ class Controller:
                        asyncio.create_task(self._tick_loop())]
         if self.inputs is not None:
             self._tasks.append(asyncio.create_task(self.inputs.run()))
+        if self.spotify is not None:
+            self._tasks.append(asyncio.create_task(self.spotify.run()))
 
     async def stop(self) -> None:
         for t in self._tasks:
@@ -120,6 +140,8 @@ class Controller:
         await self.writer.flush(self._persisted())
         await self.camilla.close()
         await self.mpd.close()
+        if self.spotify is not None:
+            await self.spotify.close()
 
     def _spawn(self, coro) -> None:
         t = asyncio.get_running_loop().create_task(coro)
@@ -149,7 +171,8 @@ class Controller:
                     "state": "idle" if self.idle.standby and self.dsp_state == "running" else self.dsp_state},
             "display": {"power": self.idle.power},
             "standby": self.idle.standby,
-            "services": {"camilladsp": bool(self.camilla.connected), "mpd": bool(self.mpd.connected), "bluetooth": False},
+            "services": {"camilladsp": bool(self.camilla.connected), "mpd": bool(self.mpd.connected), "bluetooth": False,
+                         "spotify": bool(getattr(self.spotify, "connected", False))},
             "hardware": {"dac_present": bool(cfg["hardware"]["dac_present"]),
                          "encoder": bool(getattr(self.inputs, "encoder", False)),
                          "headphone_detect": bool(getattr(self.inputs, "headphone_detect", False))},
@@ -371,7 +394,7 @@ class Controller:
         frag = await self.mpd.poll()
         if frag is not None:
             await self._on_mpd(frag)
-        elif self.now["playing"]:
+        elif self.now["playing"] and self.now["source"] == "nas":
             self.now["playing"] = False
             self.changed()
 
@@ -442,7 +465,60 @@ class Controller:
             await self.app_home()
 
     # ------------------------------------------------------------ commands
+    # ---- Spotify (Soloist)
+    async def _select_source(self, source: str) -> None:
+        """Switch source. Leaving Spotify pauses Soloist (it keeps its own session and would keep playing)."""
+        prev = self.now["source"]
+        if prev == source:
+            return
+        if prev == "spotify" and self.spotify is not None and self.now["playing"]:
+            await self.spotify.send("pause")
+        if source == "spotify":
+            self.now = {**empty_spotify_now(), **(self.spotify.now if self.spotify is not None else {}), "source": "spotify"}
+        else:
+            self.now = empty_now(source) if source != "nas" or prev == "spotify" else {**self.now, "source": "nas"}
+        self.save_state()
+        self.changed()
+
+    async def _on_spotify(self, frag: dict) -> None:
+        """Soloist reported its state. Playback starting selects Spotify as the source (and pauses MPD)."""
+        if self.now["source"] != "spotify":
+            if not frag["playing"]:
+                return
+            if self.now["source"] == "nas" and self.now["playing"]:
+                try:
+                    await self.mpd.command("pause")
+                except Exception as e:
+                    log.warning("could not pause MPD for Spotify: %s", e)
+            await self._select_source("spotify")
+        self.now = {**self.now, **frag, "source": "spotify"}
+        self.changed()
+        await self._update_playing()
+
+    async def _on_spotify_volume(self, percent: int) -> None:
+        """The phone moved Soloist's slider: apply it to CamillaDSP, then put Soloist back to 100 (no loop: 100 is ignored)."""
+        if percent == 100 or self.spotify is None:
+            return
+        v = self.volume
+        db = percent_to_db(percent, v.min_db(), v.max_db())
+        log.info("Spotify volume %d%% -> %.1f dB", percent, db)
+        await self.activity()
+        await self.set_volume(db)
+        await self.spotify.send("set_volume", volume=100)
+
+    async def _spotify_transport(self, action: str) -> None:
+        sp = self.spotify
+        if sp is None or not sp.connected:
+            self.toast("SPOTIFY NOT CONNECTED")
+            return
+        if action == "toggle":
+            action = "pause" if self.now["playing"] else "play"
+        await sp.send(SPOTIFY_TRANSPORT[action])
+
     async def transport(self, action: str) -> None:
+        if self.now["source"] == "spotify":
+            await self._spotify_transport(action)
+            return
         if self.now["source"] != "nas":
             log.info("transport %s for source %s: MPRIS control not implemented yet", action, self.now["source"])
             return
@@ -490,19 +566,39 @@ class Controller:
             self.event("volume", {"db": self.volume.db, "muted": self.volume.muted, "output": self.volume.output})
             self.changed()
             return None
-        if cmd.startswith("transport."):
+        if cmd.startswith("transport.") and cmd != "transport.seek":
             action = cmd.split(".", 1)[1]
             if action not in ("toggle", "play", "pause", "next", "prev"):
                 raise CommandError(f"unknown command {cmd}")
             await self.activity()
             await self.transport(action)
             return None
+        if cmd == "transport.seek":
+            position = float(a["position"])
+            if self.now["source"] != "spotify" or self.spotify is None or not self.spotify.connected:
+                raise CommandError("seek is only available for Spotify")
+            if position < 0:
+                raise CommandError("position must be >= 0")
+            await self.activity()
+            await self.spotify.send("seek", position_ms=int(position * 1000))
+            return None
+        if cmd == "spotify.play":
+            uri = a["uri"]
+            if not isinstance(uri, str) or not SPOTIFY_URI.match(uri):
+                raise CommandError(f"not a Spotify uri: {uri!r}")
+            sp = self.spotify
+            if sp is None or not sp.connected:
+                raise CommandError("Spotify (Soloist) is not connected")
+            if sp.logged_in is False:
+                raise CommandError("Spotify is not paired yet: choose this device in the Spotify app once")
+            await self.activity()
+            await self._select_source("spotify")
+            await sp.send("play", uri=uri)
+            return None
         if cmd == "source.select":
             if a["source"] not in SOURCES:
                 raise CommandError(f"unknown source {a['source']!r}")
-            self.now = {**empty_now(a["source"])} if a["source"] != "nas" else {**self.now, "source": "nas"}
-            self.save_state()
-            self.changed()
+            await self._select_source(a["source"])
             return None
         if cmd == "settings.set":
             return await self.set_setting(a["key"], a["value"])

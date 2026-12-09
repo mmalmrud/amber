@@ -1,0 +1,269 @@
+"""Client for Spotify Soloist (official headless Connect client), over its local websocket.
+
+Soloist (amber-soloist.service) listens on 127.0.0.1:<spotify.ws_port> with JSON text frames, no auth:
+  -> {"type":"command","command":<name>, ...args}
+  <- events: auth_state, playback_state, track_changed, playback_changed, context_changed, position_sync,
+     volume_changed, queue_changed, options_changed, command_result, error.
+This module keeps a `now` snapshot fragment (same keys as mpd.empty_now, source "spotify", plus the Spotify
+uris) and reports changes through `on_now(now)` / `on_volume(percent)`. Absence is normal: it reconnects
+with a growing backoff and never raises into the controller.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from typing import Any, Awaitable, Callable
+
+import aiohttp
+
+log = logging.getLogger("amber.spotify")
+
+BACKOFF_START_S, BACKOFF_MAX_S = 1.0, 30.0
+CLOCK_TRUST_S = 30.0          # Soloist's timestamp_ms is used only when it is within this of our clock
+PLAYING = ("playing", "buffering")
+
+
+def empty_spotify_now() -> dict:
+    return {"source": "spotify", "title": "", "artist": "", "album": "", "duration": 0, "position": 0,
+            "updated_at": 0, "playing": False, "cover_url": None, "uri": None, "album_uri": None,
+            "context_uri": None}
+
+
+# ---- tolerant accessors: Soloist nests names as decorations.identity.name and covers under
+# decorations.visual_identity.cover; a few shapes are accepted so a minor protocol change does not blank the UI.
+def _get(d: Any, *path: str) -> Any:
+    for k in path:
+        if not isinstance(d, dict):
+            return None
+        d = d.get(k)
+    return d
+
+
+def _name(entity: Any) -> str:
+    if not isinstance(entity, dict):
+        return ""
+    return str(_get(entity, "decorations", "identity", "name") or entity.get("name") or "")
+
+
+def _uri(obj: Any) -> str | None:
+    if isinstance(obj, str):
+        return obj
+    if isinstance(obj, dict):
+        return obj.get("uri") or _uri(obj.get("entity")) or None
+    return None
+
+
+def pick_cover(*containers: Any) -> str | None:
+    """The 'large' cover url (else xlarge, default, then whatever is there)."""
+    for c in containers:
+        covers = _get(c, "decorations", "visual_identity", "cover")
+        if isinstance(covers, list) and covers:
+            by = {x.get("size"): x.get("url") for x in covers if isinstance(x, dict) and x.get("url")}
+            for size in ("large", "xlarge", "default", "small"):
+                if by.get(size):
+                    return by[size]
+            return next(iter(by.values()), None)
+    return None
+
+
+def volume_of(msg: Any) -> int | None:
+    """Volume percent from an event or state object (accepts 'volume': 50 or 'volume': {'volume'/'value'/'percent': 50})."""
+    v = msg.get("volume") if isinstance(msg, dict) else msg
+    if isinstance(v, dict):
+        v = next((v[k] for k in ("volume", "value", "percent", "level") if k in v), None)
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    return int(round(v))
+
+
+class SoloistClient:
+    def __init__(self, host: str = "127.0.0.1", port: int = 9090, *, clock: Callable[[], float] = time.time,
+                 backoff_start: float = BACKOFF_START_S, backoff_max: float = BACKOFF_MAX_S):
+        self.url = f"ws://{host}:{port}/"
+        self.clock = clock
+        self.backoff_start, self.backoff_max = backoff_start, backoff_max
+        self.on_now: Callable[[dict], Awaitable[None]] | None = None
+        self.on_volume: Callable[[int], Awaitable[None]] | None = None
+        self.connected = False
+        self.logged_in: bool | None = None
+        self.volume: int | None = None
+        self.now = empty_spotify_now()
+        self._ws: aiohttp.ClientWebSocketResponse | None = None
+        self._session: aiohttp.ClientSession | None = None
+        self._warned = False
+        self._first_state = True
+
+    # ------------------------------------------------------------ connection
+    async def run(self) -> None:
+        backoff = self.backoff_start
+        while True:
+            try:
+                if await self._session_once():
+                    backoff = self.backoff_start
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("soloist session failed")
+            await self._mark_down()
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, self.backoff_max)
+
+    async def _session_once(self) -> bool:
+        """One connection. Returns True when it connected (so the backoff resets)."""
+        if self._session is None:
+            self._session = aiohttp.ClientSession()
+        try:
+            ws = await self._session.ws_connect(self.url, heartbeat=20, timeout=aiohttp.ClientWSTimeout(ws_close=3))
+        except (aiohttp.ClientError, OSError, asyncio.TimeoutError) as e:
+            if not self._warned:
+                log.info("Soloist not reachable at %s (%s); will keep trying", self.url, e)
+                self._warned = True
+            return False
+        self._ws, self.connected, self._warned, self._first_state = ws, True, False, True
+        log.info("connected to Soloist at %s", self.url)
+        await self.send("get_auth_state")
+        await self.send("get_state")
+        async for msg in ws:
+            if msg.type == aiohttp.WSMsgType.TEXT:
+                try:
+                    data = json.loads(msg.data)
+                except ValueError:
+                    continue
+                if isinstance(data, dict):
+                    await self.handle(data)
+            elif msg.type in (aiohttp.WSMsgType.ERROR, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.CLOSE):
+                break
+        log.info("Soloist connection closed")
+        return True
+
+    async def _mark_down(self) -> None:
+        was = self.connected
+        self.connected, self._ws, self.logged_in = False, None, None
+        if was and self.now["playing"]:                 # the player is gone: do not show it as playing
+            self.now = {**self.now, "playing": False}
+            await self._emit_now()
+
+    async def close(self) -> None:
+        if self._ws is not None:
+            await self._ws.close()
+        if self._session is not None:
+            await self._session.close()
+            self._session = None
+
+    async def send(self, command: str, **args) -> bool:
+        ws = self._ws
+        if ws is None or ws.closed:
+            return False
+        try:
+            await ws.send_str(json.dumps({"type": "command", "command": command, **args}))
+            return True
+        except (aiohttp.ClientError, ConnectionError, RuntimeError) as e:
+            log.warning("soloist command %s failed: %s", command, e)
+            return False
+
+    # ------------------------------------------------------------ events
+    async def handle(self, msg: dict) -> None:
+        t = msg.get("type")
+        fn = getattr(self, f"_on_{t}", None) if isinstance(t, str) else None
+        if fn is not None:
+            await fn(msg)
+
+    async def _emit_now(self) -> None:
+        if self.on_now:
+            await self.on_now(dict(self.now))
+
+    def _set_position(self, position_ms: Any, timestamp_ms: Any = None) -> None:
+        try:
+            pos = max(0.0, float(position_ms) / 1000)
+        except (TypeError, ValueError):
+            return
+        now = self.clock()
+        ts = None
+        try:
+            ts = float(timestamp_ms) / 1000
+        except (TypeError, ValueError):
+            pass
+        # the measurement time, if Soloist's clock agrees with ours; else "now"
+        self.now = {**self.now, "position": pos,
+                    "updated_at": ts if ts is not None and abs(now - ts) < CLOCK_TRUST_S and ts <= now else now}
+
+    async def _on_auth_state(self, msg: dict) -> None:
+        logged = bool(msg.get("logged_in"))
+        if logged != self.logged_in:
+            log.info("Soloist %s", "is paired" if logged else
+                     "is not paired yet: choose the device in a Spotify app on the same network")
+        self.logged_in = logged
+
+    async def _on_error(self, msg: dict) -> None:
+        log.info("Soloist error: %s", msg.get("message"))
+
+    async def _on_playback_state(self, msg: dict) -> None:
+        status = msg.get("status")
+        item = msg.get("item")
+        n = dict(self.now)
+        if isinstance(item, dict) and _uri(item):
+            if _uri(item) != n["uri"]:                   # a track we have no details for yet (state has no covers)
+                n.update(uri=_uri(item), title=_name(item), artist="", album="", album_uri=None, cover_url=None, duration=0)
+            elif not n["title"]:
+                n["title"] = _name(item)
+        ctx = _uri(msg.get("context"))
+        if ctx:
+            n["context_uri"] = ctx
+        if status is not None:
+            n["playing"] = status in PLAYING
+        self.now = n
+        pos = msg.get("position")
+        if isinstance(pos, dict):
+            self._set_position(pos.get("position_ms"), pos.get("timestamp_ms"))
+        v = volume_of(msg)
+        if v is not None:
+            self.volume = v
+            if self._first_state and v != 100:           # Amber keeps Soloist at 100 (volume lives in CamillaDSP)
+                await self.send("set_volume", volume=100)
+        self._first_state = False
+        await self._emit_now()
+
+    async def _on_track_changed(self, msg: dict) -> None:
+        item = msg.get("item") if isinstance(msg.get("item"), dict) else msg
+        creators = item.get("creators") or msg.get("creators") or []
+        artists = ", ".join(a for a in (_name(c.get("entity", c)) for c in creators if isinstance(c, dict)) if a)
+        parent = item.get("parent") or msg.get("parent")
+        album = _get(parent, "entity") or parent
+        dur = _get(item, "playback", "duration_ms") or _get(msg, "playback", "duration_ms") or 0
+        self.now = {**self.now, "uri": _uri(item), "title": _name(item), "artist": artists, "album": _name(album),
+                    "album_uri": _uri(album), "cover_url": pick_cover(item, msg),
+                    "duration": float(dur) / 1000 if isinstance(dur, (int, float)) else 0}
+        self._set_position(0)
+        await self._emit_now()
+
+    async def _on_playback_changed(self, msg: dict) -> None:
+        status = msg.get("status")
+        if status is None:
+            return
+        n, now = self.now, self.clock()
+        pos = n["position"] + (now - n["updated_at"] if n["playing"] and n["updated_at"] else 0)   # freeze/resume at the right spot
+        self.now = {**n, "playing": status in PLAYING, "position": pos, "updated_at": now}
+        await self._emit_now()
+
+    async def _on_context_changed(self, msg: dict) -> None:
+        ctx = msg.get("context")
+        uri = _uri(ctx)
+        n = {**self.now, "context_uri": uri or self.now["context_uri"]}
+        if not n["cover_url"]:
+            n["cover_url"] = pick_cover(ctx, msg)
+        self.now = n
+        await self._emit_now()
+
+    async def _on_position_sync(self, msg: dict) -> None:
+        self._set_position(msg.get("position_ms"), msg.get("timestamp_ms"))
+        await self._emit_now()
+
+    async def _on_volume_changed(self, msg: dict) -> None:
+        v = volume_of(msg)
+        if v is None:
+            return
+        self.volume = v
+        if self.on_volume:
+            await self.on_volume(v)

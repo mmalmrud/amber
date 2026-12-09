@@ -26,7 +26,7 @@ report instead of silently diverging.
 - **Audio routing:** every player (Chromium, mpv, Bluetooth, MPD) plays into PipeWire. The
   PipeWire default sink is the ALSA loopback `hw:Loopback,0`; CamillaDSP captures from
   `hw:Loopback,1` and plays to the DAC. MPD uses its `pipewire` output (not direct ALSA) so it
-  never fights PipeWire for the loopback. Fixed sample rate from settings (default 48000).
+  never fights PipeWire for the loopback. Fixed sample rate from settings (default 44100, so Spotify lossless and CD rips are not resampled; PipeWire and CamillaDSP are templated from `audio.sample_rate`; a `data/settings.json` override wins).
 - **No DAC yet:** `hardware.dac_present` (default `false` until the board arrives). When false,
   CamillaDSP's playback device is `type: File` writing to `/dev/null`, so the whole chain runs and
   CamillaDSP reports levels. When true, playback is ALSA `hardware.dac_device` (default
@@ -54,6 +54,7 @@ amber/
 ├─ system/                    # [installer] mirrors target FS; files are templates
 │   ├─ etc/...
 │   ├─ home/.bash_profile.d/amber.sh   # installed into the login user's home (see installer)
+│   ├─ home/.config/systemd/user/      # amber-soloist.service, -update.service, -update.timer
 │   └─ boot-config.block      # config.txt snippet
 ├─ config/defaults.json       # [core]
 ├─ config/schema.json         # [core]
@@ -156,7 +157,9 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `volume.set` | `{db}` | set current output volume, clamped to max/cap |
 | `volume.step` | `{steps}` | +/- steps of `audio.volume_step_db` |
 | `volume.mute` | `{on}` | |
-| `transport.toggle` / `.play` / `.pause` / `.next` / `.prev` | | current source (MPD or MPRIS) |
+| `transport.toggle` / `.play` / `.pause` / `.next` / `.prev` | | current source (MPD, or Soloist when the source is `spotify`) |
+| `transport.seek` | `{position}` (s) | Spotify only |
+| `spotify.play` | `{uri}` | `spotify:track|album|playlist|episode:<id>` via Soloist; selects source `spotify` (for browse screens) |
 | `source.select` | `{source}` | `nas` / `spotify` / `bluetooth` / `youtube` |
 | `settings.set` | `{key, value}` | origin `ui`; reply result = apply level |
 | `dsp.bypass` | `{on}` | level-matched bypass |
@@ -180,7 +183,7 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
   "dsp": {"bypass":false,"preset":"flat","clipped":false,"headroom_db":0.0,"state":"running"},
   "display": {"power":"on"},
   "standby": false,
-  "services": {"camilladsp":true,"mpd":false,"bluetooth":false},
+  "services": {"camilladsp":true,"mpd":false,"bluetooth":false,"spotify":false},
   "hardware": {"dac_present":false,"encoder":false,"headphone_detect":false}
 }
 ```
@@ -198,7 +201,7 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
 ## Apps, keyboard and the Spotify extension
 
 - One Chromium browser process, one profile (`data/chromium-profile`): `~/.config/amber/chromium.sh` (installed from
-  `system/home/.config/amber/`) adds the profile, `--load-extension=<repo>/shell/extension` (plus whatever the Debian
+  `system/home/.config/amber/`) adds the profile, a browser-wide `--user-agent` (`apps.user_agent`: `mobile` = Android Chrome UA from `chromium --version`, so Spotify serves its touch UI; `desktop` = none; or a literal; the installer renders the setting into the script as `{{AMBER_USER_AGENT}}`), `--load-extension=<repo>/shell/extension` (plus whatever the Debian
   wrapper's `/usr/share/chromium/extensions/*` list holds, since Chromium keeps only the last `--load-extension`) and is
   used by `shell.sh` and by `app.launch`. Windows opened with the same profile go to the running process, so login and
   Widevine are shared.
@@ -213,7 +216,7 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
   --wayland-text-input-version=3` (`chromium.sh`), so a focused text field shows the keyboard by itself and blur hides
   it. `osk.show|hide|toggle` call `busctl --user call sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 SetVisible b true|false`
   (toggle reads the `Visible` property first), with `XDG_RUNTIME_DIR` / `DBUS_SESSION_BUS_ADDRESS` of the login user;
-  `app.home` hides it. The Spotify extension only adds KBD (toggle) and HOME buttons. Layout: Swedish, set by the
+  `app.home` hides it. The Spotify extension only adds a KBD (toggle) / HOME menu. Layout: Swedish, set by the
   system-wide dconf default `/etc/dconf/db/local.d/00-amber-osk` (profile `/etc/dconf/profile/user`; the installer
   runs `dconf update`): `org.gnome.desktop.input-sources sources [('xkb','se')]` and
   `org.gnome.desktop.a11y.applications screen-keyboard-enabled true`. Change it as the login user (in the sway
@@ -222,10 +225,36 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
 - `POST /api/cmd {cmd,args}` accepts only `osk.show|hide|toggle` and `app.home`; `GET /api/apps/spotify` returns the
   extension's settings (`filter`, `zoom`, `zoom_mode`, `osk_on_focus`). Both require no `Origin` (local tools) or
   `chrome-extension://<apps.extension_id>` or the Spotify origins. The id is stable because `manifest.json` has a fixed `key`.
-- Extension (`shell/extension/`, MV3): the content script on `*.spotify.com` adds KBD/HOME buttons, applies
+- Extension (`shell/extension/`, MV3): the content script on `*.spotify.com` adds a small left-edge handle (centred; expands to KBD/HOME, collapses after 4 s or an action; clear of Spotify's bottom bar), applies
   `apps.spotify.filter` to `html`, optionally CSS zoom, and shows the keyboard while a text field has focus; the service
   worker does the backend calls and `chrome.tabs.setZoom` (`apps.spotify.zoom_mode`: `tabs` | `css` | `off`).
   Debug: `chrome://extensions` is not reachable in kiosk; use `tools/screenshot.sh` and the backend log.
+
+## Spotify (Soloist, milestone S1)
+
+- **Soloist** is Spotify's official headless Connect client. Installed per user (`~/.local/bin/soloist`, no sudo), downloaded
+  on the device by the installer step `soloist` (`installer/soloist.py`) and `amber.soloist_update`; never committed or
+  redistributed. The API key lives in `data/secrets/soloist.env` (`SOLOIST_API_KEY=`, mode 600, read with `EnvironmentFile=`,
+  passed as `-k ${SOLOIST_API_KEY}`; never logged). Missing key: the installer asks (hidden input); `--yes`: Soloist is skipped with a warning.
+- **User units** (`system/home/.config/systemd/user/`, enabled by `.wants` symlinks, i.e. `systemctl --user enable` without needing a bus):
+  `amber-soloist.service` (`soloist -n <spotify.device_name> --pipewire-device amber_loopback --ws 127.0.0.1:<spotify.ws_port> -i 100`,
+  `Restart=always`, skipped by `Condition*` until key and binary exist; `ExecStopPost` starts the update unit on exit status 10),
+  `amber-soloist-update.service` (oneshot, `python -m amber.soloist_update`) and `amber-soloist-update.timer` (5 min after boot, weekly, persistent).
+- **Update policy** (`soloist_update.py`): download, extract only the `soloist` member, require that it runs and prints a parsable
+  `--version`; install atomically only if the build differs and is not older; restart only when idle (backend `/api/state`
+  `now.playing` false) or when the running build expires in < 7 days, otherwise `restart_pending` in `install-state.json` (key
+  `soloist`: version, build, build_date, expires, checked) is retried by the next run. Expiry = build epoch + 90 days, logged on every run.
+- **Backend** (`backend/spotify.py`): aiohttp websocket client with reconnect backoff (1 s doubling to 30 s), quiet when Soloist is absent.
+  Events map to `now` (source `spotify`, title, artist = creators joined by ", ", album, `album_uri`, `context_uri`, `uri`, duration,
+  position/`updated_at` from `position_sync` (Soloist's `timestamp_ms` if within 30 s of the Pi clock, else receipt time), `playing`,
+  `cover_url` = the `large` cover). Soloist starting playback selects source `spotify` (and pauses MPD); leaving the source pauses Soloist.
+  `playback_state` carries no covers, so a track is only fully described after `track_changed`.
+- **Volume policy**: Soloist stays at 100 % (it attenuates in software). A `volume_changed` to v != 100 (phone slider) is mapped to
+  dB = min_db + (max_db - min_db) * (v/100)^0.5 using the current output's limits (`VolumeModel`, so the headphone cap and the +6 dB
+  rise limit apply), applied through `set_volume`, and Soloist is set back to 100; events with v == 100 are ignored (no loop). A Soloist
+  found below 100 % at first connect is reset to 100 without touching the DSP.
+- **Shell**: SRC > SPOTIFY only selects the source (the Chromium launcher is used only when `apps.spotify.mode` = `webplayer`); NOW shows
+  "CAST TO <name> FROM THE SPOTIFY APP" while nothing is loaded. Covers are loaded straight from Spotify's CDN with `crossOrigin=anonymous`.
 
 ## Safety and robustness notes
 

@@ -1,0 +1,8 @@
+[Unit]
+Description=Amber: update the Spotify Soloist binary
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PYTHONPATH={{AMBER_ROOT}}/src AMBER_ROOT={{AMBER_ROOT}}
+ExecStart={{AMBER_ROOT}}/.venv/bin/python -m amber.soloist_update

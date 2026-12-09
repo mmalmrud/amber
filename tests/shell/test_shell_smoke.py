@@ -79,3 +79,21 @@ def test_infinite_animations_and_glow_stop_when_display_is_not_fully_on(page):
     page.evaluate("document.documentElement.dataset.motion = 'full'; document.documentElement.dataset.glow = 'off'")
     assert page.evaluate(glow) == "none"
     assert page.errors == []
+
+
+def test_spotify_source_shows_cast_hint_not_web_player(page):
+    page.evaluate("""() => { const m = window.amberMock; m.state.now = {...m.state.now, source: 'spotify', title: '', artist: '',
+                    album: '', playing: false, cover_url: null}; m.push(); }""")
+    page.click("[data-tab=now]")
+    page.wait_for_timeout(400)
+    assert "CAST TO AMBER FROM THE SPOTIFY APP" in page.inner_text("#view")
+    page.evaluate("""() => { const m = window.amberMock; m.state.now = {...m.state.now, title: 'So What', artist: 'Miles Davis, Bill Evans',
+                    album: 'Kind of Blue'}; m.push(); }""")
+    page.wait_for_timeout(600)
+    text = page.inner_text("#view")
+    assert "MILES DAVIS, BILL EVANS" in text and "CAST TO" not in text
+    page.click("[data-tab=src]")
+    page.wait_for_timeout(350)
+    page.get_by_text("SPOTIFY").first.click()
+    page.wait_for_timeout(200)
+    assert page.errors == []
