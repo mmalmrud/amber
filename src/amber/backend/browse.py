@@ -37,8 +37,12 @@ def make_item(c: dict) -> dict | None:
     t = "track" if c.get("type") == "episode" else c.get("type")
     if t not in ("album", "playlist", "artist", "track"):
         return None
-    return {"id": c["uri"], "uri": c["uri"], "type": t, "name": c.get("name", ""), "subtitle": c.get("subtitle", ""),
-            "image": c.get("image"), "duration_ms": c.get("duration_ms"), "browsable": t in BROWSABLE, "playable": t in PLAYABLE}
+    item = {"id": c["uri"], "uri": c["uri"], "type": t, "name": c.get("name", ""), "subtitle": c.get("subtitle", ""),
+            "image": c.get("image"), "duration_ms": c.get("duration_ms"), "browsable": t in BROWSABLE,
+            "playable": t in PLAYABLE and not c.get("unplayable")}
+    if c.get("unplayable"):
+        item["unplayable"] = True          # local file / unavailable: shown dimmed, keeps its position in the list
+    return item
 
 
 def make_folder(path: str, name: str, subtitle: str = "") -> dict:

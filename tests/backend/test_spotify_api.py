@@ -87,6 +87,9 @@ class Fake:
             "/v1/albums/al3": {"id": "al3", "uri": "spotify:album:al3", "type": "album", "name": "Giant Steps", "images": []},
         }
         self.status_for: dict[str, int] = {}
+        self.player_calls: list[tuple[str, str, dict, object]] = []   # (method, path, query, json body)
+        self.player_status: list[tuple[int, str]] = []                # forced answers for the next player calls
+        self.routes["/v1/me/player/devices"] = {"devices": [{"id": "dev1", "name": "Amber", "is_active": False}, {"id": "dev2", "name": "Phone"}]}
 
     async def token(self, request):
         form = dict(await request.post())
@@ -95,10 +98,21 @@ class Fake:
             return web.json_response({"error": "invalid_grant", "error_description": "Refresh token revoked"}, status=self.token_status)
         self.counter += 1
         out = {"access_token": f"AT{self.counter}", "token_type": "Bearer", "expires_in": self.expire,
-               "scope": "user-library-read playlist-read-private"}
+               "scope": "user-library-read playlist-read-private user-read-playback-state user-modify-playback-state"}
         if form["grant_type"] == "authorization_code":
             out["refresh_token"] = "RT1"
         return web.json_response(out)
+
+    async def player(self, request):
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        self.player_calls.append((request.method, request.path, dict(request.query), body))
+        if self.player_status:
+            status, reason = self.player_status.pop(0)
+            return web.json_response({"error": {"status": status, "message": "forced", "reason": reason}}, status=status)
+        return web.Response(status=204)
 
     async def api(self, request):
         self.api_calls.append((request.path, request.headers.get("Authorization", "")))
@@ -107,6 +121,8 @@ class Fake:
             return web.json_response({"error": {"status": status, "message": "forced"}}, status=status, headers=headers)
         if request.path in self.status_for:
             return web.json_response({"error": {"status": self.status_for[request.path], "message": "nope"}}, status=self.status_for[request.path])
+        if request.path == "/v1/me/playlists" and request.query.get("offset", "0") != "0":
+            return web.json_response({**FIX["playlists"], "items": [], "next": None})          # the fixture has a single real page
         if request.path not in self.routes:
             return web.json_response({"error": {"status": 404, "message": "not found"}}, status=404)
         return web.json_response(self.routes[request.path])
@@ -118,6 +134,8 @@ async def fake():
     app = web.Application()
     app.router.add_post("/api/token", f.token)
     app.router.add_get("/v1/{tail:.*}", f.api)
+    app.router.add_put("/v1/me/player/{tail:.*}", f.player)
+    app.router.add_post("/v1/me/player/{tail:.*}", f.player)
     srv = TestServer(app)
     await srv.start_server()
     f.base = str(srv.make_url("")).rstrip("/")
@@ -171,7 +189,7 @@ async def test_authorize_url_and_code_exchange(fake, env, env_file):
         tok = json.loads(w.store.path.read_text())
         assert tok["refresh_token"] == "RT1" and tok["access_token"] == "AT1" and tok["expires_at"] == 1_003_600.0
         assert stat.S_IMODE(os.stat(w.store.path).st_mode) == 0o600
-        assert w.signed_in and w.display_name == "Wizzler" and w.status()["scopes"] == ["playlist-read-private", "user-library-read"]
+        assert w.signed_in and w.display_name == "Wizzler" and w.status()["scopes"] == ["playlist-read-private", "user-library-read", "user-modify-playback-state", "user-read-playback-state"]
     finally:
         await w.close()
 
@@ -235,7 +253,7 @@ async def test_401_refreshes_once_and_retries(fake, env, env_file):
         d = await w.playlists()
         assert d["total"] == 51
         paths = [(p, a) for p, a in fake.api_calls if p == "/v1/me/playlists"]
-        assert [a for _, a in paths] == ["Bearer AT1", "Bearer AT2"]
+        assert [a for _, a in paths] == ["Bearer AT1", "Bearer AT2", "Bearer AT2"]     # + page 2 (the list is read whole for the activity ordering)
         fake.queue = [(401, {}), (401, {})]                         # a second 401 is not retried again
         with pytest.raises(sa.SpotifyApiError) as e:
             await w.saved_tracks()
@@ -284,12 +302,12 @@ async def test_cache_ttl(fake, env, env_file):
     try:
         await sign_in(w, fake)
         count = lambda p: sum(1 for c, _ in fake.api_calls if c == p)
-        await w.playlists(); await w.playlists()
+        await w._playlists_page(0); await w._playlists_page(0)
         assert count("/v1/me/playlists") == 1
-        await w.playlists(50)                                       # other offset: other cache key
+        await w._playlists_page(50)                                       # other offset: other cache key
         assert count("/v1/me/playlists") == 2
         now.t += 61
-        await w.playlists()
+        await w._playlists_page(0)
         assert count("/v1/me/playlists") == 3
         await w.album("al1"); now.t += 300; await w.album("al1")
         assert count("/v1/albums/al1") == 1                         # albums live 10 minutes
@@ -305,7 +323,7 @@ async def test_not_signed_in(fake, env, env_file):
     w = make_web(fake, env)
     with pytest.raises(sa.NotSignedIn):
         await w.browse("playlists")
-    assert w.status() == {"signed_in": False, "display_name": None, "scopes": [], "unavailable": [], "endpoints": {}}
+    assert w.status() == {"signed_in": False, "display_name": None, "needs_reauth": False, "scopes": [], "unavailable": [], "endpoints": {}}
 
 
 # ------------------------------------------------------------------ helpers against the fake API
@@ -316,9 +334,10 @@ async def test_helpers_shapes(fake, env, env_file):
         await sign_in(w, fake)
         assert (await w.me())["display_name"] == "Wizzler"
         pl = await w.playlists()
-        assert pl["next_offset"] == 2 and pl["items"][0]["name"] == "Evening Jazz"
+        assert pl["next_offset"] is None and pl["items"][0]["name"] == "Evening Jazz"
         items = await w.playlist_items("37i9dQZF1DXcBWIGoYBM5M")
-        assert [i["name"] for i in items["items"]] == ["So What", "Old shape"] and items["next_offset"] is None
+        assert [i["name"] for i in items["items"]] == ["So What", "UNAVAILABLE", "Old shape"] and items["next_offset"] is None
+        assert [bool(i.get("unplayable")) for i in items["items"]] == [False, True, False]      # removed track kept, dimmed, position intact
         assert [c for p, _ in fake.api_calls for c in [p] if "/tracks" in p and "playlists" in p] == []      # never the removed /tracks endpoint
         at = await w.album_tracks("al1", image="IMG")
         assert at["items"][0]["image"] == "IMG" and at["items"][1]["duration_ms"] == 589000
@@ -440,7 +459,7 @@ async def test_login_callback_routes(fake, env, env_file):
         assert not ctrl.spotify_web.signed_in
         ok = await client.get("/spotify/callback", params={"code": "C", "state": q["state"][0]})
         assert ok.status == 200 and "Signed in" in await ok.text() and "returning" in await ok.text()
-        assert ctrl.spotify_web.signed_in and ctrl.snapshot()["spotify"] == {"signed_in": True, "display_name": "Wizzler"}
+        assert ctrl.spotify_web.signed_in and ctrl.snapshot()["spotify"] == {"signed_in": True, "display_name": "Wizzler", "needs_reauth": False}
         await asyncio.sleep(0.2)                                    # the after-login task closes the window and goes home
         assert ("close_login",) in ctrl.desktop.calls and ("home",) in ctrl.desktop.calls
         denied = await client.get("/spotify/callback?error=access_denied&state=x")
@@ -467,7 +486,7 @@ async def test_commands(fake, env, env_file):
     ctrl, client = await make_app(fake, env)
     try:
         st = await ctrl.handle_cmd(None, "spotify.auth_status", {})
-        assert st["signed_in"] is False and ctrl.snapshot()["spotify"] == {"signed_in": False, "display_name": None}
+        assert st["signed_in"] is False and ctrl.snapshot()["spotify"] == {"signed_in": False, "display_name": None, "needs_reauth": False}
         with pytest.raises(CommandError, match="not signed in"):
             await ctrl.handle_cmd(None, "browse.open", {"path": "spotify:playlists"})
         await ctrl.handle_cmd(None, "spotify.login", {})
@@ -576,7 +595,7 @@ async def test_spotify_provider_pages(fake, env, env_file):
         assert tr["type"] == "track" and tr["browsable"] is False and tr["playable"] and tr["duration_ms"] == 562000
         alb = await hub.open("spotify:album:al1")
         assert alb["title"] == "Kind of Blue" and len(alb["items"]) == 2
-        assert (await hub.open("spotify:playlists"))["next_offset"] == 2
+        assert (await hub.open("spotify:playlists"))["next_offset"] is None
         arts = await hub.open("spotify:artists")
         assert arts["next_offset"] == 1 and w._cache                      # cursor-paged: our offset maps to `after`
         assert (await hub.open("spotify:artists", 1))["items"][0]["type"] == "artist"
@@ -610,10 +629,155 @@ async def test_browse_play_sends_uri_to_soloist(fake, env, env_file):
         await ctrl.handle_cmd(None, "browse.play", {"path": "spotify:album:al1"})
         await ctrl.handle_cmd(None, "browse.play", {"uri": "spotify:track:t1"})
         await ctrl.handle_cmd(None, "browse.play", {"path": "spotify:playlist:pl1", "action": "now", "from_item_id": "spotify:track:t2"})
-        assert solo.sent == [("play", {"uri": "spotify:album:al1"}), ("play", {"uri": "spotify:track:t1"}), ("play", {"uri": "spotify:playlist:pl1"})]
+        # not signed in to the Web API: Soloist fallback (context only, shuffle off for contexts)
+        assert solo.sent == [("play", {"uri": "spotify:album:al1"}), ("set_shuffle", {"enabled": False}),
+                             ("play", {"uri": "spotify:track:t1"}), ("set_shuffle", {"enabled": False}),
+                             ("play", {"uri": "spotify:playlist:pl1"}), ("set_shuffle", {"enabled": False})]
         for bad in ({"path": "nas:album:a/b"}, {"path": "garbage"}, {}):
             with pytest.raises(CommandError):
                 await ctrl.handle_cmd(None, "browse.play", bad)
     finally:
         ctrl.spotify = None
         await client.close()
+
+
+# ------------------------------------------------------------------ Web API player
+@pytest.mark.asyncio
+async def test_scopes_and_needs_reauth(fake, env, env_file):
+    assert "user-modify-playback-state" in sa.SCOPES and "user-read-playback-state" in sa.SCOPES
+    w = make_web(fake, env)
+    try:
+        q = await sign_in(w, fake)
+        assert "user-modify-playback-state" in q["scope"][0] and not w.needs_reauth and w.status()["needs_reauth"] is False
+        w._tok["scope"] = "user-library-read user-read-playback-state"          # an old token without the new permission
+        assert w.needs_reauth and w.status()["needs_reauth"] is True
+        with pytest.raises(sa.NeedsReauth):
+            await w.play("Amber", context_uri="spotify:album:al1")
+        assert fake.player_calls == []
+    finally:
+        await w.close()
+
+
+@pytest.mark.asyncio
+async def test_player_calls_and_device_cache(fake, env, env_file):
+    w = make_web(fake, env)
+    try:
+        await sign_in(w, fake)
+        await w.play("Amber", context_uri="spotify:playlist:pl1", offset={"uri": "spotify:track:t2"}, shuffle=False)
+        await w.play("Amber", uris=["spotify:track:t9"])
+        await w.queue("Amber", "spotify:track:t5")
+        assert fake.player_calls == [
+            ("PUT", "/v1/me/player/shuffle", {"state": "false", "device_id": "dev1"}, None),
+            ("PUT", "/v1/me/player/play", {"device_id": "dev1"}, {"context_uri": "spotify:playlist:pl1", "offset": {"uri": "spotify:track:t2"}}),
+            ("PUT", "/v1/me/player/play", {"device_id": "dev1"}, {"uris": ["spotify:track:t9"]}),
+            ("POST", "/v1/me/player/queue", {"uri": "spotify:track:t5", "device_id": "dev1"}, None)]
+        assert sum(1 for p, _ in fake.api_calls if p == "/v1/me/player/devices") == 1        # cached
+        await w.play("Amber", context_uri="spotify:album:al1", shuffle=True)
+        assert fake.player_calls[-2][2]["state"] == "true"
+    finally:
+        await w.close()
+
+
+@pytest.mark.asyncio
+async def test_player_404_refreshes_device_list_once(fake, env, env_file):
+    w = make_web(fake, env)
+    try:
+        await sign_in(w, fake)
+        await w.play("Amber", context_uri="spotify:album:al1")
+        fake.routes["/v1/me/player/devices"] = {"devices": [{"id": "dev9", "name": "Amber"}]}
+        fake.player_status.append((404, "NO_ACTIVE_DEVICE"))
+        await w.play("Amber", context_uri="spotify:album:al1")
+        assert [c[2]["device_id"] for c in fake.player_calls] == ["dev1", "dev1", "dev9"]
+        fake.player_status.extend([(404, "NO_ACTIVE_DEVICE")] * 2)                       # still failing: no endless retry
+        with pytest.raises(sa.SpotifyApiError) as ei:
+            await w.play("Amber", context_uri="spotify:album:al1")
+        assert ei.value.status == 404
+        fake.routes["/v1/me/player/devices"] = {"devices": [{"id": "x", "name": "Other"}]}
+        w._device = None
+        with pytest.raises(sa.SpotifyApiError, match="not found"):
+            await w.queue("Amber", "spotify:track:t1")
+    finally:
+        await w.close()
+
+
+@pytest.mark.asyncio
+async def test_player_403_needs_reauth_and_offset_fallback(fake, env, env_file):
+    w = make_web(fake, env)
+    try:
+        await sign_in(w, fake)
+        fake.player_status.append((400, "INVALID"))
+        await w.play("Amber", context_uri="spotify:playlist:pl1", offset={"uri": "spotify:track:gone"}, fallback_offset={"position": 7})
+        assert [c[3].get("offset") for c in fake.player_calls] == [{"uri": "spotify:track:gone"}, {"position": 7}]
+        fake.player_status.append((403, "UNKNOWN"))
+        with pytest.raises(sa.NeedsReauth):
+            await w.queue("Amber", "spotify:track:t1")
+        assert w.needs_reauth                         # remembered until the next sign-in
+        await sign_in(w, fake)
+        assert not w.needs_reauth
+    finally:
+        await w.close()
+
+
+# ------------------------------------------------------------------ recent-activity ordering
+def _pl(i):
+    return {"id": f"p{i}", "uri": f"spotify:playlist:p{i}", "type": "playlist", "name": f"PL{i}", "owner": {"display_name": "me"},
+            "items": {"total": 3}, "images": []}
+
+
+def _recent(*entries):
+    return {"items": [{"played_at": ts, "track": {"uri": "spotify:track:x", "id": "x", "type": "track", "name": "x", "artists": [],
+                                                 "album": {"uri": alb, "id": alb[-3:], "type": "album", "name": "A", "images": []}},
+                       "context": {"uri": ctx, "type": (ctx or "").split(":")[1]} if ctx else None} for ts, ctx, alb in entries]}
+
+
+@pytest.mark.asyncio
+async def test_playlists_sorted_by_recent_activity(fake, env, env_file):
+    fake.routes["/v1/me/playlists"] = {"items": [_pl(i) for i in range(1, 6)], "total": 5, "limit": 50, "offset": 0, "next": None}
+    fake.routes["/v1/me/player/recently-played"] = _recent(
+        ("2026-12-01T10:00:00Z", "spotify:playlist:p4", "spotify:album:aaa"),
+        ("2026-12-03T10:00:00Z", "spotify:playlist:p2", "spotify:album:aaa"),
+        ("2026-11-01T10:00:00Z", "spotify:playlist:p4", "spotify:album:aaa"))
+    w = make_web(fake, env)
+    try:
+        await sign_in(w, fake)
+        names = lambda d: [i["name"] for i in d["items"]]
+        assert names(await w.playlists()) == ["PL2", "PL4", "PL1", "PL3", "PL5"]            # played ones newest first, rest in API order
+        # Amber's own record (a context started here, newer than anything the Web API knows) goes first, and persists across calls
+        w.local_activity = lambda: {"spotify:playlist:p5": sa.played_epoch("2026-12-05T00:00:00Z"),
+                                    "spotify:playlist:p4": sa.played_epoch("2026-12-02T00:00:00Z")}
+        assert names(await w.playlists()) == ["PL5", "PL2", "PL4", "PL1", "PL3"]
+        assert [i["name"] for s in (await w.home())["sections"] if s["id"] == "playlists" for i in s["items"]] == ["PL5", "PL2", "PL4", "PL1", "PL3"]
+    finally:
+        await w.close()
+
+
+@pytest.mark.asyncio
+async def test_saved_albums_sorted_and_paged_by_activity(fake, env, env_file):
+    albums = [{"added_at": "x", "album": {"id": f"a{i}", "uri": f"spotify:album:a{i}", "type": "album", "name": f"AL{i}", "artists": [], "images": []}}
+              for i in range(1, 4)]
+    fake.routes["/v1/me/albums"] = {"items": albums, "total": 3, "limit": 50, "offset": 0, "next": None}
+    fake.routes["/v1/me/player/recently-played"] = _recent(("2026-12-01T10:00:00Z", None, "spotify:album:a3"))   # no context: the track's album
+    w = make_web(fake, env)
+    try:
+        await sign_in(w, fake)
+        assert [i["name"] for i in (await w.saved_albums())["items"]] == ["AL3", "AL1", "AL2"]
+        fake.status_for["/v1/me/player/recently-played"] = 403                       # ordering must survive a missing scope
+        w._cache.clear()
+        assert [i["name"] for i in (await w.saved_albums())["items"]] == ["AL1", "AL2", "AL3"]
+    finally:
+        await w.close()
+
+
+@pytest.mark.asyncio
+async def test_activity_ordering_pages_over_50(fake, env, env_file):
+    fake.routes["/v1/me/playlists"] = {"items": [_pl(i) for i in range(60)], "total": 60, "limit": 50, "offset": 0, "next": None}
+    fake.routes["/v1/me/player/recently-played"] = _recent(("2026-12-01T10:00:00Z", "spotify:playlist:p59", "spotify:album:aaa"))
+    w = make_web(fake, env)
+    try:
+        await sign_in(w, fake)
+        p1 = await w.playlists()
+        assert p1["items"][0]["name"] == "PL59" and len(p1["items"]) == 50 and p1["next_offset"] == 50 and p1["total"] == 60
+        p2 = await w.playlists(50)
+        assert len(p2["items"]) == 10 and p2["next_offset"] is None
+    finally:
+        await w.close()

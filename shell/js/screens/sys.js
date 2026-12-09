@@ -23,8 +23,9 @@ function menu(ctx, items) {
 // SPOTIFY ACCOUNT: Web API sign-in (browse data only; playback runs through Soloist).
 function spotifyRow(ctx, items) {
   const sp = store.state.spotify || { signed_in: false, display_name: null };
-  const act = () => ctx.cmd(sp.signed_in ? 'spotify.logout' : 'spotify.login').catch(e => ctx.toast('ERR ' + e.message));
-  const b = h('button', { class: 'btn', onclick: act }, sp.signed_in ? 'SIGN OUT' : 'SIGN IN');
+  const again = sp.signed_in && sp.needs_reauth;      // the stored token lacks the playback permission
+  const act = () => ctx.cmd(sp.signed_in && !again ? 'spotify.logout' : 'spotify.login').catch(e => ctx.toast('ERR ' + e.message));
+  const b = h('button', { class: 'btn', onclick: act }, again ? 'SIGN IN AGAIN (NEW PERMISSION)' : sp.signed_in ? 'SIGN OUT' : 'SIGN IN');
   items.push({ el: b, kind: 'press', activate: act });
   const who = sp.signed_in ? (sp.display_name || 'SIGNED IN').toUpperCase() : 'NOT SIGNED IN';
   return h('div', { class: 'row tall pad' }, h('span', {}, 'SPOTIFY ACCOUNT'), h('span', { class: 'd' }, who), b);

@@ -43,7 +43,20 @@ export function applyPower() {
 export const isOff = () => (store.state?.display?.power || 'on') === 'off';
 
 // Fit the fixed 960x544 canvas into whatever viewport we have (1:1 on the real panel).
+// Scale the 960x544 canvas to the window. A window shorter than 544 px (the on-screen keyboard's exclusive zone shrinks it)
+// is never scaled down: the scale follows the width only, the canvas gets the real height and #view scrolls (html.short).
 export function fit() {
-  const s = Math.min(innerWidth / 960, innerHeight / 544);
-  $('stage').style.transform = `translate(${(innerWidth - 960 * s) / 2}px,${(innerHeight - 544 * s) / 2}px) scale(${s})`;
+  const short = innerHeight < 544;
+  const s = short ? innerWidth / 960 : Math.min(innerWidth / 960, innerHeight / 544);
+  const ch = short ? innerHeight / s : 544;
+  $('stage').style.height = $('app').style.height = ch + 'px';
+  $('stage').style.transform = `translate(${(innerWidth - 960 * s) / 2}px,${short ? 0 : (innerHeight - ch * s) / 2}px) scale(${s})`;
+  root.classList.toggle('short', short);
+  if (short) keepFocusVisible();
+}
+export function keepFocusVisible() {
+  const el = document.activeElement;
+  if (el && el !== document.body && el.matches?.('input,textarea,[contenteditable]') && root.classList.contains('short')) {
+    el.scrollIntoView({ block: 'nearest' });
+  }
 }

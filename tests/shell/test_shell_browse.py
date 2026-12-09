@@ -262,3 +262,39 @@ def enter_spotify_signed_out(pg):
     pg.click("[data-tab=src]")
     pg.get_by_text("SPOTIFY").first.click()
     pg.wait_for_selector(".signin")
+
+
+def test_short_viewport_is_not_scaled_and_search_stays_visible(browser, server):
+    pg = open_page(browser, server)
+    try:
+        enter_spotify(pg)
+        pg.click("text=SEARCH")
+        pg.wait_for_selector(".sfield")
+        pg.set_viewport_size({"width": 960, "height": 272})                 # squeekboard's exclusive zone halves the window
+        pg.wait_for_timeout(200)
+        assert pg.evaluate("getComputedStyle(document.getElementById('stage')).transform") in ("matrix(1, 0, 0, 1, 0, 0)", "none")
+        assert pg.evaluate("document.documentElement.classList.contains('short')")
+        assert pg.evaluate("document.getElementById('app').getBoundingClientRect().width") == 960
+        box = pg.locator(".sfield").bounding_box()
+        assert box["y"] >= 0 and box["y"] + box["height"] <= 272 and box["width"] > 100      # 1:1: the field keeps its 64 px height
+        assert box["height"] > 60
+        pg.click(".sfield")
+        pg.set_viewport_size({"width": 960, "height": 544})                 # keyboard hidden: normal layout again
+        pg.wait_for_timeout(200)
+        assert not pg.evaluate("document.documentElement.classList.contains('short')")
+        assert pg.evaluate("document.getElementById('app').getBoundingClientRect().height") == 544
+    finally:
+        pg.close()
+
+
+def test_now_transport_is_anchored_to_the_bottom(browser, server):
+    pg = open_page(browser, server)
+    try:
+        bottoms = []
+        for title in ("A", "A VERY LONG TITLE " * 6):
+            pg.evaluate("t => { document.querySelector('.title span').textContent = t; document.querySelector('.album').style.display = t.length > 1 ? 'none' : ''; }", title)
+            bottoms.append(pg.evaluate("document.querySelector('.transport').getBoundingClientRect().bottom"))
+        assert bottoms[0] == bottoms[1] and 544 - bottoms[0] <= 32
+        assert pg.evaluate("document.querySelector('.transport').getBoundingClientRect().top") > pg.evaluate("document.querySelector('.cover').getBoundingClientRect().bottom")
+    finally:
+        pg.close()

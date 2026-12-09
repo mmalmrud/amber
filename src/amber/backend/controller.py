@@ -23,7 +23,7 @@ from amber.backend.idle import IdleConfig, IdleMachine
 from amber.backend.mpd import empty_now
 from amber.backend.spotify import empty_spotify_now
 from amber.backend.browse import BrowseError, BrowseHub, NasProvider, SpotifyProvider, play_uri
-from amber.backend.spotify_api import SpotifyApiError, SpotifyWeb
+from amber.backend.spotify_api import NeedsReauth, SpotifyApiError, SpotifyWeb
 from amber.backend.volume import VolumeModel
 from amber.backend.wm import MockDesktop
 
@@ -38,9 +38,8 @@ LOOP_BACKOFF_MAX_S = 10.0     # a failing background loop retries after 1, 2, 4 
 POWEROFF_STEP_TIMEOUT_S = 3.0
 SPOTIFY_URI = re.compile(r"^spotify:[a-z]+(:[A-Za-z0-9_.-]+)+$")
 PLAY_ACTIONS = ("now", "next", "queue", "from_here")
+CONTEXT_PLAYED_CAP = 500        # contexts remembered in state.json (uri -> last played)
 QUEUE_CAP = 50                  # "add album/playlist to queue" adds at most this many tracks (one Soloist command each)
-FROM_HERE_MAX_SKIPS = 50        # PLAY FROM HERE: at most this many skip_next after starting the context
-SKIP_WAIT_S, SKIP_SETTLE_S, START_WAIT_S = 1.5, 0.15, 3.0     # per-skip wait for the track change, pause between skips, wait for the first track
 RECENT_QUERIES = 8
 SPOTIFY_CONTEXT = re.compile(r"^spotify:(album|playlist):[A-Za-z0-9]{1,64}$")
 SPOTIFY_TRANSPORT = {"play": "play", "pause": "pause", "next": "skip_next", "prev": "skip_prev"}
@@ -85,6 +84,7 @@ class Controller:
         self.camilla, self.mpd = camilla, mpd
         self.spotify_web = spotify_web or SpotifyWeb()      # Web API sign-in + browse data (not playback)
         self.spotify_web.on_change = self._spotify_account_changed
+        self.spotify_web.local_activity = lambda: self.context_played
         self.login_close_delay_s = 1.5
         self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web), "nas": NasProvider()})
         self.spotify = spotify                  # SoloistClient (or None: no Spotify)
@@ -109,7 +109,8 @@ class Controller:
             self.idle.power = "off"
         self.now = empty_now(saved["source"] if saved["source"] in SOURCES else "nas")
         self.recent_queries: list[str] = [q for q in (saved.get("recent_queries") or []) if isinstance(q, str)][:RECENT_QUERIES]
-        self._from_here: asyncio.Task | None = None
+        cp = saved.get("context_played")
+        self.context_played: dict[str, float] = {u: float(t) for u, t in cp.items() if isinstance(u, str) and isinstance(t, (int, float))} if isinstance(cp, dict) else {}
         self.clients: set[Client] = set()
         self.writer = state_store.StateWriter(state_delay_s)
         self.dsp_state = "offline"
@@ -194,7 +195,8 @@ class Controller:
             "standby": self.idle.standby,
             "services": {"camilladsp": bool(self.camilla.connected), "mpd": bool(self.mpd.connected), "bluetooth": False,
                          "spotify": bool(getattr(self.spotify, "connected", False))},
-            "spotify": {"signed_in": self.spotify_web.signed_in, "display_name": self.spotify_web.display_name},
+            "spotify": {"signed_in": self.spotify_web.signed_in, "display_name": self.spotify_web.display_name,
+                        "needs_reauth": self.spotify_web.needs_reauth},
             "hardware": {"dac_present": bool(cfg["hardware"]["dac_present"]),
                          "encoder": bool(getattr(self.inputs, "encoder", False)),
                          "headphone_detect": bool(getattr(self.inputs, "headphone_detect", False))},
@@ -239,7 +241,7 @@ class Controller:
     def _persisted(self) -> dict:
         return {"speakers_db": self.volume.speakers_db, "headphones_db": self.volume.headphones_db,
                 "source": self.now["source"], "standby": self.idle.standby,
-                "recent_queries": self.recent_queries}
+                "recent_queries": self.recent_queries, "context_played": self.context_played}
 
     def save_state(self, now: bool = False) -> None:
         if now:
@@ -503,8 +505,21 @@ class Controller:
         self.save_state()
         self.changed()
 
+    def _touch_context(self, uri: Any) -> None:
+        """Remember when a Spotify context (album/playlist/...) was last played; orders YOUR PLAYLISTS / SAVED ALBUMS."""
+        if not isinstance(uri, str) or not SPOTIFY_URI.match(uri) or uri.startswith("spotify:track:"):
+            return
+        self.context_played[uri] = time.time()
+        if len(self.context_played) > CONTEXT_PLAYED_CAP:
+            for u in sorted(self.context_played, key=self.context_played.get)[:len(self.context_played) - CONTEXT_PLAYED_CAP]:
+                del self.context_played[u]
+        self.save_state()
+
     async def _on_spotify(self, frag: dict) -> None:
         """Soloist reported its state. Playback starting selects Spotify as the source (and pauses MPD)."""
+        ctx = frag.get("context_uri")
+        if frag.get("playing") and ctx and (ctx != self.now.get("context_uri") or frag.get("title") != self.now.get("title")):
+            self._touch_context(ctx)                     # context_changed / track_changed seen in Soloist
         if self.now["source"] != "spotify":
             if not frag["playing"]:
                 return
@@ -653,7 +668,8 @@ class Controller:
             return None
         raise CommandError(f"unknown command {cmd}")
 
-    async def _spotify_play(self, uri: Any) -> None:
+    async def _spotify_play(self, uri: Any, dry: bool = False) -> None:
+        """Validate the uri and Soloist (dry) or also select the source and send Soloist `play`."""
         if not isinstance(uri, str) or not SPOTIFY_URI.match(uri):
             raise CommandError(f"not a Spotify uri: {uri!r}")
         sp = self.spotify
@@ -661,6 +677,8 @@ class Controller:
             raise CommandError("Spotify (Soloist) is not connected")
         if sp.logged_in is False:
             raise CommandError("Spotify is not paired yet: choose this device in the Spotify app once")
+        if dry:
+            return
         await self.activity()
         await self._select_source("spotify")
         await sp.send("play", uri=uri)
@@ -702,13 +720,37 @@ class Controller:
             raise CommandError("Spotify is not paired yet: choose this device in the Spotify app once")
         return sp
 
+    def _device_name(self) -> str:
+        return str((self.cfg.get("spotify") or {}).get("device_name") or "Amber")
+
+    async def _web_player(self, label: str, call: Callable[[SpotifyWeb, str], Any]) -> tuple[bool, bool]:
+        """Run a Web API player call on the Soloist device. Returns (done, needs_reauth); done=False means the caller must fall back
+        to Soloist commands (not signed in, missing scope, 403, or any other API failure; all logged)."""
+        web = self.spotify_web
+        if not web.signed_in:
+            log.info("spotify %s: Web API not signed in, falling back to Soloist", label)
+            return False, False
+        try:
+            await call(web, self._device_name())
+            return True, False
+        except NeedsReauth as e:
+            log.warning("spotify %s: needs the new playback permission (%s), falling back to Soloist", label, e)
+            return False, True
+        except SpotifyApiError as e:
+            log.warning("spotify %s: Web API failed (%s), falling back to Soloist", label, e)
+            return False, web.needs_reauth
+
     async def _browse_play(self, a: dict) -> dict:
         """browse.play {path|uri, action: now|next|queue|from_here, shuffle?: bool, from_item_id?, index?}.
 
-        now        play the uri (album/playlist/artist/track) with Soloist `play`; `shuffle` (bool) then sets Spotify's shuffle option.
-        next/queue Spotify has one queue that plays before the rest of the context, so both are `add_to_queue`; tracks only for the
+        Playback goes through the Spotify Web API player endpoints on the Soloist device (SpotifyWeb.play/queue); if the Web API
+        is not signed in, lacks the scope or fails, it falls back to Soloist commands (context only; the reply then carries
+        needs_reauth when the user must sign in again for the new permission).
+        now        shuffle off (or `shuffle`), then play the uri (album/playlist/artist context, or a track alone).
+        next/queue Spotify has one queue that plays before the rest of the context, so both add to the queue; tracks only for the
                    item itself, albums/playlists add their tracks (first QUEUE_CAP). Result {added, capped}.
-        from_here  path = the album/playlist (the context), from_item_id = the track, index = its position: see _play_from_here.
+        from_here  path = the album/playlist (the context), from_item_id = the track, index = its position: shuffle off, then play
+                   the context with offset {uri: track} (fallback {position: index}).
         Without `action`, `from_item_id` keeps its old meaning (play that track alone)."""
         action = a.get("action") or ("now" if not a.get("from_item_id") else "from_here")
         if action not in PLAY_ACTIONS:
@@ -721,17 +763,42 @@ class Controller:
             return await self._play_from_here(a)
         uri = play_uri(target)
         if action == "now":
-            await self._spotify_play(uri)
-            if shuffle is not None:
-                await self.spotify.send("set_shuffle", enabled=shuffle)
-            return {"action": "now"}
+            return await self._play_uri(uri, shuffle=bool(shuffle), action="now")
         sp = self._need_soloist()
         await self.activity()
         uris, capped = await self._queue_uris(uri)
+        reauth = False
         for u in uris:
-            if not await sp.send("add_to_queue", uri=u):
+            done, r = await self._web_player("queue", lambda w, d, u=u: w.queue(d, u))
+            reauth = reauth or r
+            if not done and not await sp.send("add_to_queue", uri=u):
                 raise CommandError("Spotify (Soloist) is not connected")
-        return {"action": action, "added": len(uris), "capped": capped}
+        out: dict = {"action": action, "added": len(uris), "capped": capped}
+        if reauth:
+            out["needs_reauth"] = True
+        return out
+
+    async def _play_uri(self, uri: str, *, shuffle: bool | None, action: str, offset: dict | None = None,
+                        fallback_offset: dict | None = None, **extra: Any) -> dict:
+        """Play `uri` (a context, or a track alone) through the Web API, else Soloist `play` (context only, no offset)."""
+        await self._spotify_play(uri, dry=True)
+        await self.activity()
+        await self._select_source("spotify")
+        is_track = uri.startswith(("spotify:track:", "spotify:episode:"))
+        kw: dict = {"uris": [uri]} if is_track else {"context_uri": uri}
+        if not is_track:
+            kw.update(offset=offset, fallback_offset=fallback_offset)
+        done, reauth = await self._web_player("play", lambda w, d: w.play(d, shuffle=shuffle, **kw))
+        if not done:
+            await self.spotify.send("play", uri=uri)
+            if shuffle is not None:
+                await self.spotify.send("set_shuffle", enabled=shuffle)
+        if not is_track:
+            self._touch_context(uri)
+        out = {"action": action, **extra}
+        if reauth:
+            out["needs_reauth"] = True
+        return out
 
     async def _queue_uris(self, uri: str) -> tuple[list[str], bool]:
         if uri.startswith("spotify:track:") or uri.startswith("spotify:episode:"):
@@ -743,7 +810,7 @@ class Controller:
         while True:
             page = await self.browse.open(uri, offset)
             for it in page.get("items") or []:
-                if it.get("type") != "track" or not it.get("uri"):
+                if it.get("type") != "track" or not it.get("uri") or it.get("unplayable"):
                     continue
                 if len(out) >= QUEUE_CAP:
                     capped = True
@@ -759,50 +826,18 @@ class Controller:
         return out, capped
 
     async def _play_from_here(self, a: dict) -> dict:
-        """PLAY FROM HERE inside a Spotify album/playlist. Soloist's `play` takes only a uri (no start track), so: set shuffle off,
-        play the context, then `skip_next` until the now-playing uri is the wanted track (at most index + 5 skips when the position
-        is known, else FROM_HERE_MAX_SKIPS), never more than FROM_HERE_MAX_SKIPS. Further in than that, or when the context is not an album/playlist,
-        the track is played alone. Runs in the background (it takes ~0.2 s per skip); the reply is immediate."""
+        """PLAY FROM HERE inside a Spotify album/playlist: shuffle off, then play the context with offset {uri: track}
+        (fallback {position: index} when the uri is not in the context, e.g. a relinked track). When the context is not an
+        album/playlist the track is played alone. Without the Web API only the context starts (Soloist cannot take an offset)."""
         ctx, track = a.get("path") or a.get("uri"), a.get("from_item_id")
         track = play_uri(track)
         index = a.get("index")
         index = index if isinstance(index, int) and not isinstance(index, bool) and index >= 0 else None
-        if not isinstance(ctx, str) or not SPOTIFY_CONTEXT.match(ctx) or (index is not None and index > FROM_HERE_MAX_SKIPS):
-            await self._spotify_play(track)
-            return {"action": "from_here", "mode": "alone"}
-        stale = (self.spotify.now or {}).get("uri") if self.spotify is not None else None
-        await self._spotify_play(ctx)                 # validates Soloist and selects the source
-        if self._from_here is not None and not self._from_here.done():
-            self._from_here.cancel()
-        self._from_here = asyncio.get_running_loop().create_task(self._skip_to(ctx, track, index, stale))
-        return {"action": "from_here", "mode": "context"}
-
-    async def _skip_to(self, ctx: str, track: str, index: int | None, stale: str | None) -> None:
-        sp = self.spotify
-        try:
-            await sp.send("set_shuffle", enabled=False)
-            await self._wait_now(lambda: bool(sp.now.get("uri")) and sp.now.get("uri") != stale, START_WAIT_S)
-            # `index` is only a hint (playlists may hide unavailable tracks, so the real position can differ a little)
-            limit = FROM_HERE_MAX_SKIPS if index is None else min(FROM_HERE_MAX_SKIPS, index + 5)
-            for _ in range(limit):
-                if sp.now.get("uri") == track:
-                    return
-                before = sp.now.get("uri")
-                await sp.send("skip_next")
-                await self._wait_now(lambda: sp.now.get("uri") != before, SKIP_WAIT_S)
-                await asyncio.sleep(SKIP_SETTLE_S)
-            if sp.now.get("uri") != track:
-                log.info("play from here: %s not reached in %s skips (context %s)", track, limit, ctx)
-                self.toast("COULD NOT FIND THE TRACK IN THE LIST")
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            log.exception("play from here failed")
-
-    async def _wait_now(self, pred: Callable[[], bool], timeout: float) -> None:
-        end = time.monotonic() + timeout
-        while time.monotonic() < end and not pred():
-            await asyncio.sleep(0.03)
+        if not isinstance(ctx, str) or not SPOTIFY_CONTEXT.match(ctx):
+            r = await self._play_uri(track, shuffle=None, action="from_here", mode="alone")
+            return r
+        return await self._play_uri(ctx, shuffle=False, action="from_here", mode="context", offset={"uri": track},
+                                    fallback_offset={"position": index} if index is not None else None)
 
     async def _spotify_account_cmd(self, cmd: str, a: dict) -> Any:
         web = self.spotify_web

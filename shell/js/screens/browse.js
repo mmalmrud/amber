@@ -179,8 +179,8 @@ export function createBrowse(ctx) {
 
   // one 72 px list row
   function rowEl(item, f, index) {
-    const act = () => (item.browsable ? open(item) : openSheet(item, f, index));
-    const el = h('div', { class: 'brow' + (item.browsable ? ' br-b' : ' br-t'), role: 'button', 'data-uri': item.uri },
+    const act = () => (item.browsable ? open(item) : item.unplayable ? toast('NOT PLAYABLE') : openSheet(item, f, index));
+    const el = h('div', { class: 'brow' + (item.browsable ? ' br-b' : ' br-t') + (item.unplayable ? ' dim' : ''), role: 'button', 'data-uri': item.uri },
       cover(item.image, 56),
       h('div', { class: 'tx' }, h('div', { class: 'nm' }, item.name || ' '), h('div', { class: 'sb d' }, item.subtitle || ' ')),
       h('div', { class: 'rt d' }, item.browsable ? '>' : item.duration_ms ? mmss(item.duration_ms / 1000) : ''));
@@ -201,6 +201,10 @@ export function createBrowse(ctx) {
 
   function status(f, empty) {
     const out = [];
+    if (f.reauth && !f.signin) {
+      const go = () => ctx.cmd('spotify.login').catch(e => toast('ERR ' + e.message));
+      out.push(pressRow('reauth', 'SIGN IN AGAIN (NEW PERMISSION)', go));
+    }
     if (f.signin) {
       const go = () => ctx.cmd('spotify.login').catch(e => toast('ERR ' + e.message));
       out.push(h('div', { class: 'bcenter' }, h('div', {}, 'NOT SIGNED IN'), h('button', { class: 'btn big signin', onclick: go }, 'SIGN IN TO SPOTIFY')));
@@ -299,14 +303,20 @@ export function createBrowse(ctx) {
     }
     return a;
   }
+  function needReauth() {                                          // only when a player action needed the new permission
+    toast('SIGN IN AGAIN (NEW PERMISSION)');
+    if (cur) { cur.reauth = true; if (!sheet) renderBody(); }
+  }
   async function runAction(act) {
     closeSheet();
     try {
       const r = (await ctx.cmd('browse.play', act.args)) || {};
       const a = act.args.action;
       if (a === 'next' || a === 'queue') {
+        if (r.needs_reauth) needReauth();
         toast(r.capped ? `ADDED FIRST ${r.added} TRACKS ONLY` : r.added > 1 ? `ADDED ${r.added} TRACKS TO QUEUE` : a === 'next' ? 'ADDED TO QUEUE · PLAYS NEXT' : 'ADDED TO QUEUE');
       } else {
+        if (r.needs_reauth) needReauth();
         toast(r.mode === 'alone' && a === 'from_here' ? 'PLAYING THE TRACK ALONE' : 'PLAYING');
         if (act.go) { cur.idx = focus.index(); ctx.go('now'); }
       }

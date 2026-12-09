@@ -51,3 +51,8 @@ button:active{border-color:var(--a)}
 .subhead .title{color:var(--d);font-size:26px;padding-top:8px}
 .bar{letter-spacing:-1px}
 button:focus{outline:none}
+
+/* window shorter than 544 px (on-screen keyboard up): no downscaling, the screen content scrolls under the fixed tab bar */
+html.short #view{overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
+html.short #view::-webkit-scrollbar{display:none}
+html.short #view>*{position:relative;inset:auto;height:470px}

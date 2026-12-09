@@ -4,7 +4,7 @@ import { createLink } from './link.js';
 import { fmtDb } from './dom.js';
 import { focus } from './focus.js';
 import { bindControls } from './controls.js';
-import { applySettings, applyPower, fit, motion } from './fx.js';
+import { applySettings, applyPower, fit, keepFocusVisible, motion } from './fx.js';
 import { setupInput } from './input.js';
 import { createNow } from './screens/now.js';
 import { createSrc } from './screens/src.js';
@@ -96,6 +96,7 @@ store.sub(kind => {
   header();
   const s = store.state; if (!s) return;
   if (kind === 'state') {
+    reloadOnNewVersion(s.version);
     if (hp !== null && s.output.headphones !== hp) {                  // plug/unplug: show or leave the HEADPHONES screen
       if (s.output.headphones) route.tab === 'dsp' && !route.sub ? render(true) : go('dsp');
       else if (route.tab === 'dsp') go('now');
@@ -105,6 +106,22 @@ store.sub(kind => {
   }
   if (!started) { started = true; go(route.tab); } else render();
 });
+// A deploy restarts the backend with a new version: reload once so the page picks up the new files (no loops: once per version).
+let seenVersion = null;
+function reloadOnNewVersion(v) {
+  if (!v || v === 'dev') return;
+  let first = null;
+  try { first = sessionStorage.getItem('amber.version'); } catch { /* storage blocked */ }
+  if (first === null && seenVersion === null) { seenVersion = v; try { sessionStorage.setItem('amber.version', v); } catch { /* ignore */ } return; }
+  const known = first ?? seenVersion;
+  if (v === known) return;
+  try { sessionStorage.setItem('amber.version', v); } catch { /* ignore */ }
+  if (seenVersion === v) return;                                  // storage unavailable: already reloaded for this version in this page
+  seenVersion = v;
+  location.reload();
+}
 addEventListener('resize', fit); fit();
+addEventListener('focusin', () => setTimeout(keepFocusVisible, 0));       // the keyboard may still be sliding in: also on every resize
+window.visualViewport?.addEventListener('resize', keepFocusVisible);
 applySettings();
 link.start();

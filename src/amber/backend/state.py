@@ -11,7 +11,8 @@ from amber import jsonio, paths
 
 log = logging.getLogger("amber.state")
 
-DEFAULT = {"speakers_db": None, "headphones_db": None, "source": "nas", "standby": False, "recent_queries": []}
+DEFAULT = {"speakers_db": None, "headphones_db": None, "source": "nas", "standby": False, "recent_queries": [],
+           "context_played": {}}     # spotify context uri -> last played (epoch s), newest 500
 
 
 def load() -> dict:

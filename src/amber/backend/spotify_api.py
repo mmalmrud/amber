@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from datetime import datetime
 import hashlib
 import logging
 import os
@@ -31,11 +32,14 @@ AUTHORIZE_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
 API_BASE = "https://api.spotify.com/v1"
 SCOPES = ("user-library-read", "playlist-read-private", "playlist-read-collaborative",
-          "user-read-recently-played", "user-follow-read", "user-read-playback-state")
+          "user-read-recently-played", "user-follow-read", "user-read-playback-state",
+          "user-modify-playback-state")
+PLAYER_SCOPES = ("user-read-playback-state", "user-modify-playback-state")   # needed by the player endpoints (PLAY, queue)
 PENDING_TTL_S = 600.0
 REFRESH_MARGIN_S = 60.0
 MAX_RETRY_AFTER_S = 30.0
 MAX_429_RETRIES = 3
+MAX_LIBRARY_PAGES = 10      # playlists / saved albums read for the recent-activity ordering (500 items)
 TTL_LIST_S = 60.0           # library lists, recently played, search
 TTL_ITEM_S = 600.0          # albums, playlists, artists
 CACHE_MAX = 256
@@ -54,6 +58,10 @@ class SpotifyApiError(Exception):
 
 class NotSignedIn(SpotifyApiError):
     pass
+
+
+class NeedsReauth(SpotifyApiError):
+    """A player call was refused (403) or the stored token lacks a player scope: the user must sign in again."""
 
 
 # ---------------------------------------------------------------- PKCE (RFC 7636)
@@ -213,6 +221,31 @@ def playlist_entry(entry: dict | None) -> dict | None:
     return compact(entry.get("item") or entry.get("track"))
 
 
+def played_epoch(ts: Any) -> float | None:
+    """Spotify `played_at` (ISO 8601 Z) -> epoch seconds."""
+    if not isinstance(ts, str):
+        return None
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def playlist_row(entry: dict | None, position: int) -> dict:
+    """Like playlist_entry but never drops a row (positions must match the context): local files, removed/unavailable tracks and
+    other non-playable items become dimmed `unplayable` rows."""
+    c = playlist_entry(entry)
+    if c:
+        return c
+    obj = ((entry or {}).get("item") or (entry or {}).get("track")) if isinstance(entry, dict) else None
+    obj = obj if isinstance(obj, dict) else {}
+    local = bool(obj.get("is_local"))
+    uri = obj.get("uri") or f"spotify:unavailable:{position}"
+    return {"uri": uri, "id": uri, "type": "track", "name": obj.get("name") or ("LOCAL FILE" if local else "UNAVAILABLE"),
+            "subtitle": (_names(obj.get("artists")) or ("LOCAL FILE" if local else "NOT AVAILABLE")), "image": None,
+            "duration_ms": int(obj.get("duration_ms") or 0), "unplayable": True}
+
+
 def recent_context_key(entry: dict) -> tuple[str, str] | None:
     """Context (album/playlist/artist) of a recently played entry, else the track's album."""
     ctx = entry.get("context") or {}
@@ -242,6 +275,9 @@ class SpotifyWeb:
         self.endpoint_status: dict[str, int] = {}             # logical endpoint -> last HTTP status seen
         self.unavailable: set[str] = set()                    # optional endpoints that answered 403/404
         self.on_change: Callable[[], None] | None = None      # signed-in state / name changed
+        self.player_denied = False                            # a player call answered 403 with the current token
+        self.local_activity: Callable[[], dict[str, float]] | None = None   # uri -> last played epoch, Amber's own record
+        self._device: tuple[str, str] | None = None           # (device name, id) of the cached Soloist device
 
     # ---- configuration
     def config(self) -> tuple[str, str]:
@@ -271,9 +307,18 @@ class SpotifyWeb:
     def display_name(self) -> str | None:
         return (self._tok or {}).get("display_name") or None
 
+    def has_scopes(self, *wanted: str) -> bool:
+        have = set(((self._tok or {}).get("scope") or "").split())
+        return all(w in have for w in wanted)
+
+    @property
+    def needs_reauth(self) -> bool:
+        """Signed in, but the token lacks a player scope (or a player call was refused): sign in again for the new permission."""
+        return self.signed_in and (self.player_denied or not self.has_scopes(*PLAYER_SCOPES))
+
     def status(self) -> dict:
         t = self._tok or {}
-        return {"signed_in": self.signed_in, "display_name": self.display_name,
+        return {"signed_in": self.signed_in, "display_name": self.display_name, "needs_reauth": self.needs_reauth,
                 "scopes": sorted((t.get("scope") or "").split()) if self.signed_in else [],
                 "unavailable": sorted(self.unavailable), "endpoints": dict(sorted(self.endpoint_status.items()))}
 
@@ -309,6 +354,8 @@ class SpotifyWeb:
                 "client_id": cid, "code_verifier": verifier}
         resp = await self._token_request(body)
         self._tok = tokens_from_response(resp, None, self.clock())
+        self.player_denied = False
+        self._device = None
         self._cache.clear()
         self.unavailable.clear()
         self.endpoint_status.clear()
@@ -322,6 +369,8 @@ class SpotifyWeb:
 
     def logout(self) -> None:
         self._tok = None
+        self.player_denied = False
+        self._device = None
         self._pending.clear()
         self._cache.clear()
         self.unavailable.clear()
@@ -445,6 +494,106 @@ class SpotifyWeb:
         self.unavailable.discard(name)
         return data
 
+    # ---- player (Web API): PUT/POST on /me/player/*
+    async def _send(self, method: str, name: str, path: str, params: dict | None = None, body: dict | None = None) -> None:
+        """PUT/POST api_base+path (no cache); refreshes once on 401, honours Retry-After on 429. Errors carry `.status`/`.reason`."""
+        params = {k: v for k, v in (params or {}).items() if v is not None}
+        refreshed, tries = False, 0
+        while True:
+            token = await self._access_token()
+            try:
+                async with self._http().request(method, self.api_base + path, params=params, json=body,
+                                                headers={"Authorization": f"Bearer {token}"}) as r:
+                    status, retry_after = r.status, r.headers.get("Retry-After")
+                    try:
+                        data = await r.json(content_type=None) if status not in (202, 204) else {}
+                    except ValueError:
+                        data = {}
+            except aiohttp.ClientError as e:
+                raise SpotifyApiError(f"Spotify API unreachable: {e.__class__.__name__}") from e
+            if status == 401 and not refreshed:
+                refreshed = True
+                await self.refresh()
+                continue
+            if status == 429 and tries < MAX_429_RETRIES:
+                tries += 1
+                try:
+                    wait = min(max(float(retry_after or 1), 0.0), MAX_RETRY_AFTER_S)
+                except ValueError:
+                    wait = 1.0
+                await self.sleep(wait)
+                continue
+            break
+        self.endpoint_status[name] = status
+        if status >= 300:
+            err = data.get("error") if isinstance(data, dict) else None
+            err = err if isinstance(err, dict) else {}
+            msg, reason = err.get("message") or "", err.get("reason") or ""
+            log.info("spotify api: %s %s -> %s %s %s", method, name, status, reason, msg)
+            cls = NeedsReauth if status == 403 else SpotifyApiError
+            e = cls(f"Spotify API {name} failed ({status}) {reason or msg}".strip(), status)
+            e.reason = reason
+            raise e
+
+    async def device_id(self, name: str, refresh: bool = False) -> str:
+        """Id of the Connect device called `name` (Soloist); cached, `refresh` forces a new GET /me/player/devices."""
+        if not refresh and self._device and self._device[0] == name:
+            return self._device[1]
+        self._device = None
+        d = await self._get("devices", "/me/player/devices", ttl=0)
+        for dev in d.get("devices") or []:
+            if dev.get("name") == name and dev.get("id"):
+                self._device = (name, dev["id"])
+                return dev["id"]
+        raise SpotifyApiError(f"Spotify device {name!r} not found", 404)
+
+    async def player(self, device_name: str, method: str, path: str, params: dict | None = None, body: dict | None = None) -> None:
+        """One player call on the Soloist device; a 404 (device gone/not listed) refreshes the device list once and retries.
+        403 (or a token without the player scopes) raises NeedsReauth. A play call with device_id also activates the device."""
+        if not self.signed_in:
+            raise NotSignedIn("not signed in to Spotify")
+        if not self.has_scopes(*PLAYER_SCOPES):
+            raise NeedsReauth("sign in again for the playback permission", 403)
+        for attempt in (0, 1):
+            try:
+                did = await self.device_id(device_name, refresh=attempt == 1)
+                await self._send(method, "player", path, {**(params or {}), "device_id": did}, body)
+                return
+            except NeedsReauth:
+                self.player_denied = True
+                self._changed()
+                raise
+            except SpotifyApiError as e:
+                if e.status == 404 and attempt == 0:
+                    self._device = None
+                    continue
+                raise
+
+    async def play(self, device_name: str, *, context_uri: str | None = None, uris: list[str] | None = None,
+                   offset: dict | None = None, fallback_offset: dict | None = None, shuffle: bool | None = None) -> None:
+        """Start playback on the device. `shuffle` is set first (PUT shuffle), then PUT play with the context/uris and offset
+        ({"uri"} preferred; on 400 retried with `fallback_offset` such as {"position": n})."""
+        if shuffle is not None:
+            await self.player(device_name, "PUT", "/me/player/shuffle", {"state": "true" if shuffle else "false"})
+        body: dict = {}
+        if context_uri:
+            body["context_uri"] = context_uri
+        if uris:
+            body["uris"] = list(uris)
+        if offset:
+            body["offset"] = offset
+        try:
+            await self.player(device_name, "PUT", "/me/player/play", None, body)
+        except SpotifyApiError as e:
+            if e.status == 400 and offset and fallback_offset:
+                log.info("spotify: offset %s rejected, retrying with %s", offset, fallback_offset)
+                await self.player(device_name, "PUT", "/me/player/play", None, {**body, "offset": fallback_offset})
+            else:
+                raise
+
+    async def queue(self, device_name: str, uri: str) -> None:
+        await self.player(device_name, "POST", "/me/player/queue", {"uri": uri})
+
     # ---- helpers for the UI
     async def me(self) -> dict:
         d = await self._get("me", "/me", ttl=TTL_ITEM_S)
@@ -455,9 +604,47 @@ class SpotifyWeb:
             self._changed()
         return {"id": d.get("id"), "display_name": name, "image": pick_image(d.get("images"))}
 
-    async def playlists(self, offset: int = 0) -> dict:
+    async def activity(self) -> dict[str, float]:
+        """context uri -> last played (epoch s): Amber's own record (contexts started here / seen in Soloist) merged with the
+        Web API's recently-played (up to 50; the context uri, else the track's album). The newest timestamp wins."""
+        act = {u: float(t) for u, t in (self.local_activity() if self.local_activity else {}).items() if isinstance(t, (int, float))}
+        try:
+            d = await self._get("recently_played", "/me/player/recently-played", {"limit": PAGE})
+        except SpotifyApiError as e:
+            log.info("spotify: no recently-played for ordering: %s", e)
+            d = {}
+        for e in d.get("items") or []:
+            key, ts = recent_context_key(e), played_epoch(e.get("played_at"))
+            if key and ts is not None and ts > act.get(key[1], 0):
+                act[key[1]] = ts
+        return act
+
+    async def _by_activity(self, name: str, fetch: Callable[[int], Any], offset: int) -> dict:
+        """A whole library list (playlists, saved albums) ordered by recent activity, most recent first; the ones without any
+        activity follow in the API's order. Reads up to MAX_LIBRARY_PAGES pages, then pages the result by `offset`."""
+        first = await fetch(0)
+        items, seen, nxt, pages = list(first["items"]), {i["uri"] for i in first["items"]}, first["next_offset"], 1
+        while nxt is not None and pages < MAX_LIBRARY_PAGES:
+            p = await fetch(nxt)
+            fresh = [i for i in p["items"] if i["uri"] not in seen]
+            if not fresh and not p["items"]:
+                break
+            items += fresh
+            seen.update(i["uri"] for i in fresh)
+            nxt, pages = (p["next_offset"] if fresh else None), pages + 1
+        if len(items) > 1:
+            act = await self.activity()
+            items.sort(key=lambda i: -act.get(i["uri"], 0) if i["uri"] in act else float("inf"))     # stable: rest keeps API order
+        end = offset + PAGE
+        return {"items": items[offset:end], "total": max(first["total"], len(items)), "offset": offset,
+                "next_offset": end if end < len(items) else None}
+
+    async def _playlists_page(self, offset: int) -> dict:
         d = await self._get("playlists", "/me/playlists", {"limit": PAGE, "offset": offset})
         return page(d, compact_list(d.get("items")), offset)
+
+    async def playlists(self, offset: int = 0) -> dict:
+        return await self._by_activity("playlists", self._playlists_page, offset)
 
     async def playlist(self, pid: str) -> dict:
         d = await self._get("playlist", f"/playlists/{self._id(pid)}", ttl=TTL_ITEM_S)
@@ -465,7 +652,7 @@ class SpotifyWeb:
 
     async def playlist_items(self, pid: str, offset: int = 0) -> dict:
         d = await self._get("playlist_items", f"/playlists/{self._id(pid)}/items", {"limit": PAGE, "offset": offset}, ttl=TTL_ITEM_S)
-        return page(d, [c for c in (playlist_entry(e) for e in d.get("items") or []) if c], offset)
+        return page(d, [playlist_row(e, offset + i) for i, e in enumerate(d.get("items") or [])], offset)
 
     async def album(self, aid: str) -> dict:
         d = await self._get("album", f"/albums/{self._id(aid)}", ttl=TTL_ITEM_S)
@@ -488,11 +675,14 @@ class SpotifyWeb:
         d = await self._get("saved_tracks", "/me/tracks", {"limit": PAGE, "offset": offset})
         return page(d, [c for c in (compact(e.get("track")) for e in d.get("items") or []) if c], offset)
 
-    async def saved_albums(self, offset: int = 0) -> dict:
+    async def _saved_albums_page(self, offset: int) -> dict:
         d = await self._optional("saved_albums", "/me/albums", {"limit": PAGE, "offset": offset})
         if d is None:
             return {"items": [], "total": 0, "offset": offset, "next_offset": None}
         return page(d, [c for c in (compact(e.get("album")) for e in d.get("items") or []) if c], offset)
+
+    async def saved_albums(self, offset: int = 0) -> dict:
+        return await self._by_activity("saved_albums", self._saved_albums_page, offset)
 
     async def followed_artists(self, after: str | None = None) -> dict:
         d = await self._optional("followed_artists", "/me/following", {"type": "artist", "limit": PAGE, "after": after})
