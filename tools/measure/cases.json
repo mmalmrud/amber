@@ -1,0 +1,209 @@
+{
+ "version": 1,
+ "defaults": {
+  "tolerance_db": 0.75,
+  "pair": "mains",
+  "freq_range": [
+   40,
+   12500
+  ]
+ },
+ "neutral": {
+  "set": {
+   "dsp.bypass": false,
+   "dsp.bass_db": 0,
+   "dsp.treble_db": 0,
+   "dsp.balance_db": 0,
+   "output.mode": "sub_off"
+  },
+  "bands": {
+   "1": 0,
+   "2": 0,
+   "3": 0,
+   "4": 0,
+   "5": 0
+  }
+ },
+ "cases": [
+  {
+   "name": "flat",
+   "reference": true,
+   "note": "the analog path; every other case is measured against it"
+  },
+  {
+   "name": "band1_plus6",
+   "bands": {
+    "1": 6
+   },
+   "note": "band 1 (60 Hz) +6 dB"
+  },
+  {
+   "name": "band1_minus6",
+   "bands": {
+    "1": -6
+   },
+   "note": "band 1 (60 Hz) -6 dB"
+  },
+  {
+   "name": "band2_plus6",
+   "bands": {
+    "2": 6
+   },
+   "note": "band 2 (250 Hz) +6 dB"
+  },
+  {
+   "name": "band2_minus6",
+   "bands": {
+    "2": -6
+   },
+   "note": "band 2 (250 Hz) -6 dB"
+  },
+  {
+   "name": "band3_plus6",
+   "bands": {
+    "3": 6
+   },
+   "note": "band 3 (1000 Hz) +6 dB"
+  },
+  {
+   "name": "band3_minus6",
+   "bands": {
+    "3": -6
+   },
+   "note": "band 3 (1000 Hz) -6 dB"
+  },
+  {
+   "name": "band4_plus6",
+   "bands": {
+    "4": 6
+   },
+   "note": "band 4 (3500 Hz) +6 dB"
+  },
+  {
+   "name": "band4_minus6",
+   "bands": {
+    "4": -6
+   },
+   "note": "band 4 (3500 Hz) -6 dB"
+  },
+  {
+   "name": "band5_plus6",
+   "bands": {
+    "5": 6
+   },
+   "note": "band 5 (10000 Hz) +6 dB"
+  },
+  {
+   "name": "band5_minus6",
+   "bands": {
+    "5": -6
+   },
+   "note": "band 5 (10000 Hz) -6 dB"
+  },
+  {
+   "name": "bass_plus6",
+   "set": {
+    "dsp.bass_db": 6
+   }
+  },
+  {
+   "name": "bass_minus6",
+   "set": {
+    "dsp.bass_db": -6
+   }
+  },
+  {
+   "name": "treble_plus6",
+   "set": {
+    "dsp.treble_db": 6
+   }
+  },
+  {
+   "name": "treble_minus6",
+   "set": {
+    "dsp.treble_db": -6
+   }
+  },
+  {
+   "name": "balance_plus6",
+   "set": {
+    "dsp.balance_db": 6
+   }
+  },
+  {
+   "name": "balance_minus6",
+   "set": {
+    "dsp.balance_db": -6
+   }
+  },
+  {
+   "name": "eq_boost_for_comparison",
+   "bands": {
+    "2": 4,
+    "3": 6
+   },
+   "set": {
+    "dsp.bass_db": 4
+   },
+   "note": "EQ on: the level the bypass case is matched to"
+  },
+  {
+   "name": "bypass_level_match",
+   "bands": {
+    "2": 4,
+    "3": 6
+   },
+   "set": {
+    "dsp.bass_db": 4,
+    "dsp.bypass": true
+   },
+   "note": "EQ removed, preamp kept: must be flat at -headroom"
+  },
+  {
+   "name": "preset_flat",
+   "preset": "flat"
+  },
+  {
+   "name": "preset_warm",
+   "preset": "warm"
+  },
+  {
+   "name": "preset_bright",
+   "preset": "bright"
+  },
+  {
+   "name": "preset_vocal",
+   "preset": "vocal"
+  },
+  {
+   "name": "preset_loudness",
+   "preset": "loudness"
+  },
+  {
+   "name": "sub_mono",
+   "set": {
+    "output.mode": "sub_mono"
+   },
+   "pair": "sub",
+   "freq_range": [
+    25,
+    250
+   ],
+   "tolerance_db": 1.0,
+   "note": "needs hardware.test_output.pair=sub (a restart-level setting; the run skips it otherwise) and --ref of a mains flat run"
+  },
+  {
+   "name": "sub_stereo",
+   "set": {
+    "output.mode": "sub_stereo"
+   },
+   "pair": "sub",
+   "freq_range": [
+    25,
+    250
+   ],
+   "tolerance_db": 1.0,
+   "note": "needs hardware.test_output.pair=sub (a restart-level setting; the run skips it otherwise) and --ref of a mains flat run"
+  }
+ ]
+}

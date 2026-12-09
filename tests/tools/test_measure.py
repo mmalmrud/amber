@@ -132,3 +132,44 @@ def test_cli_roundtrip(tmp_path):
     res = json.loads(out.read_text())
     assert abs(res["channels"]["L"]["gain_1k_db"]) < 0.05 and res["channels"]["L"]["polarity"] == 1
     assert res["channels"]["L"]["thdn_db"] < -100   # 24-bit quantisation only
+
+
+# ------------------------------------------------------------------ arecord-style input: 16 bit, 44.1 k / 48 k
+
+def write_s16(path, data, fs):
+    from scipy.io import wavfile
+    wavfile.write(str(path), fs, np.clip(np.round(data * 32768.0), -32768, 32767).astype("<i2"))
+
+
+@pytest.mark.parametrize("rate", [48000, 44100])
+def test_analyze_accepts_16_bit_recordings_at_44k1_and_48k(plan_sig, tmp_path, rate):
+    sig, plan = plan_sig
+    rec, filt = chain(sig, noise=0.0)
+    rec = rec * 0.1                                        # a low-level run: -20 dB
+    if rate != FS:
+        rec = sp.resample_poly(rec, rate, FS, axis=0)
+    wav = tmp_path / "rec.wav"
+    write_s16(wav, rec, rate)
+    x, fs, bits = gen.read_wav_info(wav)
+    assert (fs, bits) == (rate, 16)
+    res = analyze.analyse(x, fs, plan, bits)
+    assert res["input"] == {"fs": rate, "bits": 16, "peak_dbfs": res["input"]["peak_dbfs"], "clipped": False}
+    assert res["fs"] == FS                                 # results are on the plan's grid whatever the recording rate
+    f = res["response"]["freqs"]
+    exp = resp_db(filt, f)
+    exp -= exp[f.index(1000)]
+    got = np.array(res["response"]["L_db"])
+    tol = np.where((np.array(f) < 25) | (np.array(f) > 16000), 1.2, 0.7)
+    assert np.all(np.abs(got - exp) < tol), np.round(got - exp, 2)
+    assert abs(res["channels"]["R"]["gain_1k_db"] + 1.5 - 20 * math.log10(0.1)) < 0.2
+    assert "16-bit" in analyze.format_report(res, None)
+
+
+def test_analyze_flags_a_clipped_recording(plan_sig, tmp_path):
+    sig, plan = plan_sig
+    rec, _ = chain(sig, noise=0.0)
+    wav = tmp_path / "hot.wav"
+    write_s16(wav, rec * 40, FS)                           # driven far into the rail
+    x, fs, bits = gen.read_wav_info(wav)
+    res = analyze.analyse(x, fs, plan, bits)
+    assert res["input"]["clipped"] is True and "CLIPPED" in analyze.format_report(res, None)

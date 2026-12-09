@@ -234,8 +234,12 @@ def band_rms_dbfs(x: np.ndarray, fs: int) -> float:
 
 # ------------------------------------------------------------------ top level
 
-def analyse(rec: np.ndarray, fs_rec: int, plan: dict) -> dict:
+def analyse(rec: np.ndarray, fs_rec: int, plan: dict, bits: int | None = None) -> dict:
+    """rec: float [n, ch] in -1..1 at any rate (44.1 k and 48 k recordings are resampled to the plan's rate), any bit depth.
+    `bits` is the recording's container depth, reported only; at 16 bit the quantisation floor is about -98 dBFS, which
+    caps the noise and THD figures (the frequency response is unaffected)."""
     fs = plan["fs"]
+    peak = float(np.max(np.abs(rec))) if rec.size else 0.0
     if fs_rec != fs:
         from math import gcd
         g = gcd(fs, fs_rec)
@@ -292,6 +296,7 @@ def analyse(rec: np.ndarray, fs_rec: int, plan: dict) -> dict:
         resp[f"xtalk_{srcn}_to_{CH[dst]}_db"] = [round(float(v), 1) for v in to_db(x)]
     return {
         "fs": fs,
+        "input": {"fs": fs_rec, "bits": bits, "peak_dbfs": round(20 * math.log10(max(peak, 1e-9)), 2), "clipped": peak >= 0.999},
         "click_time_s": round(click_ch[0] / fs, 6),
         # R minus L arrival, from the click (sample-accurate, drift-free); the sweep-based value is only
         # as good as the drift estimate
@@ -322,6 +327,9 @@ def deviation(res: dict, ref: dict) -> dict:
 
 def format_report(res: dict, dev: dict | None) -> str:
     L = []
+    i = res.get("input")
+    if i:
+        L.append(f"input: {i['fs']} Hz, {i['bits']}-bit container, peak {i['peak_dbfs']} dBFS" + ("  *** CLIPPED: lower the level ***" if i["clipped"] else ""))
     L.append(f"click at {res['click_time_s']:.4f} s into the recording; drift {res['drift_ppm']} ppm"
              f" ({'corrected' if res['drift_applied'] else 'ignored'})")
     L.append(f"inter-channel delay (R-L, from click): {res['interchannel_delay_ms']:+.4f} ms (from sweeps: {res['interchannel_delay_sweep_ms']:+.4f} ms)")
@@ -391,8 +399,8 @@ def main(argv=None) -> int:
     ap.add_argument("--plot", help="PNG (needs matplotlib)")
     a = ap.parse_args(argv)
     plan = json.loads(Path(a.plan).read_text())
-    rec, fs = gen.read_wav(a.wav)
-    res = analyse(rec, fs, plan)
+    rec, fs, bits = gen.read_wav_info(a.wav)
+    res = analyse(rec, fs, plan, bits)
     dev = deviation(res, json.loads(Path(a.ref).read_text())) if a.ref else None
     if dev:
         res["deviation"] = dev

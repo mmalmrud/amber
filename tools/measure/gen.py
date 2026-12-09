@@ -108,12 +108,14 @@ def write_wav(path, data: np.ndarray, fs: int = FS) -> None:
         w.writeframes(raw)
 
 
-def read_wav(path) -> tuple[np.ndarray, int]:
-    """Any PCM/float WAV -> (float array [n, ch] in -1..1, rate)."""
+def read_wav_info(path) -> tuple[np.ndarray, int, int]:
+    """Any PCM/float WAV -> (float array [n, ch] in -1..1, rate, container bits: 16 | 32 | 64 | 8).
+    16-bit (arecord -f S16_LE, the USB CODEC) and 24-bit (arrives as a 32-bit container) are both fine."""
     from scipy.io import wavfile
     fs, x = wavfile.read(str(path))
     if x.ndim == 1:
         x = x[:, None]
+    bits = x.dtype.itemsize * 8
     if x.dtype == np.int16:
         x = x / 32768.0
     elif x.dtype == np.int32:
@@ -122,7 +124,13 @@ def read_wav(path) -> tuple[np.ndarray, int]:
         x = (x - 128) / 128.0
     else:
         x = x.astype(np.float64)
-    return x.astype(np.float64), fs
+    return x.astype(np.float64), fs, bits
+
+
+def read_wav(path) -> tuple[np.ndarray, int]:
+    """Any PCM/float WAV -> (float array [n, ch] in -1..1, rate)."""
+    x, fs, _ = read_wav_info(path)
+    return x, fs
 
 
 def main(argv=None) -> int:

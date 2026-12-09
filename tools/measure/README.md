@@ -68,3 +68,25 @@ Notes:
 - Polarity is taken from the click sign; a sweep-based value is in the JSON (`polarity_from_sweep`).
 - THD+N includes noise (it is not a pure harmonic figure); the tone has ~1.4 s of analysis after 0.3 s trims.
 - The analog path (HDMI audio codec, panel amp, line-in) limits THD/noise/crosstalk; the reference run shows how much.
+
+## 5. On-Pi rig and the DSP cases (run_cases.py)
+
+The USB CODEC (ALSA card id `CODEC`, S16_LE, 44.1/48 kHz) sits in the Pi; its line-in records the panel's test output. No PC is needed:
+`run_cases.py` plays through the main chain (`pw-play --target amber_loopback`), records with
+`arecord -D hw:CARD=CODEC,DEV=0 -f S16_LE -r 48000 -c 2` (always by card id), analyses and compares.
+
+```sh
+cd ~/amber
+PYTHONPATH=src /tmp/amber-test-venv/bin/python tools/measure/run_cases.py --dry-run          # the plan and expected values, nothing played
+PYTHONPATH=src /tmp/amber-test-venv/bin/python tools/measure/run_cases.py --only flat band3_plus6 --volume-db -35
+PYTHONPATH=src /tmp/amber-test-venv/bin/python tools/measure/run_cases.py                    # all cases that fit the current test pair
+```
+Needs numpy/scipy/aiohttp (the test venv has them). It is audible: it sets the main volume to `--volume-db` (default -30 dB) and plays the
+sweep at `--sweep-db` (default -24 dBFS) and refuses above `--max-total-db` (-40 dB sum); it also refuses in standby, when muted, with the
+headphone gate closed for the speaker pair, or when the test output is not active. Everything it changes (EQ, tone, balance, bypass, output mode,
+volume, mute) is restored afterwards, also on error or Ctrl-C.
+Results: `~/amber/data/measure/<timestamp>/<case>.{wav,json,txt}` and `summary.json` (per channel: worst error in dB, where, 1 kHz error).
+The `flat` case is the reference for the others; a `--ref .../flat.json` reuses an earlier one. sub_mono / sub_stereo need
+`hardware.test_output.pair = sub`, a restart-level setting the runner never changes: they are skipped (with the command to set it) unless the pair already
+matches, and then need `--ref` of a flat run on the mains pair. `analyze.py` accepts 16-bit and 24-bit WAVs at 44.1 or 48 kHz (resampled to the plan's rate);
+at 16 bit the noise/THD figures are limited by the quantisation floor (about -98 dBFS), the frequency response is not.
