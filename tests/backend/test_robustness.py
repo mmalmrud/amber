@@ -198,7 +198,7 @@ async def test_stop_flushes_pending_settings(env):
 
 
 # ---- 8: headroom cache, broadcast only on change
-async def test_headroom_is_cached_per_eq_config(monkeypatch):
+async def test_headroom_is_cached_per_eq_config(env, monkeypatch):      # env: never read the machine's real settings.json
     cfg = settings.effective()
     cfg["dsp"]["bass_db"] = 3.0
     camilla_gen._headroom_cached.cache_clear()

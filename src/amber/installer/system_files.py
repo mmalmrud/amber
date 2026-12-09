@@ -12,6 +12,9 @@ SPECIAL = ("boot-config.block", "boot-overlays")   # handled by boot_config.py
 HOME_DIRS = ["music", ".config/mpd/playlists"]
 # our own user units (system/home/.config/systemd/user): enabled by symlink, as `systemctl --user enable` would
 OWN_USER_UNITS = {"amber-soloist.service": "default.target.wants", "amber-soloist-update.timer": "timers.target.wants"}
+# files an earlier version of this installer put in the login user's home that nothing reads any more (WirePlumber 0.5 warns about
+# the old Lua config dir); removed when present. Exact paths only, relative to the home directory.
+RETIRED_HOME_FILES = [".config/wireplumber/main.lua.d/51-amber.lua"]
 GLOBAL_USER_UNITS = ["mpd.service", "pipewire.socket", "pipewire-pulse.socket",
                      "wireplumber.service"]
 
@@ -130,9 +133,25 @@ def run(ctx: Context) -> list[str]:
         if ctx.ensure_dir(ctx.home / d):
             changes.append(f"mkdir ~/{d}")
 
+    changes += retire_files(ctx)
     changes += enable_own_user_units(ctx)
     changes += dconf(ctx)
     changes += units(ctx)
+    return changes
+
+
+def retire_files(ctx: Context) -> list[str]:
+    """Remove the files we once installed and no longer ship (RETIRED_HOME_FILES); convergent: nothing to do once they are gone."""
+    changes = []
+    for rel in RETIRED_HOME_FILES:
+        f = ctx.target(ctx.home / rel)
+        if not (f.is_file() or f.is_symlink()):
+            continue
+        changes.append(f"remove retired ~/{rel}")
+        if not ctx.check:
+            f.unlink()
+            if rel.startswith(".config/wireplumber/"):
+                ctx.user_restart.update({"pipewire.service", "wireplumber.service"})
     return changes
 
 

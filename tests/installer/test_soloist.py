@@ -220,6 +220,21 @@ def test_units_rendered_and_enabled(env):
     assert system_files.run(env.make()) == []                          # idempotent
 
 
+def test_retired_wireplumber_lua_config_is_removed(env):
+    old = env.root / "home/pi/.config/wireplumber/main.lua.d/51-amber.lua"
+    other = env.root / "home/pi/.config/wireplumber/main.lua.d/50-mine.lua"
+    old.parent.mkdir(parents=True)
+    old.write_text("-- old\n")
+    other.write_text("-- not ours\n")
+    ctx = env.make(check=True)
+    assert any("51-amber.lua" in c for c in system_files.run(ctx)) and old.exists()    # --check changes nothing
+    ctx = env.make()
+    system_files.run(ctx)
+    assert not old.exists() and other.exists()                                         # exactly that file
+    assert "wireplumber.service" in ctx.user_restart
+    assert not any("51-amber" in c for c in system_files.run(env.make()))              # convergent
+
+
 def test_write_state_keeps_soloist_section(env):
     ctx = env.make()
     su.record_state(env.data / "install-state.json", su.parse_version(vline()), now=1)
