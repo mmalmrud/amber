@@ -72,12 +72,15 @@ export function bandSlider({ label, min, max, step, get, set, items, ui }) {
   const quant = v => +clamp(Math.round(v / step) * step, min, max).toFixed(decimals(step));
   let last = 0, timer;
   const fromY = ev => { const r = bar.getBoundingClientRect(), sc = r.height / bar.offsetHeight || 1; return quant(max - clamp((ev.clientY - r.top) / (r.height), 0, 1) * (max - min)); };
-  const apply = v => { draw(v); clearTimeout(timer); const now = performance.now();
-    const send = () => { last = performance.now(); set(v); };
-    if (now - last > 90) send(); else timer = setTimeout(send, 90); };
+  // Drags send at most every 90 ms (about 11/s; the backend coalesces to 10/s) and always end with the final value:
+  // the trailing send is flushed at once on pointer-up.
+  let pending = null;
+  const send = () => { clearTimeout(timer); timer = 0; if (pending === null) return; const v = pending; pending = null; last = performance.now(); set(v); };
+  const apply = v => { draw(v); pending = v; clearTimeout(timer); const now = performance.now();
+    if (now - last > 90) send(); else timer = setTimeout(send, 90 - (now - last)); };
   bar.addEventListener('pointerdown', ev => { ui.busy = true; bar.setPointerCapture(ev.pointerId); apply(fromY(ev)); });
   bar.addEventListener('pointermove', ev => { if (bar.hasPointerCapture(ev.pointerId)) apply(fromY(ev)); });
-  const up = () => { if (ui.busy) { ui.busy = false; ui.afterBusy?.(); } };
+  const up = () => { send(); if (ui.busy) { ui.busy = false; ui.afterBusy?.(); } };
   bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
   const v0 = get(); draw(v0 ?? 0);
   const el = h('div', { class: 'band' }, val, bar, h('div', { class: 'bandlab' }, label));

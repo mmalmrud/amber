@@ -39,11 +39,18 @@ const SCHEMA = {
   'bluetooth.pair_window_s': { type: 'int', min: 30, max: 300, step: 10, unit: 's', label: 'Pairing window', ui: true, apply: 'live' },
   'bluetooth.auto_source': { type: 'bool', label: 'Switch to Bluetooth when a phone starts playing', ui: true, apply: 'live' },
 };
-const BANDS = [60, 250, 1000, 3500, 10000].map((freq, i) => ({ freq, gain_db: [2, -1, 0, 3, -2][i], q: 1 }));
+const FREQS = [60, 250, 1000, 3500, 10000];
+const bandsOf = gains => FREQS.map((freq, i) => ({ freq, gain_db: gains[i], q: 1 }));
+const BANDS = bandsOf([2, -1, 0, 3, -2]);
+// Same built-ins as config/defaults.json
+const PRESETS = {
+  flat: { bands: bandsOf([0, 0, 0, 0, 0]), bass_db: 0, treble_db: 0 }, warm: { bands: bandsOf([0, 0, 0, 0, 0]), bass_db: 3, treble_db: -2 },
+  bright: { bands: bandsOf([0, 0, 0, 0, 0]), bass_db: -1, treble_db: 3 }, vocal: { bands: bandsOf([0, -1.5, 0, 2.5, 0]), bass_db: 0, treble_db: 0 },
+  loudness: { bands: bandsOf([0, 0, -1, 0, 0]), bass_db: 4, treble_db: 3 },
+};
 const VALUES = {
   output: { mode: 'sub_mono' }, sub: { crossover_hz: 80, slope: 24, level_db: -3, delay_ms: 4, invert: false, bass_management: true },
-  dsp: { bypass: false, preset: 'custom', bands: BANDS, bass_db: 2, treble_db: 0, balance_db: 0,
-    presets: { flat: {}, warm: {}, bright: {}, vocal: {}, loudness: {} } },
+  dsp: { bypass: false, preset: 'custom', bands: BANDS, bass_db: 2, treble_db: 0, balance_db: 0, presets: structuredClone(PRESETS) },
   vu: { reference_db: -18, tap: 'post' },
   audio: { sample_rate: 48000, resampler: 'balanced', dither: 'tpdf', limiter_db: -1, max_volume_db: -6, startup_volume_db: -40, volume_step_db: 1 },
   headphones: { volume_cap_db: -20, start_db: -45 },
@@ -144,7 +151,7 @@ export function createMock(store) {
     version: 'mock', now: { source: 'nas', title: '', artist: '', album: '', duration: 0, position: 0, updated_at: 0, playing: true, cover_url: null },
     volume: { db: -30, min_db: -80, max_db: -6, muted: false, output: 'speakers' },
     output: { mode: 'sub_mono', headphones: false, label: LABEL.sub_mono },
-    dsp: { bypass: false, preset: 'custom', clipped: false, headroom_db: -3, state: 'running' },
+    dsp: { bypass: false, preset: 'custom', clipped: false, clip: { count: 0, last_at: null }, user_presets: [], headroom_db: 3, state: 'running' },
     display: { power: 'on' }, standby: false,
     spotify: spotifyState(new URLSearchParams(location.search).get('signed') !== '0'),
     bluetooth: { available: true, pairing: { active: false, until: null }, connected: false, playing: false,
@@ -190,7 +197,7 @@ export function createMock(store) {
     return { source: 'spotify', current: cur, previous: [], upcoming: up, capabilities: CAPS.spotify, context: { uri: q.contextUri, name: q.contextName } };
   }
   const pushQueue = src => store.setQueue(queuePayload(src));
-  const dev = { unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], btCalls: [] };
+  const dev = { unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], btCalls: [], dspCalls: [], sets: [] };
   let btTimer = 0;
   const btPairEnd = () => { clearTimeout(btTimer); st.bluetooth.pairing = { active: false, until: null }; push(); };
   const sp = (name, f) => (a = {}) => {                       // browse commands: honour sign-in, a forced failure and a fake latency
@@ -255,11 +262,46 @@ export function createMock(store) {
     'bt.connect': a => { dev.btCalls.push({ cmd: 'connect', ...a }); const d = st.bluetooth.devices.find(x => x.addr === a.addr); if (!d) throw new Error('COULD NOT CONNECT'); d.connected = true; btSync(); if (st.now.source === 'bluetooth') btNow(); push(); },
     'bt.disconnect': a => { dev.btCalls.push({ cmd: 'disconnect', ...a }); const d = st.bluetooth.devices.find(x => x.addr === a.addr); if (!d) throw new Error('COULD NOT DISCONNECT'); d.connected = false; btSync(); if (st.now.source === 'bluetooth') btNow(); push(); },
     'settings.set': a => {
+      dev.sets.push({ key: a.key, value: a.value });
       setPath(a.key, a.value);
       if (a.key === 'output.mode') { st.output.mode = a.value; st.output.label = LABEL[a.value]; push(); }
+      if (a.key === 'dsp.bypass') { st.dsp.bypass = !!a.value; push(); }
+      if (['dsp.bands', 'dsp.bass_db', 'dsp.treble_db'].includes(a.key)) {         // hand edits make the preset "custom" (or one it now equals)
+        const d = settings.values.dsp, cur = JSON.stringify({ bands: d.bands, bass_db: d.bass_db, treble_db: d.treble_db });
+        d.preset = st.dsp.preset = Object.keys(d.presets).find(n => JSON.stringify({ bands: d.presets[n].bands, bass_db: d.presets[n].bass_db, treble_db: d.presets[n].treble_db }) === cur) || 'custom';
+        push();
+      }
       pushSettings(); return 'live';
     },
-    'dsp.bypass': a => { st.dsp.bypass = !!a.on; push(); }, 'dsp.preset': a => { st.dsp.preset = a.name; push(); },
+    'dsp.bypass': a => { st.dsp.bypass = settings.values.dsp.bypass = !!a.on; pushSettings(); push(); },
+    'dsp.preset': a => {
+      const p = settings.values.dsp.presets[a.name]; if (!p) throw new Error('unknown preset ' + JSON.stringify(a.name));
+      Object.assign(settings.values.dsp, structuredClone(p)); st.dsp.preset = a.name; pushSettings(); push();
+    },
+    // same rules as backend settings.normalize_preset_name; a preset holds bands, bass and treble only
+    'dsp.preset_save': a => {
+      dev.dspCalls.push({ cmd: 'preset_save', ...a });
+      const name = String(a.name ?? '').trim().replace(/ +/g, ' ').toUpperCase(), d = settings.values.dsp;
+      if (!name) throw new Error('preset name is empty');
+      if (name.length > 16) throw new Error('preset name is longer than 16 characters');
+      if (!/^[A-Z0-9][A-Z0-9 .+_-]*$/.test(name)) throw new Error('preset name may only use A-Z 0-9 space . + - _');
+      if (Object.keys(PRESETS).some(n => n.toUpperCase() === name)) throw new Error(name + ' is a built-in preset and cannot be overwritten');
+      const replaced = st.dsp.user_presets.includes(name);
+      if (!replaced && st.dsp.user_presets.length >= 20) throw new Error('at most 20 saved presets');
+      d.presets[name] = { bands: structuredClone(d.bands), bass_db: d.bass_db, treble_db: d.treble_db };
+      if (!replaced) st.dsp.user_presets.push(name);
+      d.preset = st.dsp.preset = name; pushSettings(); push(); return { name, replaced };
+    },
+    'dsp.preset_delete': a => {
+      dev.dspCalls.push({ cmd: 'preset_delete', ...a });
+      const name = String(a.name ?? '').trim().toUpperCase();
+      if (Object.keys(PRESETS).some(n => n.toUpperCase() === name)) throw new Error(name + ' is a built-in preset and cannot be deleted');
+      if (!st.dsp.user_presets.includes(name)) throw new Error('unknown preset ' + JSON.stringify(name));
+      delete settings.values.dsp.presets[name]; st.dsp.user_presets = st.dsp.user_presets.filter(n => n !== name);
+      if (st.dsp.preset === name) st.dsp.preset = settings.values.dsp.preset = 'custom';
+      pushSettings(); push(); return { name };
+    },
+    'dsp.clip_reset': () => { dev.dspCalls.push({ cmd: 'clip_reset' }); st.dsp.clip = { count: 0, last_at: null }; st.dsp.clipped = false; push(); },
     'display.wake': () => { if (st.display.power !== 'on') { st.display.power = 'on'; push(); } },
     'display.sleep': () => { st.display.power = 'off'; push(); },
     'input.grab': a => { grabbed = !!a.on; },
@@ -272,6 +314,7 @@ export function createMock(store) {
     push();
   }
   addEventListener('keydown', e => {
+    if (e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;      // typing in a field is not a dev key
     if (e.key === 'h') setHeadphones(!st.output.headphones);
     else if (e.key === 'n') handlers['transport.next']();
     else if (e.key === 'd') { st.display.power = 'dim'; push(); }

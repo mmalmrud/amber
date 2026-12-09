@@ -27,8 +27,9 @@ const toastEl = $('toast'); let toastT;
 const ctx = {
   cmd: (n, a) => link.cmd(n, a),
   go, route, home: () => go('now'),
-  back: () => (route.tab === 'browse' ? views.browse.back(false) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : route.sub ? go(route.tab) : go('now')),
-  longpress: () => (route.tab === 'browse' ? views.browse.back(true) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : route.tab === 'src' && route.sub ? go('src') : go('now')),   // encoder long-press: back inside browse/queue/SRC settings, else home
+  refresh: () => render(true),
+  back: () => (views[route.tab]?.sheetOpen?.() && route.tab === 'dsp' ? views.dsp.back() : route.tab === 'browse' ? views.browse.back(false) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : route.sub ? go(route.tab) : go('now')),
+  longpress: () => (views[route.tab]?.sheetOpen?.() && route.tab === 'dsp' ? views.dsp.back() : route.tab === 'browse' ? views.browse.back(true) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : route.tab === 'src' && route.sub ? go('src') : go('now')),   // encoder long-press: back inside browse/queue/SRC settings, else home
   // toast(text[, {label, fn}]): with an action the toast has a 64 px button (e.g. VIEW QUEUE) and stays 4.5 s
   toast(text, action) { showToast(text, action, action ? 4500 : 2000); },
   // warn(text, label, key): a toast that stays until its DISMISS button is pressed (once per `key` and day; see engineWarning)
@@ -76,6 +77,7 @@ Object.defineProperty(ui, 'busy', { get() { return this._b; }, set(b) { this._b 
 function go(tab, sub = null) {
   const changedTab = tab !== route.tab;
   if (tab === 'que' && changedTab) ctx.queueFrom = { tab: route.tab, sub: route.sub };       // BACK returns to where the queue was opened from
+  if (changedTab || sub !== route.sub) views[route.tab]?.leave?.();      // an open sheet does not follow to the next screen
   if (changedTab) focus.reset();
   else if (sub !== route.sub) focus.reset();
   route.tab = tab; route.sub = sub;

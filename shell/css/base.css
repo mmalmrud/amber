@@ -41,7 +41,7 @@ button:active{border-color:var(--a)}
 .row .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .row .val{display:flex;align-items:center;height:100%;flex:none}
 .row .v{min-width:110px;text-align:center;white-space:nowrap}
-.row .arr{width:60px;height:100%;border:0;background:transparent;font-size:30px;padding:0}
+.row .arr{width:64px;height:100%;border:0;background:transparent;font-size:30px;padding:0}
 .row.pad{padding-right:16px}
 .focus{border-color:var(--a)!important;box-shadow:0 0 0 1px var(--a)}
 .editing{background:var(--a)!important;color:#000!important;text-shadow:none!important}

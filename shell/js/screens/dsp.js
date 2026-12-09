@@ -1,5 +1,6 @@
 // DSP tab: preset, bypass, tone, EQ bands, headroom/clip; crossover/sub sub-screen; headphones screen.
 import { store } from '../store.js';
+import { focus } from '../focus.js';
 import { h, pct, blocks, labelFor, fmtDb } from '../dom.js';
 import { settingRow, segmented, bandSlider, setValue } from '../controls.js';
 
@@ -22,36 +23,61 @@ function eqBands(items, ui) {
   return h('div', { class: 'eq' }, bands.map(b => bandSlider({ ...b, items, ui })));
 }
 
-// Presets come from the dsp.presets definitions; 'custom' is shown when the bands were edited by hand.
+// Presets come from the dsp.presets definitions (built-ins first, then the saved ones); 'custom' is shown when the bands were edited by hand.
+const NAME_MAX = 16, NAME_OK = /^[A-Z0-9][A-Z0-9 .+_-]*$/;                  // same rules as settings.normalize_preset_name
+const normName = v => String(v).trim().replace(/ +/g, ' ').toUpperCase();
+const ago = t => { const s = Math.max(0, Math.floor(Date.now() / 1000 - t)); return s < 60 ? s + 'S' : s < 3600 ? Math.floor(s / 60) + 'M' : Math.floor(s / 3600) + 'H'; };
+const fail = ctx => e => ctx.toast('ERR ' + String(e.message || e).toUpperCase().slice(0, 50));
+
 function presetRow(ctx, items) {
   const cur = store.state.dsp.preset, list = Object.keys(store.get('dsp.presets') || {});
-  const go = d => { const i = list.indexOf(store.state.dsp.preset); ctx.cmd('dsp.preset', { name: list[(i + d + list.length) % list.length] }).catch(() => {}); };
-  const row = h('div', { class: 'row', style: 'padding:0' },
-    h('button', { class: 'arr', style: 'border-right:2px solid var(--b)', onclick: () => go(-1) }, '<'),
-    h('span', {}, 'PRESET: ' + String(cur).toUpperCase()),
-    h('button', { class: 'arr', style: 'border-left:2px solid var(--b)', onclick: () => go(1) }, '>'));
+  const go = d => { const i = list.indexOf(store.state.dsp.preset); ctx.cmd('dsp.preset', { name: list[(i + d + list.length) % list.length] }).catch(fail(ctx)); };
+  const row = h('div', { class: 'row', style: 'padding:0', 'data-row': 'preset' },
+    h('button', { class: 'arr', 'aria-label': 'previous preset', style: 'border-right:2px solid var(--b)', onclick: () => go(-1) }, '<'),
+    h('span', { class: 'pname' }, 'PRESET: ' + String(cur).toUpperCase()),
+    h('button', { class: 'arr', 'aria-label': 'next preset', style: 'border-left:2px solid var(--b)', onclick: () => go(1) }, '>'));
   items.push({ el: row, kind: 'edit', step: go });
   return row;
 }
 
-function mainView(ctx, items, ui) {
+// The clip row: headroom (the preamp cut that absorbs the EQ boost) and what CamillaDSP clipped since the last reset.
+function clipText(d) {
+  const c = d.clip || { count: 0, last_at: null };
+  if (!c.count) return d.clipped ? 'CLIPPING' : 'CLIP: NONE';
+  return `CLIP: ${c.count} · LAST ${c.last_at ? ago(c.last_at) + ' AGO' : '--'}`;
+}
+function clipRow(ctx, items, d) {
+  const line = h('div', { class: 'cl2' + (d.clipped ? ' hot' : '') }, clipText(d));
+  const reset = () => ctx.cmd('dsp.clip_reset').catch(fail(ctx));
+  const btn = h('button', { class: 'btn big rbtn' + (d.clip?.count ? '' : ' dis'), 'data-act': 'clip-reset', onclick: reset }, 'RESET');
+  items.push({ el: btn, kind: 'press', activate: reset });
+  return h('div', { class: 'row cliprow', 'data-row': 'clip' },
+    h('div', { class: 'cl' }, h('div', {}, 'HEADROOM ' + (d.headroom_db ?? 0).toFixed(1) + ' dB'), line), btn);
+}
+
+function mainView(ctx, items, ui, sheets) {
   const s = store.state, d = s.dsp;
-  const bypass = () => ctx.cmd('dsp.bypass', { on: !store.state.dsp.bypass }).catch(() => {});
-  const bBtn = h('button', { class: 'btn' + (d.bypass ? '' : ' on'), onclick: bypass }, d.bypass ? 'DSP BYPASS' : 'DSP ON');
-  const top = h('div', { class: 'top' }, presetRow(ctx, items), bBtn);
-  items.push({ el: bBtn, kind: 'press', activate: bypass });
+  const bypass = () => ctx.cmd('dsp.bypass', { on: !store.state.dsp.bypass }).catch(fail(ctx));
+  const mine = (d.user_presets || []).includes(d.preset);
+  const del = () => (mine ? sheets.del(d.preset) : ctx.toast(d.preset === 'custom' ? 'NOTHING TO DELETE' : 'BUILT-IN PRESETS STAY'));
+  const bBtn = h('button', { class: 'btn big' + (d.bypass ? '' : ' on'), 'data-act': 'bypass', onclick: bypass }, d.bypass ? 'BYPASS' : 'DSP ON');
+  const saveBtn = h('button', { class: 'btn big', 'data-act': 'save', onclick: () => sheets.save() }, 'SAVE AS');
+  const delBtn = h('button', { class: 'btn big' + (mine ? '' : ' dis'), 'data-act': 'delete', onclick: del }, 'DELETE');
+  const top = h('div', { class: 'top' }, presetRow(ctx, items), saveBtn, delBtn, bBtn);
+  items.push({ el: saveBtn, kind: 'press', activate: () => sheets.save() }, { el: delBtn, kind: 'press', activate: del }, { el: bBtn, kind: 'press', activate: bypass });
   const eq = eqBands(items, ui);
   const tone = ['dsp.bass_db', 'dsp.treble_db', 'dsp.balance_db'].filter(k => store.schemaFor(k));
-  const right = h('div', { class: 'right stack' }, tone.map(k => settingRow(k, items)));
-  right.append(h('div', { class: 'row' }, h('span', {}, 'HEADROOM'), h('span', { class: 'd', style: 'padding-right:16px' }, (d.headroom_db ?? 0).toFixed(1) + ' dB')));
-  if (s.output.mode !== 'sub_off') {
-    const open = () => ctx.go('dsp', 'crossover');
-    const r = h('button', { class: 'row pad', onclick: open }, h('span', {}, 'CROSSOVER / SUB'), h('span', {}, '>'));
-    items.push({ el: r, kind: 'press', activate: open }); right.append(r);
-  }
-  const status = d.state && d.state !== 'running' ? 'DSP: ' + String(d.state).toUpperCase() : 'BYPASS IS LEVEL-MATCHED';
-  return h('div', { class: 'dsp' }, top, h('div', { class: 'body' }, eq, right),
-    h('div', { class: 'note' }, status + ' · CLIP: ', d.clipped ? h('span', { class: 'on', style: 'padding:0 6px' }, 'CLIPPING') : 'OK'));
+  const toneRows = tone.map(k => settingRow(k, items));
+  if (d.bypass) { eq?.classList.add('inactive'); toneRows.slice(0, 2).forEach(r => r?.classList.add('inactive')); }   // bypass removes the EQ and the shelves; balance stays
+  const right = h('div', { class: 'right stack' }, toneRows);
+  right.append(clipRow(ctx, items, d));
+  const goXo = () => ctx.go('dsp', 'crossover'), off = s.output.mode === 'sub_off';
+  const xo = h('button', { class: 'row pad' + (off ? ' inactive' : ''), 'data-row': 'crossover', onclick: off ? () => ctx.toast('NO SUB IN STEREO MODE') : goXo },
+    h('span', {}, 'CROSSOVER / SUB'), off ? h('span', { class: 'd' }, 'N/A: STEREO') : h('span', {}, '>'));   // no sub output in stereo mode: shown, not reachable, with the reason
+  if (!off) items.push({ el: xo, kind: 'press', activate: goXo });
+  right.append(xo);
+  const status = d.state && d.state !== 'running' ? 'DSP: ' + String(d.state).toUpperCase() : d.bypass ? 'BYPASS: EQ AND SHELVES OFF, LEVEL MATCHED' : '';
+  return h('div', { class: 'dsp' }, top, h('div', { class: 'body' }, eq, right), h('div', { class: 'note' }, status));
 }
 
 function crossoverView(ctx, items) {
@@ -59,7 +85,7 @@ function crossoverView(ctx, items) {
   const mgmt = keys.filter(k => /management|mains/.test(k)), rest = keys.filter(k => !mgmt.includes(k));
   const label = x => String(x).replace(/highpassed/i, 'high-passed').replace(/_/g, ' ').toUpperCase();
   const m = store.state.output.mode;
-  return h('div', {}, subhead(ctx, items, 'DSP / ' + store.state.output.label),
+  return h('div', { class: 'dspsub' }, subhead(ctx, items, 'DSP / ' + store.state.output.label),
     h('div', { class: 'cols' },
       h('div', {}, h('div', { class: 'lab' }, 'SUB'), h('div', { class: 'stack' }, rest.map(k => settingRow(k, items)))),
       mgmt.length ? h('div', {}, h('div', { class: 'lab' }, 'BASS MANAGEMENT'), h('div', { class: 'stack' }, mgmt.map(k => segmented(k, items, label)))) : null),
@@ -86,16 +112,84 @@ function headphonesView(ctx, items) {
 }
 
 export function createDsp(ctx, route, ui) {
-  return {
-    sig() {
-      const s = store.state; if (!s) return '';
-      return JSON.stringify([route.sub, s.dsp, s.output, s.output.headphones ? s.volume : 0, store.settings.values, Object.keys(store.settings.schema).length]);
-    },
-    build(items) {
-      if (!store.state) return h('div');
-      if (store.state.output.headphones && !route.sub) return h('div', { class: 'scroll' }, headphonesView(ctx, items));
-      if (route.sub === 'crossover') return crossoverView(ctx, items);
-      return mainView(ctx, items, ui);
-    },
-  };
+  let sheet = null, timer = 0, saved = 0;
+  const api = { sig, build, update, back, leave, sheetOpen: () => !!sheet };
+  function sig() {
+    const s = store.state; if (!s) return '';
+    if (sheet) return 'sheet';                                  // the sheet owns the screen: nothing underneath is rebuilt while it is open
+    return JSON.stringify([route.sub, s.dsp, s.output, s.output.headphones ? s.volume : 0, store.settings.values, Object.keys(store.settings.schema).length]);
+  }
+  function build(items) {
+    if (!store.state) return h('div');
+    if (store.state.output.headphones && !route.sub) return h('div', { class: 'scroll' }, headphonesView(ctx, items));
+    if (route.sub === 'crossover') return crossoverView(ctx, items);
+    return mainView(ctx, items, ui, { save: saveSheet, del: deleteSheet });
+  }
+  function update() {                                           // "LAST CLIP 5S AGO" ages without a state message
+    clearTimeout(timer); timer = 0;
+    const el = document.querySelector('.cl2'), d = store.state?.dsp;
+    if (!el || !d) return;
+    el.textContent = clipText(d);
+    if (d.clip?.count) timer = setTimeout(update, 1000);
+  }
+  function mount(box, startIdx, its) {
+    saved = focus.index();
+    const scrim = h('div', { class: 'scrim', onclick: close });
+    sheet = h('div', { class: 'sheetwrap' }, scrim, box);
+    document.getElementById('content').append(sheet);
+    focus.set(its); focus.setIndex(startIdx); focus.show(); ctx.syncInput?.();
+  }
+  function close() {
+    if (!sheet) return;
+    const s = sheet; sheet = null; s.remove();
+    ctx.refresh();                                              // the screen may have changed while it was frozen
+    focus.setIndex(saved);
+  }
+  function leave() { if (sheet) { sheet.remove(); sheet = null; } clearTimeout(timer); }
+  function back() { if (sheet) close(); else ctx.back(); }
+
+  // SAVE AS: name field (the on-screen keyboard comes up with the focus, as in search) + CANCEL / SAVE. The sheet sits at the TOP so the keyboard never covers it.
+  function saveSheet() {
+    if (sheet) return;
+    const d = store.state.dsp, mine = d.user_presets || [], all = Object.keys(store.get('dsp.presets') || {});
+    let n = 1; while (all.includes('CUSTOM ' + n)) n++;
+    const input = h('input', { class: 'sfield upper', type: 'text', maxlength: NAME_MAX, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-label': 'preset name', value: mine.includes(d.preset) ? d.preset : 'CUSTOM ' + n });
+    const msg = h('div', { class: 'note smsg' }, '');
+    const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'confirm-save' }, 'SAVE'), cancel = h('button', { class: 'btn big sbtn', onclick: close }, 'CANCEL');
+    const problem = () => {
+      const v = normName(input.value);
+      if (!v) return 'TYPE A NAME';
+      if (v.length > NAME_MAX) return `AT MOST ${NAME_MAX} CHARACTERS`;
+      if (!NAME_OK.test(v)) return 'USE A-Z 0-9 SPACE . + - _';
+      if (all.some(x => x.toUpperCase() === v && !mine.includes(x))) return 'BUILT-IN NAME: PICK ANOTHER';
+      return '';
+    };
+    const refresh = () => {
+      const p = problem(), v = normName(input.value);
+      msg.textContent = p || (mine.includes(v) ? 'REPLACES THE SAVED PRESET' : 'BANDS, BASS AND TREBLE ARE SAVED (NOT BALANCE OR SUB)');
+      msg.classList.toggle('bad', !!p);
+      ok.textContent = mine.includes(v) ? 'REPLACE' : 'SAVE';
+    };
+    const save = async () => {
+      const p = problem(); if (p) { msg.textContent = p; msg.classList.add('bad'); return; }
+      try { const r = await ctx.cmd('dsp.preset_save', { name: normName(input.value) }); input.blur(); close(); ctx.toast((r?.replaced ? 'REPLACED ' : 'SAVED ') + (r?.name || '')); }
+      catch (e) { msg.textContent = 'ERR ' + String(e.message || e).toUpperCase().slice(0, 60); msg.classList.add('bad'); }
+    };
+    ok.onclick = save;
+    input.addEventListener('input', refresh);
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape') { e.preventDefault(); input.blur(); close(); } });
+    const box = h('div', { class: 'sheet top' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, 'SAVE PRESET AS')), input, msg, h('div', { class: 'sgrid' }, cancel, ok));
+    mount(box, 1, [{ el: cancel, kind: 'press', activate: close }, { el: ok, kind: 'press', activate: save }]);
+    refresh();
+    setTimeout(() => { if (input.isConnected) { input.focus(); input.select(); } }, 60);
+  }
+
+  function deleteSheet(name) {
+    if (sheet) return;
+    const go = async () => { try { await ctx.cmd('dsp.preset_delete', { name }); close(); ctx.toast('DELETED ' + String(name).toUpperCase()); } catch (e) { close(); fail(ctx)(e); } };
+    const cancel = h('button', { class: 'btn big sbtn', onclick: close }, 'CANCEL'), ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'confirm-delete', onclick: go }, 'DELETE');
+    const box = h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, `DELETE ${String(name).toUpperCase()}?`)), h('div', { class: 'sgrid' }, cancel, ok));
+    mount(box, 0, [{ el: cancel, kind: 'press', activate: close }, { el: ok, kind: 'press', activate: go }]);
+  }
+  return api;
 }
