@@ -22,6 +22,7 @@ from amber.backend.camilla import AUX1, AUX2, AUX3
 from amber.backend.idle import IdleConfig, IdleMachine
 from amber.backend.mpd import empty_now
 from amber.backend.spotify import empty_spotify_now
+from amber.backend.queue import NasQueue, QueueError, QueueHub, SpotifyQueue
 from amber.backend.browse import BrowseError, BrowseHub, NasProvider, SpotifyProvider, play_uri
 from amber.backend.spotify_api import NeedsReauth, SpotifyApiError, SpotifyWeb
 from amber.backend.volume import VolumeModel
@@ -90,6 +91,11 @@ class Controller:
         self.spotify = spotify                  # SoloistClient (or None: no Spotify)
         if spotify is not None:
             spotify.on_now, spotify.on_volume = self._on_spotify, self._on_spotify_volume
+            spotify.on_queue = self._on_spotify_queue
+        self.queues = QueueHub({"spotify": SpotifyQueue(spotify, self.spotify_web, self._queue_jump), "nas": NasQueue()})
+        self._queue_handle: asyncio.TimerHandle | None = None
+        self._queue_sources: set[str] = set()
+        self.queue_delay_s = 0.15
         self.desktop = desktop or MockDesktop()
         self.inputs: Any = None
         self.clock = clock
@@ -164,6 +170,50 @@ class Controller:
             self.changed()
         except RuntimeError:                      # no running loop (sync callers in tests)
             pass
+
+    # ------------------------------------------------------------ queues (backend/queue.py)
+    async def _on_spotify_queue(self) -> None:
+        self.queue_changed("spotify")
+
+    def queue_changed(self, source: str) -> None:
+        """A source's queue (or its current track) changed: send {"type":"queue","data":...} to the clients, coalesced to 0.15 s."""
+        self._queue_sources.add(source)
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        if self._queue_handle is None:
+            self._queue_handle = loop.call_later(self.queue_delay_s, lambda: self._spawn(self._send_queues()))
+
+    async def _send_queues(self) -> None:
+        self._queue_handle = None
+        sources, self._queue_sources = self._queue_sources, set()
+        for src in sorted(sources):
+            if not self.clients:
+                return
+            try:
+                payload = await self.queues.get(src)
+            except Exception:
+                log.exception("queue %s failed", src)
+                continue
+            await self._send_all({"type": "queue", "data": payload})
+
+    async def _queue_cmd(self, cmd: str, a: dict) -> Any:
+        source = a.get("source") or self.now["source"]
+        action = cmd.split(".", 1)[1]
+        try:
+            if action == "get":
+                return await self.queues.get(source)
+            await self.activity()
+            await self.queues.act(source, action, a)
+        except QueueError as e:
+            raise CommandError(str(e)) from e
+        self.queue_changed(source)
+        return None
+
+    async def _queue_jump(self, context_uri: str, track_uri: str) -> None:
+        """JUMP HERE: play the current context from `track_uri` (Web API only: the Soloist fallback would restart the context)."""
+        await self._play_uri(context_uri, shuffle=None, action="jump", offset={"uri": track_uri}, soloist_fallback=False)
 
     def _spawn(self, coro) -> None:
         t = asyncio.get_running_loop().create_task(coro)
@@ -504,6 +554,7 @@ class Controller:
             self.now = empty_now(source) if source != "nas" or prev == "spotify" else {**self.now, "source": "nas"}
         self.save_state()
         self.changed()
+        self.queue_changed(source)
 
     def _touch_context(self, uri: Any) -> None:
         """Remember when a Spotify context (album/playlist/...) was last played; orders YOUR PLAYLISTS / SAVED ALBUMS."""
@@ -517,6 +568,8 @@ class Controller:
 
     async def _on_spotify(self, frag: dict) -> None:
         """Soloist reported its state. Playback starting selects Spotify as the source (and pauses MPD)."""
+        if frag.get("uri") != self.now.get("uri") and self.now.get("source") == "spotify":
+            self.queue_changed("spotify")                # the current track is part of the queue view
         ctx = frag.get("context_uri")
         if frag.get("playing") and ctx and (ctx != self.now.get("context_uri") or frag.get("title") != self.now.get("title")):
             self._touch_context(ctx)                     # context_changed / track_changed seen in Soloist
@@ -625,6 +678,8 @@ class Controller:
             return None
         if cmd in ("browse.open", "browse.search", "browse.play", "browse.recent_queries"):
             return await self._browse_cmd(cmd, a)
+        if cmd in ("queue.get", "queue.jump", "queue.remove", "queue.move", "queue.clear"):
+            return await self._queue_cmd(cmd, a)
         if cmd.startswith("spotify.") and cmd != "spotify.play":
             return await self._spotify_account_cmd(cmd, a)
         if cmd == "source.select":
@@ -779,7 +834,7 @@ class Controller:
         return out
 
     async def _play_uri(self, uri: str, *, shuffle: bool | None, action: str, offset: dict | None = None,
-                        fallback_offset: dict | None = None, **extra: Any) -> dict:
+                        fallback_offset: dict | None = None, soloist_fallback: bool = True, **extra: Any) -> dict:
         """Play `uri` (a context, or a track alone) through the Web API, else Soloist `play` (context only, no offset)."""
         await self._spotify_play(uri, dry=True)
         await self.activity()
@@ -789,6 +844,8 @@ class Controller:
         if not is_track:
             kw.update(offset=offset, fallback_offset=fallback_offset)
         done, reauth = await self._web_player("play", lambda w, d: w.play(d, shuffle=shuffle, **kw))
+        if not done and not soloist_fallback:
+            raise CommandError("NEEDS SPOTIFY SIGN-IN" if not self.spotify_web.signed_in else "SPOTIFY DID NOT ACCEPT THAT")
         if not done:
             await self.spotify.send("play", uri=uri)
             if shuffle is not None:

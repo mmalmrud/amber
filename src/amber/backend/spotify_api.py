@@ -43,6 +43,7 @@ MAX_429_RETRIES = 3
 MAX_LIBRARY_PAGES = 10      # playlists / saved albums read for the recent-activity ordering (500 items)
 TTL_LIST_S = 60.0           # library lists, recently played, search
 TTL_ITEM_S = 600.0          # albums, playlists, artists
+QUEUE_TTL_S = 3.0             # GET /me/player/queue (the fallback queue view)
 CACHE_MAX = 256
 PAGE = 50                   # most list endpoints allow 50
 SEARCH_LIMIT = 10           # Development Mode: search limit max 10
@@ -599,6 +600,12 @@ class SpotifyWeb:
 
     async def queue(self, device_name: str, uri: str) -> None:
         await self.player(device_name, "POST", "/me/player/queue", {"uri": uri})
+
+    async def queue_get(self) -> dict:
+        """GET /me/player/queue -> {"current": Item|None, "items": [Item]} (compact tracks/episodes; the API returns up to ~20)."""
+        d = await self._get("queue", "/me/player/queue", ttl=QUEUE_TTL_S)
+        return {"current": compact(d.get("currently_playing")) if isinstance(d, dict) else None,
+                "items": compact_list(d.get("queue") if isinstance(d, dict) else None)}
 
     # ---- helpers for the UI
     async def me(self) -> dict:

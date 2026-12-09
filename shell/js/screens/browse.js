@@ -314,7 +314,8 @@ export function createBrowse(ctx) {
       const a = act.args.action;
       if (a === 'next' || a === 'queue') {
         if (r.needs_reauth) needReauth();
-        toast(r.capped ? `ADDED FIRST ${r.added} TRACKS ONLY` : r.added > 1 ? `ADDED ${r.added} TRACKS TO QUEUE` : a === 'next' ? 'ADDED TO QUEUE · PLAYS NEXT' : 'ADDED TO QUEUE');
+        ctx.toast(r.capped ? `ADDED FIRST ${r.added} TRACKS ONLY` : r.added > 1 ? `ADDED ${r.added} TRACKS TO QUEUE` : a === 'next' ? 'PLAYING NEXT' : 'ADDED TO QUEUE',
+          { label: 'VIEW QUEUE', fn: () => ctx.go('que') });
       } else {
         if (r.needs_reauth) needReauth();
         toast(r.mode === 'alone' && a === 'from_here' ? 'PLAYING THE TRACK ALONE' : 'PLAYING');

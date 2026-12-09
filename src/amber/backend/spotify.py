@@ -26,6 +26,8 @@ PLAYING = ("playing", "buffering")
 QUIET_S = 3.0                 # volume_changed this soon after our own commands / (re)connect / start of playback is not the user
 QUIET_COMMANDS = ("play", "activate", "skip_next", "skip_prev", "set_volume")
 PIN_VOLUME = 100              # Amber keeps Soloist here; the real volume lives in CamillaDSP
+QUEUE_DEBOUNCE_S = 0.3        # get_queue {limit: 0} is requested this long after the last track/context change
+QUEUE_BROADCAST_CAP = 10      # Soloist's own queue_changed broadcasts carry at most this many entries per side
 
 
 def empty_spotify_now() -> dict:
@@ -120,12 +122,19 @@ def volume_of(msg: Any) -> int | None:
 
 class SoloistClient:
     def __init__(self, host: str = "127.0.0.1", port: int = 9090, *, clock: Callable[[], float] = time.time,
-                 backoff_start: float = BACKOFF_START_S, backoff_max: float = BACKOFF_MAX_S):
+                 backoff_start: float = BACKOFF_START_S, backoff_max: float = BACKOFF_MAX_S,
+                 queue_debounce_s: float = QUEUE_DEBOUNCE_S):
         self.url = f"ws://{host}:{port}/"
         self.clock = clock
         self.backoff_start, self.backoff_max = backoff_start, backoff_max
         self.on_now: Callable[[dict], Awaitable[None]] | None = None
         self.on_volume: Callable[[int], Awaitable[None]] | None = None
+        self.on_queue: Callable[[], Awaitable[None] | None] | None = None
+        self.queue: dict = {"previous": [], "upcoming": []}      # raw queue_changed entries ({uid, source, item}), see backend/queue.py
+        self.context_name: str | None = None
+        self.queue_debounce_s = queue_debounce_s
+        self._queue_task: asyncio.Task | None = None
+        self._expect_full = False
         self.connected = False
         self.logged_in: bool | None = None
         self.volume: int | None = None
@@ -179,6 +188,7 @@ class SoloistClient:
         log.info("connected to Soloist at %s", self.url)
         await self.send("get_auth_state")
         await self.send("get_state")
+        await self.request_queue(now=True)
         async for msg in ws:
             if msg.type == aiohttp.WSMsgType.TEXT:
                 try:
@@ -194,12 +204,18 @@ class SoloistClient:
 
     async def _mark_down(self) -> None:
         was = self.connected
+        if self._queue_task is not None:
+            self._queue_task.cancel()
+            self._queue_task = None
         self.connected, self._ws, self.logged_in = False, None, None
         if was and self.now["playing"]:                 # the player is gone: do not show it as playing
             self.now = {**self.now, "playing": False}
             await self._emit_now()
 
     async def close(self) -> None:
+        if self._queue_task is not None:
+            self._queue_task.cancel()
+            self._queue_task = None
         if self._ws is not None:
             await self._ws.close()
         if self._session is not None:
@@ -266,6 +282,8 @@ class SoloistClient:
         ctx = _uri(msg.get("context"))
         if ctx:
             n["context_uri"] = ctx
+            if _name(msg.get("context")):
+                self.context_name = _name(msg.get("context"))
         if status is not None:
             if status in PLAYING and not n["playing"]:
                 self._quiet()                           # (re)activation: Soloist reports the session's stored volume
@@ -286,6 +304,7 @@ class SoloistClient:
         self._apply_item(msg.get("item") if isinstance(msg.get("item"), dict) else msg)
         self._set_position(0)
         await self._emit_now()
+        await self.request_queue()
 
     async def _on_playback_changed(self, msg: dict) -> None:
         status = msg.get("status")
@@ -301,6 +320,8 @@ class SoloistClient:
     async def _on_context_changed(self, msg: dict) -> None:
         ctx = msg.get("context")
         uri = _uri(ctx)
+        if _name(ctx):
+            self.context_name = _name(ctx)
         n = {**self.now, "context_uri": uri or self.now["context_uri"]}
         if not n["cover_url"]:
             n["cover_url"] = pick_cover(ctx, msg)
@@ -308,6 +329,7 @@ class SoloistClient:
             n.update(album=_name(ctx), album_uri=n["album_uri"] or uri)
         self.now = n
         await self._emit_now()
+        await self.request_queue()
 
     async def _on_position_sync(self, msg: dict) -> None:
         self._set_position(msg.get("position_ms"), msg.get("timestamp_ms"))
@@ -326,3 +348,39 @@ class SoloistClient:
         if v != PIN_VOLUME and self.on_volume:
             log.info("Spotify volume %d%% forwarded", v)
             await self.on_volume(v)
+
+    # ------------------------------------------------------------ queue (the Connect queue, shared with phones)
+    async def request_queue(self, now: bool = False) -> None:
+        """Ask Soloist for the whole queue (`get_queue {limit: 0}`; its reply arrives as a queue_changed event). Debounced: a burst of
+        track/context changes sends one request, `queue_debounce_s` after the last."""
+        if self._queue_task is not None:
+            self._queue_task.cancel()
+            self._queue_task = None
+        if now:
+            await self._send_get_queue()
+            return
+        self._queue_task = asyncio.get_running_loop().create_task(self._queue_later())
+
+    async def _queue_later(self) -> None:
+        try:
+            await asyncio.sleep(self.queue_debounce_s)
+            self._queue_task = None
+            await self._send_get_queue()
+        except asyncio.CancelledError:
+            pass
+
+    async def _send_get_queue(self) -> None:
+        self._expect_full = True
+        if not await self._send_raw("get_queue", limit=0):
+            self._expect_full = False
+
+    async def _on_queue_changed(self, msg: dict) -> None:
+        prev, up = msg.get("previous"), msg.get("upcoming")
+        self.queue = {"previous": prev if isinstance(prev, list) else [], "upcoming": up if isinstance(up, list) else []}
+        full, self._expect_full = self._expect_full, False
+        if not full and max(len(self.queue["previous"]), len(self.queue["upcoming"])) >= QUEUE_BROADCAST_CAP:
+            await self.request_queue()               # a capped broadcast: fetch the rest
+        if self.on_queue:
+            r = self.on_queue()
+            if asyncio.iscoroutine(r):
+                await r

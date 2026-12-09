@@ -1,0 +1,201 @@
+"""Queue provider (S4): Soloist queue_changed parsing/origins, the Web API fallback, capabilities, actions, WS broadcast."""
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+import pytest_asyncio
+from aiohttp.test_utils import TestClient, TestServer
+
+from amber.backend import queue as Q
+from amber.backend.app import create_app
+from amber.backend.camilla import MockCamilla
+from amber.backend.controller import CommandError, Controller
+from amber.backend.mpd import MockMpd
+from amber.backend.spotify import SoloistClient
+from amber.backend.spotify_api import SpotifyApiError
+
+pytestmark = pytest.mark.asyncio
+FIXTURE = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "soloist-events.json").read_text())
+ALBUM = "spotify:album:4LH4d3cOWNNsVw41Gqt2kv"
+
+
+def entry(n, source="context", uid=None):
+    return {"uid": uid or f"u{n}", "source": source, "item": {
+        "uri": f"spotify:track:t{n}", "entity_type": "track",
+        "decorations": {"identity": {"name": f"Song {n}"}, "creators": [{"entity": {"decorations": {"identity": {"name": "Band"}}}}],
+                        "parent": {"entity": {"uri": ALBUM, "decorations": {"identity": {"name": "LP"}}}},
+                        "visual_identity": {"cover": [{"url": "https://i/s", "size": "small"}, {"url": "https://i/d", "size": "default"}]},
+                        "playback": {"duration_ms": 200000}}}}
+
+
+class Solo(SoloistClient):
+    def __init__(self, **kw):
+        super().__init__(clock=lambda: 1000.0, queue_debounce_s=0.02, **kw)
+        self.cmds, self.connected = [], True
+
+    async def _send_raw(self, command, **args):
+        self.cmds.append((command, args))
+        return True
+
+
+class Web:
+    signed_in, display_name, on_change, needs_reauth = True, "X", None, False
+
+    def __init__(self):
+        self.calls, self.api = [], {"current": None, "items": []}
+        self.fail = None
+
+    async def queue_get(self):
+        if self.fail:
+            raise self.fail
+        return self.api
+
+    async def play(self, device, **kw):
+        self.calls.append(("play", device, kw))
+
+    async def close(self): pass
+
+
+@pytest_asyncio.fixture
+async def ctrl(env):
+    solo = Solo()
+    solo.now = {**solo.now, "uri": "spotify:track:cur", "title": "Now Song", "artist": "Band", "context_uri": ALBUM, "cover_url": "https://i/l"}
+    solo.context_name = "The LP"
+    c = Controller(MockCamilla(), MockMpd(), throttle_s=0.01, state_delay_s=0.01, version="t", spotify=solo, spotify_web=Web())
+    c.queue_delay_s = 0.01
+    yield c
+    c.spotify = None
+    await c.writer.flush()
+
+
+async def test_real_fixture_parses_to_items():
+    solo = Solo()
+    await solo.handle(FIXTURE["queue_changed"])
+    q = await Q.SpotifyQueue(solo, None, None).get()
+    assert [i["name"] for i in q["upcoming"]][:2] == ["Time", "The Great Gig in the Sky"]
+    first = q["upcoming"][0]
+    assert first["origin"] == "context" and first["index"] == 0 and first["duration_ms"] == 423000 and first["type"] == "track"
+    assert first["subtitle"] == "Pink Floyd · The Dark Side of the Moon" and first["image"].endswith("e02db216ca805faf5fe35df4ee6")
+    assert [i["name"] for i in q["previous"]] == ["Speak to Me", "Breathe (In the Air)"] and q["previous"][-1]["index"] == -1
+    assert q["capabilities"] == {"remove": False, "move": False, "clear": False, "jump": True, "add": True}
+
+
+async def test_origins_and_groups(ctrl):
+    ctrl.spotify.queue = {"previous": [], "upcoming": [entry(1, "queue"), entry(2, "queue"), entry(3), entry(4, "autoplay")]}
+    q = await ctrl.handle_cmd(None, "queue.get", {"source": "spotify"})
+    assert [i["origin"] for i in q["upcoming"]] == ["queue", "queue", "context", "autoplay"]
+    assert [i["jumpable"] for i in q["upcoming"]] == [False, False, True, False]      # only context items can be jumped to
+    assert q["current"]["name"] == "Now Song" and q["context"] == {"uri": ALBUM, "name": "The LP"}
+    assert q["source"] == "spotify"
+
+
+async def test_web_api_fallback_when_soloist_queue_is_empty(ctrl):
+    ctrl.spotify_web.api = {"current": None, "items": [{"uri": "spotify:track:w1", "id": "w1", "type": "track", "name": "Web One",
+                                                       "subtitle": "A", "image": None, "duration_ms": 1000}]}
+    q = await ctrl.handle_cmd(None, "queue.get", {})            # source defaults to now.source ("nas" here)
+    assert q["source"] == "nas"
+    q = await ctrl.handle_cmd(None, "queue.get", {"source": "spotify"})
+    assert [i["name"] for i in q["upcoming"]] == ["Web One"] and q["upcoming"][0]["origin"] == "context" and not q["upcoming"][0]["jumpable"]
+    ctrl.spotify_web.fail = SpotifyApiError("x", 500)
+    q = await ctrl.handle_cmd(None, "queue.get", {"source": "spotify"})
+    assert q["upcoming"] == []                                   # the failure is swallowed: an empty queue, not an error
+
+
+async def test_unsupported_actions_say_so(ctrl):
+    ctrl.spotify.queue = {"previous": [], "upcoming": [entry(1)]}
+    for cmd, args in [("queue.remove", {"index": 0}), ("queue.move", {"from": 0, "to": 1}), ("queue.clear", {})]:
+        with pytest.raises(CommandError, match="not supported for Spotify"):
+            await ctrl.handle_cmd(None, cmd, {"source": "spotify", **args})
+    with pytest.raises(CommandError):
+        await ctrl.handle_cmd(None, "queue.jump", {"source": "spotify"})               # needs index or id
+    with pytest.raises(CommandError):
+        await ctrl.handle_cmd(None, "queue.move", {"source": "spotify", "from": "a", "to": 1})
+
+
+async def test_jump_plays_context_at_the_track(ctrl):
+    ctrl.spotify.queue = {"previous": [], "upcoming": [entry(1, "queue"), entry(2), entry(3)]}
+    await ctrl.handle_cmd(None, "queue.jump", {"source": "spotify", "index": 2})
+    assert ctrl.spotify_web.calls == [("play", "Amber", {"shuffle": None, "context_uri": ALBUM,
+                                                        "offset": {"uri": "spotify:track:t3"}, "fallback_offset": None})]
+    assert ctrl.now["source"] == "spotify"
+    await ctrl.handle_cmd(None, "queue.jump", {"source": "spotify", "id": "u2"})
+    assert ctrl.spotify_web.calls[-1][2]["offset"] == {"uri": "spotify:track:t2"}
+    with pytest.raises(CommandError, match="JUMP only works"):                          # user-queued: hidden in the UI, refused here
+        await ctrl.handle_cmd(None, "queue.jump", {"source": "spotify", "index": 0})
+    with pytest.raises(CommandError, match="no longer"):
+        await ctrl.handle_cmd(None, "queue.jump", {"source": "spotify", "index": 9})
+
+
+async def test_jump_without_web_api_does_not_restart_the_context(ctrl):
+    ctrl.spotify.queue = {"previous": [], "upcoming": [entry(1)]}
+    ctrl.spotify_web.signed_in = False
+    with pytest.raises(CommandError, match="SIGN-IN"):
+        await ctrl.handle_cmd(None, "queue.jump", {"source": "spotify", "index": 0})
+    assert ctrl.spotify.cmds == []                              # no Soloist `play` fallback
+
+
+async def test_nas_stub_and_sources_without_a_queue(ctrl):
+    q = await ctrl.handle_cmd(None, "queue.get", {"source": "nas"})
+    assert q["capabilities"] == {"remove": True, "move": True, "clear": True, "jump": True, "add": True}
+    assert q["upcoming"] == [] and q["note"]
+    with pytest.raises(CommandError, match="not built"):
+        await ctrl.handle_cmd(None, "queue.clear", {"source": "nas"})
+    q = await ctrl.handle_cmd(None, "queue.get", {"source": "bluetooth"})
+    assert not any(q["capabilities"].values()) and q["note"] == "NO QUEUE FOR THIS SOURCE"
+
+
+async def test_soloist_requests_full_queue_debounced():
+    s = Solo()
+    await s.request_queue(now=True)
+    assert s.cmds == [("get_queue", {"limit": 0})]
+    s.cmds.clear()
+    await s.handle({"type": "track_changed", "item": entry(1)["item"]})
+    await s.handle({"type": "context_changed", "context": {"uri": ALBUM, "decorations": {"identity": {"name": "The LP"}}}})
+    await s.handle({"type": "track_changed", "item": entry(2)["item"]})
+    assert s.cmds == []                                          # debounced
+    await asyncio.sleep(0.08)
+    assert s.cmds == [("get_queue", {"limit": 0})] and s.context_name == "The LP"
+
+
+async def test_capped_broadcast_triggers_full_request_but_full_reply_does_not_loop():
+    s = Solo()
+    seen = []
+    s.on_queue = lambda: seen.append(len(s.queue["upcoming"]))
+    ten = {"type": "queue_changed", "previous": [], "upcoming": [entry(i) for i in range(10)]}
+    await s.handle(ten)                                          # a broadcast with 10 entries: probably capped
+    await asyncio.sleep(0.08)
+    assert s.cmds == [("get_queue", {"limit": 0})]
+    await s.handle({**ten, "upcoming": [entry(i) for i in range(10)]})   # the reply to our request, exactly 10 long: accepted as full
+    await asyncio.sleep(0.08)
+    assert s.cmds == [("get_queue", {"limit": 0})] and seen == [10, 10]
+
+
+async def test_queue_message_is_broadcast_on_change(env):
+    solo = Solo()
+    ctrl = Controller(MockCamilla(), MockMpd(), throttle_s=0.01, state_delay_s=0.01, version="t", spotify=solo, spotify_web=Web())
+    ctrl.queue_delay_s = 0.01
+    client = TestClient(TestServer(create_app(ctrl, mock=True)))
+    await client.start_server()
+    try:
+        ws = await client.ws_connect("/ws")
+        await ws.receive_json(); await ws.receive_json()
+        await solo.handle({"type": "queue_changed", "previous": [], "upcoming": [entry(1, "queue"), entry(2)]})
+        msg = None
+        for _ in range(10):
+            m = await asyncio.wait_for(ws.receive_json(), 2)
+            if m["type"] == "queue":
+                msg = m
+                break
+        assert msg and msg["data"]["source"] == "spotify" and [i["origin"] for i in msg["data"]["upcoming"]] == ["queue", "context"]
+        assert "queue" not in (await (await client.get("/api/state")).json())          # not part of the state snapshot
+        await ws.send_json({"type": "cmd", "id": 7, "cmd": "queue.get", "args": {"source": "spotify"}})
+        while True:
+            r = await asyncio.wait_for(ws.receive_json(), 2)
+            if r["type"] == "reply":
+                break
+        assert r["ok"] and len(r["result"]["upcoming"]) == 2
+        await ws.close()
+    finally:
+        await client.close()
+        ctrl.spotify = None

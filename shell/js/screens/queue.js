@@ -1,0 +1,186 @@
+// QUEUE: the queue of the current source, same UI for every source (Spotify: its own Connect queue shared with phones; NAS: the MPD
+// queue, later). The backend sends {"type":"queue"} on every change (store.queues[source]) and answers `queue.get`; what a source can
+// do comes from the payload's `capabilities` (and the per-item `jumpable`), so the action sheet only lists supported actions.
+import { store } from '../store.js';
+import { h, mmss } from '../dom.js';
+import { focus } from '../focus.js';
+import { ditherCover } from '../dither.js';
+
+const LABELS = {
+  spotify: 'SPOTIFY QUEUE · SHARED WITH YOUR PHONE', nas: 'NAS QUEUE', bluetooth: 'BLUETOOTH', youtube: 'YOUTUBE',
+};
+const HINT = { spotify: 'CHANGE QUEUED TRACKS IN THE SPOTIFY APP' };       // tapping a row that has no action
+const covers = new Map();                                                   // "url|g" -> dithered canvas
+
+export function createQueue(ctx) {
+  let root = null, list = null, head = null, items = null, sheet = null, obs = null;
+  let shownKey = null, fetching = {}, idx = 0;
+  const api = { build, update, sig: () => 'que', back, sheetOpen: () => !!sheet };
+
+  const source = () => store.state?.now?.source || 'nas';
+  const toast = t => ctx.toast(t);
+
+  function back() {
+    if (sheet) return closeSheet();
+    const from = ctx.queueFrom || { tab: 'now', sub: null };
+    ctx.go(from.tab === 'que' ? 'now' : from.tab, from.sub);
+  }
+
+  async function fetchQueue(src) {
+    if (fetching[src]) return;
+    fetching[src] = true;
+    try { store.setQueue(await ctx.cmd('queue.get', { source: src })); }
+    catch (e) { fetching[src] = 'err'; setTimeout(() => { fetching[src] = false; }, 4000); return; }
+    fetching[src] = false;
+  }
+
+  function build(its) {
+    items = its;
+    obs?.disconnect();
+    head = h('div', { class: 'qhead' });
+    list = h('div', { class: 'blist scroll qlist' });
+    root = h('div', { class: 'br qscreen' }, head, list);
+    shownKey = null;
+    repaint(true);
+    return root;
+  }
+
+  function update() {
+    if (!list || !list.isConnected) return;
+    const src = source();
+    if (!store.queues[src] && !fetching[src]) fetchQueue(src);
+    if (key() !== shownKey) repaint();
+  }
+  const key = () => { const q = store.queues[source()]; return source() + '|' + (q ? JSON.stringify([q.current?.uri, q.current?.name, q.upcoming.map(i => i.id + i.origin), q.context, q.note]) : '-'); };
+
+  // ---------------------------------------------------------------- rendering
+  function cover(url, size) {
+    const cv = h('canvas', { class: 'cv', width: size, height: size, 'data-url': url || '', 'data-g': size });
+    obs.observe(cv); return cv;
+  }
+  function paintCover(cv) {
+    const url = cv.dataset.url || '', g = +cv.dataset.g, k = url + '|' + g;
+    const draw = src => cv.getContext('2d').drawImage(src, 0, 0);
+    if (covers.has(k)) return draw(covers.get(k));
+    ditherCover(url, g).then(src => { if (covers.size > 400) covers.delete(covers.keys().next().value); covers.set(k, src); draw(src); });
+  }
+
+  function groups(q) {
+    const up = q.upcoming || [], caps = q.capabilities || {};
+    if (caps.remove || caps.move) return up.length ? [{ title: 'UP NEXT', rows: up }] : [];            // an editable queue is one list
+    const ctxName = q.context?.name ? q.context.name.toUpperCase() : null;
+    return [
+      { title: 'QUEUED BY YOU', rows: up.filter(i => i.origin === 'queue') },
+      { title: ctxName ? 'NEXT FROM ' + ctxName : 'NEXT IN THE LIST', rows: up.filter(i => i.origin === 'context') },
+      { title: 'AUTOPLAY', rows: up.filter(i => i.origin === 'autoplay') },
+    ].filter(g => g.rows.length);
+  }
+
+  function repaint(initial) {
+    if (!root || (!initial && !list.isConnected)) return;
+    const src = source(), q = store.queues[src], keepScroll = list.scrollTop, keepIdx = focus.index();
+    shownKey = key();
+    obs?.disconnect();
+    obs = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { obs.unobserve(e.target); paintCover(e.target); } }), { root: null, rootMargin: '240px' });
+    items.length = 0;
+    const caps = q?.capabilities || {};
+
+    // current track
+    const cur = q?.current;
+    const now = h('div', { class: 'qcur' },
+      cover(cur?.image, 64),
+      h('div', { class: 'tx' },
+        h('div', { class: 'nm' }, h('span', { class: 'qtag' }, 'NOW'), cur?.name || (store.state?.now?.title ? store.state.now.title : 'NOTHING PLAYING')),
+        h('div', { class: 'sb d' }, cur?.subtitle || ' ')));
+    const clear = caps.clear && q.upcoming?.length ? h('button', { class: 'btn big qclear', onclick: () => confirmClear() }, 'CLEAR') : null;
+    const lab = h('div', { class: 'qsrc' + (clear ? ' hasclear' : '') }, h('span', {}, LABELS[src] || src.toUpperCase()), clear);
+    head.replaceChildren(now, lab);
+
+    // up next
+    const kids = [];
+    if (!q) kids.push(h('div', { class: 'bnote d' }, 'LOADING...'));
+    else if (!(caps.jump || caps.add || caps.remove) && !q.upcoming.length) kids.push(h('div', { class: 'bcenter qempty' }, h('div', {}, q.note || 'NO QUEUE FOR THIS SOURCE')));
+    else if (!q.upcoming.length) {
+      const go = () => browse(src);
+      const b = h('button', { class: 'btn big qbrowse', onclick: go }, 'BROWSE');
+      items.push({ el: b, kind: 'press', activate: go });
+      kids.push(h('div', { class: 'bcenter qempty' }, h('div', {}, 'QUEUE IS EMPTY —', h('br'), 'BROWSE TO ADD MUSIC'), b,
+        q.note && src !== 'spotify' ? h('div', { class: 'qnote d' }, q.note) : null));
+    } else {
+      for (const g of groups(q)) {
+        kids.push(h('div', { class: 'bsec d' }, g.title));
+        for (const it of g.rows) kids.push(rowEl(it, q));
+      }
+    }
+    if (clear) items.push({ el: clear, kind: 'press', activate: confirmClear });
+    list.replaceChildren(...kids);
+    list.scrollTop = keepScroll;
+    if (sheet) return;
+    focus.set(items); focus.setIndex(keepIdx); ctx.syncInput?.();
+  }
+
+  function rowEl(it, q) {
+    const act = () => openSheet(it, q);
+    const el = h('div', { class: 'brow br-t qrow', role: 'button', 'data-id': it.id, 'data-origin': it.origin },
+      cover(it.image, 56),
+      h('div', { class: 'tx' }, h('div', { class: 'nm' }, it.name || ' '), h('div', { class: 'sb d' }, it.subtitle || ' ')),
+      h('div', { class: 'rt d' }, it.duration_ms ? mmss(it.duration_ms / 1000) : ''));
+    el.addEventListener('click', act);
+    items.push({ el, kind: 'press', activate: act });
+    return el;
+  }
+
+  function browse(src) {
+    if (src === 'spotify') ctx.browse.openRoot('spotify'); else ctx.go('src');
+  }
+
+  // ---------------------------------------------------------------- actions
+  function actionsFor(it, q) {
+    const caps = q.capabilities || {}, a = [], last = q.upcoming.length - 1;
+    if (caps.jump && it.jumpable !== false) a.push({ label: 'JUMP HERE', cmd: 'queue.jump', args: { id: it.id, index: it.index }, go: true });
+    if (caps.move && it.index > 0) a.push({ label: 'MOVE UP', cmd: 'queue.move', args: { from: it.index, to: it.index - 1 } });
+    if (caps.move && it.index < last) a.push({ label: 'MOVE DOWN', cmd: 'queue.move', args: { from: it.index, to: it.index + 1 } });
+    if (caps.remove) a.push({ label: 'REMOVE', cmd: 'queue.remove', args: { id: it.id, index: it.index } });
+    return a;
+  }
+  async function run(act) {
+    closeSheet();
+    try {
+      await ctx.cmd(act.cmd, { source: source(), ...act.args });
+      if (act.go) { toast('PLAYING'); ctx.go('now'); }
+    } catch (e) { toast('ERR ' + String(e.message || e).toUpperCase().slice(0, 50)); }
+  }
+  function openSheet(it, q) {
+    if (sheet) return;
+    const acts = actionsFor(it, q);
+    if (!acts.length) return toast(HINT[source()] || 'NO ACTIONS FOR THIS TRACK');
+    showSheet(it.name, acts);
+  }
+  function confirmClear() { if (!sheet) showSheet('CLEAR THE WHOLE QUEUE?', [{ label: 'CLEAR QUEUE', cmd: 'queue.clear', args: {} }]); }
+
+  function showSheet(title, acts) {
+    idx = focus.index();
+    const its = [], close = () => closeSheet();
+    const x = h('button', { class: 'btn sx', 'aria-label': 'close', onclick: close }, 'X');
+    const btns = acts.map(a => {
+      const b = h('button', { class: 'btn big sbtn', onclick: () => run(a) }, a.label);
+      its.push({ el: b, kind: 'press', activate: () => run(a) });
+      return b;
+    });
+    its.push({ el: x, kind: 'press', activate: close });
+    const scrim = h('div', { class: 'scrim', onclick: close });
+    const box = h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, title), x), h('div', { class: 'sgrid' }, btns));
+    sheet = h('div', { class: 'sheetwrap' }, scrim, box);
+    root.append(sheet);
+    sheet.idx = idx;
+    focus.set(its); focus.setIndex(0); focus.show();
+    if (navigator.vibrate) try { navigator.vibrate(15); } catch { /* none */ }
+  }
+  function closeSheet() {
+    if (!sheet) return;
+    const s = sheet; sheet = null; s.remove();
+    focus.set(items); focus.setIndex(s.idx);
+  }
+
+  return api;
+}

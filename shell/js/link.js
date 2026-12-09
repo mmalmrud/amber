@@ -10,6 +10,7 @@ export function createLink(store) {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
       if (m.type === 'state') store.setState(m.data);
       else if (m.type === 'settings') store.setSettings(m.data);
+      else if (m.type === 'queue') store.setQueue(m.data);
       else if (m.type === 'event') store.event(m.name, m.data);
       else if (m.type === 'reply') {
         const p = pending.get(m.id); if (!p) return; pending.delete(m.id);

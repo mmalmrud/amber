@@ -108,3 +108,20 @@
 .stitle .sx{width:64px;min-width:64px;height:56px;padding:0}
 .sgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
 .sgrid .sbtn{height:64px;min-width:0;font-size:30px;padding:0 8px}
+
+/* QUEUE: current track strip (88 px), source label (36 px), then the 72 px browse rows */
+.qhead{flex:none}
+.qcur{height:88px;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:2px solid var(--b)}
+.qcur .cv{width:64px;height:64px;flex:none;border:1px solid var(--a);image-rendering:pixelated;background:#000}
+.qcur .tx{flex:1;min-width:0}
+.qcur .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:32px;line-height:34px}
+.qcur .sb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:24px;line-height:26px;margin-top:4px}
+.qtag{display:inline-block;background:var(--a);color:#000;text-shadow:none;font-size:20px;line-height:22px;padding:0 6px;margin-right:10px;vertical-align:4px}
+.qsrc{height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;font-size:20px;letter-spacing:1px;color:var(--d);border-bottom:1px solid var(--b)}
+.qsrc .qclear{height:64px;min-width:112px;font-size:26px;margin:0 -8px 0 0;position:relative;z-index:2}
+.qlist{flex:1;min-height:0}
+.bsec{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qempty .qbrowse{min-width:280px}
+.qempty .qnote{font-size:22px}
+.qsrc.hasclear{height:72px}
+.sgrid .sbtn:only-child{grid-column:1/-1}

@@ -5,6 +5,7 @@ export const store = {
   state: null,
   stateAt: 0,                       // performance.now() when state arrived
   settings: { schema: {}, values: {} },
+  queues: {},                       // source -> latest queue payload ({type:"queue"} messages and queue.get replies)
   connected: false,
   sub(fn) { subs.add(fn); return () => subs.delete(fn); },
   onEvent(fn) { evSubs.add(fn); },
@@ -13,6 +14,7 @@ export const store = {
   setState(s) { this.state = s; this.stateAt = performance.now(); this.notify('state'); },
   setSettings(s) { const sch = s.schema || {};              // the backend sends config/schema.json: {schema_version, keys: {...}}
     this.settings = { schema: sch.keys || sch, values: s.values || {} }; this.notify('settings'); },
+  setQueue(q) { if (q && q.source) { this.queues[q.source] = q; this.notify('queue'); } },
   setConnected(c) { if (c !== this.connected) { this.connected = c; this.notify('link'); } },
   get(key) { return key.split('.').reduce((o, k) => (o == null ? undefined : o[k]), this.settings.values); },
   setLocal(key, val) {              // optimistic update before the server echoes

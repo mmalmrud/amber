@@ -118,6 +118,15 @@ function searchPage(q, types, offset) {
   return { title, items: [], next_offset: more ? offset + 10 : null, sections: secs.map(({ title: t, items }) => ({ title: t, items })) };
 }
 
+// ---- fake queues (same payload as backend/queue.py). Spotify: three groups, no remove/move/clear; NAS: the stub (everything allowed, empty).
+const CAPS = { spotify: { remove: false, move: false, clear: false, jump: true, add: true }, nas: { remove: true, move: true, clear: true, jump: true, add: true } };
+const queueRow = (t, origin, index, id) => ({ ...t, id: id || t.uri + '#' + index, origin, index, jumpable: origin === 'context', browsable: false, playable: true });
+function freshSpotifyQueue(empty) {
+  if (empty) return { queued: [], context: [], autoplay: [], contextName: 'Kind of Blue', contextUri: 'spotify:album:al0' };
+  return { queued: [trk(21, 'Khruangbin'), trk(24, 'Sade'), trk(4)], context: tracks(9, 'Miles Davis').slice(3).map(t => ({ ...t, subtitle: 'Miles Davis · Kind of Blue' })),
+    autoplay: [trk(30, 'Bill Evans'), trk(31, 'John Coltrane')], contextName: 'Kind of Blue', contextUri: 'spotify:album:al0' };
+}
+
 export function createMock(store) {
   let ti = 0, grabbed = false, timer;
   const volDb = { speakers: -30, headphones: -45 };
@@ -145,7 +154,20 @@ export function createMock(store) {
   const vol = () => store.event('volume', { db: st.volume.db });
   const setPath = (key, v) => { let o = settings.values; const p = key.split('.'); for (const k of p.slice(0, -1)) o = o[k] ??= {}; o[p.at(-1)] = v; };
 
-  const dev = { unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0 };
+  const params = new URLSearchParams(location.search);
+  if (params.get('source') === 'spotify') st.now.source = 'spotify';
+  const mq = { spotify: freshSpotifyQueue(params.get('queue') === 'empty') };
+  function queuePayload(src) {
+    if (src === 'nas') return { source: 'nas', current: null, previous: [], upcoming: [], capabilities: CAPS.nas, note: 'NAS QUEUE ARRIVES WITH THE MPD MILESTONE' };
+    if (src !== 'spotify') return { source: src, current: null, previous: [], upcoming: [], capabilities: { remove: false, move: false, clear: false, jump: false, add: false }, note: 'NO QUEUE FOR THIS SOURCE' };
+    const q = mq.spotify, n = st.now;
+    let i = 0;
+    const up = [...q.queued.map(t => queueRow(t, 'queue', i++)), ...q.context.map(t => queueRow(t, 'context', i++)), ...q.autoplay.map(t => queueRow(t, 'autoplay', i++))];
+    const cur = n.title ? { id: 'cur', uri: 'spotify:track:cur', type: 'track', name: n.title, subtitle: n.artist, image: n.cover_url, duration_ms: n.duration * 1000, origin: 'context', index: null, jumpable: false } : null;
+    return { source: 'spotify', current: cur, previous: [], upcoming: up, capabilities: CAPS.spotify, context: { uri: q.contextUri, name: q.contextName } };
+  }
+  const pushQueue = src => store.setQueue(queuePayload(src));
+  const dev = { unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [] };
   const sp = (name, f) => (a = {}) => {                       // browse commands: honour sign-in, a forced failure and a fake latency
     if (!st.spotify.signed_in && !String(a.path || '').startsWith('nas:') && a.source !== 'nas') throw new Error('not signed in to Spotify');
     if (dev.fail) { const m = dev.fail; dev.fail = null; throw new Error(m); }
@@ -160,6 +182,8 @@ export function createMock(store) {
       const uri = a.uri || a.path;
       if (a.action === 'next' || a.action === 'queue') {
         const n = /^spotify:(album|playlist):/.test(uri) ? (uri.includes('chill') ? 60 : 9) : 1;
+        mq.spotify.queued.push(...Array.from({ length: Math.min(n, 50) }, (_, k) => trk(40 + mq.spotify.queued.length + k)));
+        pushQueue('spotify');
         return { action: a.action, added: Math.min(n, 50), capped: n > 50 };
       }
       st.now.source = 'spotify'; st.now.playing = true; sync(true);
@@ -171,6 +195,19 @@ export function createMock(store) {
       if (q) dev.recent = [q, ...dev.recent.filter(x => x.toLowerCase() !== q.toLowerCase() && !q.toLowerCase().startsWith(x.toLowerCase()))].slice(0, 8);
       return [...dev.recent];
     },
+    'queue.get': a => queuePayload(a.source || st.now.source),
+    'queue.jump': a => {
+      dev.queueCalls.push({ cmd: 'jump', ...a });
+      const q = mq.spotify;
+      const row = queuePayload('spotify').upcoming.find(r => r.id === a.id || r.index === a.index);
+      if (!row || row.origin !== 'context') throw new Error('JUMP only works for tracks of the playing album or playlist');
+      const k = q.context.findIndex(t => t.uri === row.uri);
+      Object.assign(st.now, { title: row.name, artist: row.subtitle.split(' · ')[0], duration: Math.round(row.duration_ms / 1000), position: 0, playing: true, source: 'spotify' });
+      q.context = q.context.slice(k + 1); sync(true); pushQueue('spotify');
+    },
+    'queue.remove': a => { dev.queueCalls.push({ cmd: 'remove', ...a }); throw new Error(st.now.source === 'nas' ? 'the NAS queue is not built yet' : 'not supported for Spotify'); },
+    'queue.move': a => { dev.queueCalls.push({ cmd: 'move', ...a }); throw new Error(st.now.source === 'nas' ? 'the NAS queue is not built yet' : 'not supported for Spotify'); },
+    'queue.clear': a => { dev.queueCalls.push({ cmd: 'clear', ...a }); throw new Error(st.now.source === 'nas' ? 'the NAS queue is not built yet' : 'not supported for Spotify'); },
     'spotify.login': () => { st.spotify = { signed_in: true, display_name: 'Mock User' }; push(); },
     'spotify.logout': () => { st.spotify = { signed_in: false, display_name: null }; push(); },
     'volume.set': a => { st.volume.db = Math.max(st.volume.min_db, Math.min(st.volume.max_db, a.db)); vol(); push(); },
@@ -180,7 +217,7 @@ export function createMock(store) {
     'transport.play': () => { st.now.playing = true; sync(); }, 'transport.pause': () => { st.now.playing = false; sync(); },
     'transport.next': () => { loadTrack(ti + 1); st.now.playing = true; sync(true); },
     'transport.prev': () => { loadTrack(ti - 1); st.now.playing = true; sync(true); },
-    'source.select': a => { st.now.source = a.source; push(); },
+    'source.select': a => { st.now.source = a.source; push(); pushQueue(a.source); },
     'settings.set': a => {
       setPath(a.key, a.value);
       if (a.key === 'output.mode') { st.output.mode = a.value; st.output.label = LABEL[a.value]; push(); }
@@ -206,7 +243,7 @@ export function createMock(store) {
     else if (e.key === 'w') { st.display.power = 'on'; push(); }
   });
 
-  window.amberMock = { event: (n, d) => store.event(n, d), dev, state: st, settings, push, pushSettings, setHeadphones, loadTrack: i => { loadTrack(i); sync(true); }, grabbed: () => grabbed };
+  window.amberMock = { queue: mq, pushQueue, event: (n, d) => store.event(n, d), dev, state: st, settings, push, pushSettings, setHeadphones, loadTrack: i => { loadTrack(i); sync(true); }, grabbed: () => grabbed };
   return {
     onopen: null,
     start() {

@@ -69,6 +69,16 @@ Removing or reordering the Spotify queue is not possible through Spotify's APIs,
 Details and the planned NAS (MPD) design: `docs/ARCHITECTURE.md`. UI-only development: `shell/index.html?mock=1` has a fake library
 (`&signed=0` shows the signed-out screen).
 
+### Queue screen (S4)
+
+The QUE tab (between SRC and DSP) shows the queue of the current source with the same layout for every source: the playing track on top,
+then UP NEXT grouped as QUEUED BY YOU (tracks added with PLAY NEXT / ADD TO QUEUE), NEXT FROM <album or playlist> and AUTOPLAY. For Spotify
+this is Spotify's own Connect queue, so it matches what your phone shows. Tap a row for its action sheet; on Spotify the only action is
+JUMP HERE, for tracks of the playing album/playlist (Spotify cannot jump to, remove or reorder user-queued tracks, nor clear the queue; use
+the Spotify app). The encoder rotates a highlight, push opens the sheet, a long-press closes the sheet / goes back. After PLAY NEXT or ADD TO
+QUEUE in the browser a toast offers VIEW QUEUE. The NAS queue (MPD, with remove/move/clear) arrives with the NAS milestone; QUE shows an
+empty stub for NAS until then. In `?mock=1`, add `&source=spotify` for a fake Spotify queue (`&queue=empty` for the empty state).
+
 ### Spotify browsing: Web API sign-in (S2)
 
 Browsing and library data come from the Spotify Web API (Authorization Code with PKCE, no client secret); playback stays with Soloist.

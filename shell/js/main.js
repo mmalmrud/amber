@@ -1,7 +1,7 @@
 // Boot: link (real or mock), routing between tabs, rendering views, wiring effects and input.
 import { store } from './store.js';
 import { createLink } from './link.js';
-import { fmtDb } from './dom.js';
+import { fmtDb, h } from './dom.js';
 import { focus } from './focus.js';
 import { bindControls } from './controls.js';
 import { applySettings, applyPower, fit, keepFocusVisible, motion } from './fx.js';
@@ -11,10 +11,12 @@ import { createSrc } from './screens/src.js';
 import { createDsp } from './screens/dsp.js';
 import { createSys } from './screens/sys.js';
 import { createBrowse } from './screens/browse.js';
+import { createQueue } from './screens/queue.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-const TABS = ['now', 'src', 'dsp', 'sys'];
+const TABS = ['now', 'src', 'que', 'dsp', 'sys'];
+const TAB_PITCH = 104;                                  // 96 px tab + 8 px gap
 const TAB_OF = { browse: 'src' };                       // browse/search screens live under SRC
 const route = { tab: 'now', sub: null };
 const ui = { busy: false, afterBusy: null };
@@ -24,9 +26,17 @@ const toastEl = $('toast'); let toastT;
 const ctx = {
   cmd: (n, a) => link.cmd(n, a),
   go, route, home: () => go('now'),
-  back: () => (route.tab === 'browse' ? views.browse.back(false) : route.sub ? go(route.tab) : go('now')),
-  longpress: () => (route.tab === 'browse' ? views.browse.back(true) : go('now')),     // encoder long-press: back inside browse, else home
-  toast(text) { toastEl.textContent = text; toastEl.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('show'), 2000); },
+  back: () => (route.tab === 'browse' ? views.browse.back(false) : route.tab === 'que' ? views.que.back() : route.sub ? go(route.tab) : go('now')),
+  longpress: () => (route.tab === 'browse' ? views.browse.back(true) : route.tab === 'que' ? views.que.back() : go('now')),   // encoder long-press: back inside browse/queue, else home
+  // toast(text[, {label, fn}]): with an action the toast has a 64 px button (e.g. VIEW QUEUE) and stays 4.5 s
+  toast(text, action) {
+    toastEl.replaceChildren(h('span', {}, text));
+    toastEl.classList.toggle('act', !!action);
+    if (action) toastEl.append(h('button', { class: 'btn big tbtn', onclick: () => { toastEl.classList.remove('show', 'act'); action.fn(); } }, action.label));
+    toastEl.classList.add('show'); clearTimeout(toastT);
+    toastT = setTimeout(() => toastEl.classList.remove('show', 'act'), action ? 4500 : 2000);
+  },
+  queueFrom: { tab: 'now', sub: null },          // where QUE was opened from (its BACK / encoder long-press returns there)
 };
 bindControls(ctx);
 const input = setupInput(ctx);
@@ -34,7 +44,7 @@ ctx.syncInput = () => input.sync();            // screens that fill their list a
 link.onopen = () => input.resend();
 store.onEvent((name, d) => { if (name === 'toast') ctx.toast(String(d.text || '')); else if (name === 'volume') showVolume(); });
 
-const views = { now: createNow(ctx), src: createSrc(ctx), dsp: createDsp(ctx, route, ui), sys: createSys(ctx, route), browse: createBrowse(ctx) };
+const views = { now: createNow(ctx), src: createSrc(ctx), dsp: createDsp(ctx, route, ui), sys: createSys(ctx, route), browse: createBrowse(ctx), que: createQueue(ctx) };
 let lastSig = null;
 
 function render(force) {
@@ -53,11 +63,12 @@ Object.defineProperty(ui, 'busy', { get() { return this._b; }, set(b) { this._b 
 
 function go(tab, sub = null) {
   const changedTab = tab !== route.tab;
+  if (tab === 'que' && changedTab) ctx.queueFrom = { tab: route.tab, sub: route.sub };
   if (changedTab) focus.reset();
   else if (sub !== route.sub) focus.reset();
   route.tab = tab; route.sub = sub;
   const hl = TAB_OF[tab] || tab;
-  $('tabhl').style.transform = `translateX(${TABS.indexOf(hl) * 136}px)`;
+  $('tabhl').style.transform = `translateX(${TABS.indexOf(hl) * TAB_PITCH}px)`;
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === hl));
   render(true);
   if (changedTab && motion() === 'full' && document.body.dataset.power !== 'off') wipe();

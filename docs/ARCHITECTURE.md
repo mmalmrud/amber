@@ -148,6 +148,8 @@ Server -> client:
   `volume` (overlay), `wake`, `sleep`, `dim`, `undim`, `toast` `{text}`, `home`,
   `encoder` `{delta}` (only forwarded when the shell has "grabbed" the encoder, see `input.grab`),
   `encoder_push`, `encoder_long`.
+- `{"type":"queue","data":Queue}` the queue of one source changed (S4; see "Queue screen"); sent to every client, not part of the state
+  snapshot and not sent on connect (the shell asks with `queue.get`).
 - `{"type":"reply","id":n,"ok":true,"result":...}` / `{"type":"reply","id":n,"ok":false,"error":"..."}`
 
 Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
@@ -165,6 +167,10 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `browse.search` | `{q, source: spotify\|nas, types?, offset?}` | same Page shape |
 | `browse.play` | `{path or uri, action?: now\|next\|queue\|from_here, shuffle?: bool, from_item_id?, index?}` | Spotify, see "Browse UI and queues (S3)": `now` = Soloist `play {uri}` (+ `set_shuffle` when `shuffle` is given); `next`/`queue` = `add_to_queue` (tracks; albums/playlists add their tracks, first 50; result `{added, capped}`); `from_here` = play the context `path`, skip to track `from_item_id` (`index` = its position), result `{mode: context\|alone}`. Without `action`, `from_item_id` alone plays that track |
 | `browse.recent_queries` | `{add?: q, clear?: true}` | the last 8 search queries, newest first (kept in `state.json`); `add` drops an entry the new one extends |
+| `queue.get` | `{source?}` | the Queue payload of `source` (default: the current source), see "Queue screen (S4)" |
+| `queue.jump` / `queue.remove` | `{index or id, source?}` | by position in `upcoming` or by item id; "not supported for Spotify" where the capability is false |
+| `queue.move` | `{from, to, source?}` | indexes in `upcoming` |
+| `queue.clear` | `{source?}` | |
 | `source.select` | `{source}` | `nas` / `spotify` / `bluetooth` / `youtube` |
 | `settings.set` | `{key, value}` | origin `ui`; reply result = apply level |
 | `dsp.bypass` | `{on}` | level-matched bypass |
@@ -334,6 +340,39 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
   duplicates stops at the first occurrence; if a skip never changes the track the attempt gives up with a toast.
 - **Mock mode** (`?mock=1`, add `&signed=0` for the signed-out state) fakes the whole library (`mock.js`: home, a 60-track playlist,
   albums, artists, liked songs, search) and records calls in `window.amberMock.dev` for tests (`tests/shell/test_shell_browse.py`).
+
+## Queue screen (milestone S4)
+
+- **Provider interface** (`backend/queue.py`): one provider per source, `QueueHub.get(source)` and `.act(source, action, args)`.
+  `Queue = {source, current: Item|None, previous: [Item], upcoming: [Item], capabilities: {remove, move, clear, jump, add}, context?: {uri, name}, note?}`;
+  `Item` = the browse Item (`id, uri, type "track", name, subtitle, image, duration_ms, browsable, playable`) plus `origin: "queue"|"context"|"autoplay"`,
+  `index` (0-based in `upcoming`; `previous` is -n..-1 in chronological order, the current item has `null`) and `jumpable` (JUMP HERE works for this item).
+  Sources without a queue (Bluetooth, YouTube) answer an empty queue, no capabilities and `note: "NO QUEUE FOR THIS SOURCE"`.
+- **Commands**: `queue.get/jump/remove/move/clear` (table above). The controller turns `QueueError` into a reply error and pushes the new queue.
+- **Broadcast**: `{"type":"queue","data":Queue}` goes to all clients when a provider reports a change, when the current Spotify track changes, and when the
+  source is selected (coalesced to 0.15 s). It is separate from the state snapshot. The shell keeps `store.queues[source]`.
+- **Spotify provider**: Soloist is the live source. `SoloistClient` keeps the last `queue_changed` entries (`{uid, source, item}`, item decoded with `parse_item`)
+  and asks `get_queue {limit: 0}` on connect, and (debounced 0.3 s) after every `track_changed` and `context_changed`; a `queue_changed` that carries 10 entries on
+  a side is treated as a capped broadcast (Soloist caps broadcasts at 10) and triggers a full request. When Soloist's `upcoming` is empty and the Web API is
+  signed in, `GET /me/player/queue` (3 s cache, `SpotifyWeb.queue_get`) fills the list (origin `context`, not jumpable). `origin` comes from the entry's
+  `source` string: contains "queue"/"user" = `queue`, "autoplay"/"radio"/"recommend" = `autoplay`, otherwise `context` (the fixture only shows `context`;
+  verify the other values on the Pi). The group title is `NEXT FROM <context name>` (name from `context_changed`/`playback_state`).
+  Capabilities `{jump: true, add: true}`; remove/move/clear raise "not supported for Spotify". **Jump** = Web API play with `context_uri` + `offset {uri}`
+  for an item with `origin: "context"` when the playing context is an album or playlist (shuffle untouched), never the Soloist fallback (that would restart
+  the context); it needs the Web API sign-in. Adding stays `browse.play` (`next`/`queue`).
+- **NAS provider** (`NasQueue`): stub, capabilities all true, empty lists, a note; its actions raise "the NAS queue is not built yet". The MPD version maps
+  `playlistinfo` -> upcoming (origin `queue`), `currentsong` -> current, jump = `playid`, remove = `deleteid`, move = `moveid`, clear = `clear`, and pushes on
+  MPD's `playlist` idle event; the shell needs no change (it renders from `capabilities`, and an editable queue is shown as one UP NEXT list).
+- **Shell** (`shell/js/screens/queue.js`, route `que`): a 5th tab. Tabs are 96 px wide with 8 px gaps (ends at x = 524) so the status line
+  (`HEADPHONES · VOL -45 dB`, plus CLIP or NO LINK) and KBD still fit; each tab's hit area reaches the full 72 px header height. Layout: current track strip (88 px:
+  64 px cover, NOW tag, title, artist), source label (36 px, `SPOTIFY QUEUE · SHARED WITH YOUR PHONE`), then the browse's 72 px rows with 36 px group headers.
+  Tap = action sheet built from `capabilities` and `jumpable` (JUMP HERE; MOVE UP/DOWN, REMOVE for editable queues; a CLEAR button with a confirmation sheet when
+  `clear`); a row without actions shows a hint toast. Empty: `QUEUE IS EMPTY — BROWSE TO ADD MUSIC` and a BROWSE button (Spotify browser, or SRC for NAS). Encoder: rotate =
+  highlight, push = action sheet, long-press = close the sheet, else back to where QUE was opened from (the browser frame, or the previous tab). `ctx.toast(text,
+  {label, fn})` shows a toast with a 64 px button; browse uses it for PLAYING NEXT / ADDED TO QUEUE with VIEW QUEUE.
+- **Mock mode**: `?mock=1&source=spotify` has a fake queue with all three groups (`&queue=empty`: empty), `queue.jump` works in the mock,
+  `browse.play` next/queue appends to it; calls are recorded in `window.amberMock.dev.queueCalls`. Tests: `tests/backend/test_queue.py`, `tests/shell/test_shell_queue.py`
+  (`AMBER_S4_SHOTS=<dir>` keeps 960x544 screenshots).
 
 ## NAS design (postponed; `NasProvider` is a stub)
 
