@@ -6,6 +6,8 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;user-select:none;
 #app{position:relative;width:960px;height:544px;overflow:hidden;background:#000;color:var(--a);
   font:26px/1.1 VT323,monospace;text-shadow:0 0 6px rgba(255,176,0,var(--glow-a))}
 #screen,#shift{position:absolute;inset:0}
+/* own stacking context: the z-indexed parts inside (tabs, volume, toast, sheets) must stay under #scan, #bright and #dim, which come later */
+#screen{isolation:isolate}
 #shift{transition:transform 4s linear}
 .d{color:var(--d)}
 button{font:inherit;color:inherit;text-shadow:inherit;background:#000;border:2px solid var(--b);padding:0;cursor:pointer;border-radius:0}
