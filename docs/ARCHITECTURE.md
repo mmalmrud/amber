@@ -29,11 +29,11 @@ report instead of silently diverging.
   never fights PipeWire for the loopback. Fixed sample rate from settings (default 44100, so Spotify lossless and CD rips are not resampled; PipeWire and CamillaDSP are templated from `audio.sample_rate`; a `data/settings.json` override wins).
 - **No DAC yet:** `hardware.dac_present` (default `false` until the board arrives). When false,
   CamillaDSP's playback device is `type: File` writing to `/dev/null`, so the whole chain runs and
-  CamillaDSP reports levels. When true, playback is ALSA `hardware.dac_device` (default
-  `hw:sndrpihifiberry`), 8 channels.
+  CamillaDSP reports levels. When true, playback is the ALSA primary device of the device registry (default
+  `hw:sndrpihifiberry`, see "Output model and devices"), 8 channels.
   Analog loopback rig (no DAC): `hardware.test_output.{enabled,device,pair,format}` makes playback a
-  2-channel ALSA device (default `hdmi:CARD=vc4hdmi0,DEV=0`) fed by a final 8->2 mixer that selects one
-  pair; the 8-channel processing is unchanged. See `tools/measure/README.md`.
+  2-channel ALSA device (default `hdmi:CARD=vc4hdmi0,DEV=0`) fed by a final N->2 mixer that selects one
+  output (`pair` is a logical output name); the 8-channel processing is unchanged. It stays a separate switch, not a registry device. See `tools/measure/README.md`.
 - **CamillaDSP:** v3.x pinned release binary (aarch64) in `deps/binaries.json`, installed to
   `/usr/local/bin/camilladsp`. Websocket on `127.0.0.1:1234`. Started with
   `-p 1234 -a 127.0.0.1 -s {{AMBER_ROOT}}/data/camilladsp-statefile.yml`; the statefile points
@@ -58,7 +58,7 @@ amber/
 │   └─ boot-config.block      # config.txt snippet
 ├─ config/defaults.json       # [core]
 ├─ config/schema.json         # [core]
-├─ config/migrations/         # [core] m0002_*.py ... (N -> N+1)
+├─ config/migrations/         # [core] m0002_*.py, m0003_*.py ... (N -> N+1)
 ├─ src/amber/paths.py         # [core]
 ├─ src/amber/jsonio.py        # [core] atomic write
 ├─ src/amber/settings.py      # [core]
@@ -114,9 +114,8 @@ The installer calls, in this order: `settings.migrate(ask=...)`, then asks
 ## Settings file format
 
 `config/defaults.json`: nested object; `"hardware"` section holds build-specific values
-(`dac_present`, `dac_overlay` = `"hifiberry-dac8x"`, `dac_device`, channel map
-`{"mains":[0,1],"vu":[2,3],"sub":[4,5],"headphones":[6,7]}`, GPIO pins for encoder A/B, push,
-headphone detect). Every other setting has a default.
+(`dac_present`, `dac_overlay` = `"hifiberry-dac8x"`, `test_output`, GPIO pins for encoder A/B, push,
+headphone detect; the DAC device and channel map moved to `devices`/`outputs` in schema 3). Every other setting has a default.
 
 `config/schema.json`:
 ```json
@@ -210,9 +209,15 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
   "bluetooth": {"available":false,"pairing":{"active":false,"until":null},
                 "devices":[{"addr":"AA:BB:CC:00:11:22","name":"Phone","paired":true,"connected":false,"trusted":true}],
                 "connected":false,"playing":false},
+  "devices": [{"id":"alsa:sndrpihifiberry","name":"HiFiBerry DAC8x","card_id":"sndrpihifiberry","channels":8,
+               "rates":[44100,48000],"formats":["S32_LE"],"connected":false,"role":"primary","kind":"platform",
+               "capture":false,"outputs":["mains","vu","sub","headphones"]}],
   "hardware": {"dac_present":false,"encoder":false,"headphone_detect":false}
 }
 ```
+`devices` (see "Output model and devices"): the registry plus every present card that is not registered; `role` is `primary | extra | null`
+(null: HDMI and other cards that are only listed), `kind` `usb | hdmi | platform`, `connected` = present in the last scan, `outputs` = the logical
+outputs routed to it.
 `services.bluetooth` = `bluetooth.available` (BlueZ reachable). `bluetooth` (B1) is the service snapshot without the AVRCP player: `pairing.until` is epoch s (the shell
 computes the countdown), `devices` are the paired ones, `playing` = a phone is streaming. While the source is `bluetooth`, `now` carries the AVRCP data:
 `title/artist/album`, `duration`, `position` valid at `updated_at` (epoch s, like Spotify), `cover_url: null`, `playing`, plus `device` (name of the connected phone, `null` without one).
@@ -226,6 +231,51 @@ update run failed, `check_ok: false`, or none ran for 21 days) | `null`. `solois
 for `dim`, and plays the power-on sweep on `on` after `off`. The idle timers live in the backend
 (they must work while Chromium shows Spotify); the shell reports touches with
 `{"type":"cmd","cmd":"display.wake"}` and swallows the first touch while `off`.
+
+## Output model and devices (schema 3)
+
+Today's fixed 8-channel model became a **device registry** plus **logical outputs**; the main CamillaDSP still renders everything.
+
+**Devices** (`devices`, schema key `devices`, written by the backend): `{<id>: {name, card_id, channels, rates, formats, role, last_seen[, kind]}}`.
+The id never uses the ALSA card index: `usb:VID:PID:SERIAL` when the USB device has a serial, else `usb:VID:PID@usbBUS/PORT` (e.g.
+`usb:08bb:2902@usb1/1-2`, the Behringer: no serial, so identical cards differ by port), else `alsa:<card id>`. `card_id` gives the ALSA name
+`hw:CARD=<card_id>`. `role`: `primary` (exactly one, the clock master, the DAC8x `alsa:sndrpihifiberry`: 8 channels, rates 44.1-192 kHz,
+S32_LE; its entry is never rewritten by a scan except `last_seen`) or `extra`. `last_seen` is an ISO UTC time stamped on connect/disconnect.
+
+**Outputs** (`outputs.mains`, `outputs.vu`, `outputs.sub`, `outputs.headphones`, `outputs.extra.<name>`): each
+`{device: <registry id>, channels: [zero-based, on that device], trim_db (-40..12), delay_ms (0..500), mute}`. mains, vu, headphones need 2
+channels, sub 1-2, extras 1-2 (at most 4, names `[a-z][a-z0-9_]*`, e.g. `extra1` = a stereo pair of more speakers in the room). Defaults: the
+factory layout on the primary, mains 1-2, VU 3-4, sub 5-6, headphones 7-8 (`outputs.extra` empty). Other keys: `outputs.extra_enabled`
+(false; renders the extras), `outputs.multi_device` (`amber_multi`, the ALSA playback name once extras are rendered on a real DAC). Only trim,
+delay and mute are per output; EQ, volume and the Aux gates are shared. Output modes `sub_off|sub_mono|sub_stereo` are a recipe over the
+`mains`/`sub` outputs (a one-channel sub always gets the mono sum). Everything validates without the hardware present: an output whose device
+is unplugged is just disconnected, and unregistered or non-primary outputs are skipped by the generator while the flag is off.
+
+**Generator** (`camilla_gen.layout`, `render`): the destination array has `primary.channels` channels (8) at `0..N-1`; with `outputs.extra_enabled`
+each other device that has an output gets a block after it (registry channels, at least what its outputs use, in order of the output names), the
+channels of the later ALSA `multi` of primary + Loopback2. The mixer is `to<N>` (`to8` today), the playback has N channels (`outputs.multi_device`
+when N exceeds the primary channels and a DAC is fitted). Per output: `out_<name>_trim` (Gain with `mute`) and `out_<name>_delay` (Delay),
+emitted only when not neutral, after the speaker/headphone gate and before limiter and dither. Extra outputs follow the speaker gate (Aux1) and
+the static `headphones=True` mute like the speakers. Trim, delay and mute changes touch only filters and the pipeline, never `devices:`, so they are
+applied in place (see "DSP screen and apply strategy"). With today's settings (flag off) the YAML is byte-identical to the one before schema 3:
+`tests/core/test_render_regression.py` compares it with `tests/fixtures/render_baseline.json`, rendered by the pre-refactor code (f79d9b2) for the
+defaults, the Pi's HDMI test-output settings and busier ones. `ValueError` for two outputs on one channel, a channel beyond the primary's count, or
+zero/several primaries.
+
+**Migration m0003** (schema 2 -> 3): `hardware.channel_map.<name>` becomes `outputs.<name>.channels`; `hardware.dac_device` (`hw:x`, `hw:CARD=x,...`)
+becomes a primary entry `alsa:x` with the outputs pointing at it (the factory DAC8x entry is demoted to `extra`); factory values leave no override,
+`hardware.test_output.*` and `dac_present` are untouched. Test output (HDMI) stays a switch instead of a pseudo-device because it replaces the
+primary's N-channel playback by a 2-channel mixdown of one output rather than adding an output.
+
+**Hot-plug** (`backend/hardware.py`, stdlib only): `DeviceWatcher` reads `/proc/asound/cards`, `cardN/usbid`, `cardN/stream0` (playback channels,
+rates, formats union; capture flag) and `/sys/class/sound/cardN/device/..` (idVendor, idProduct, serial, product, busnum, port). It rescans every
+3 s, and at once when a netlink uevent socket (udev group, no root) sees a `sound`/`usb` event; pyudev was not added (same trigger without a new
+dependency; without the socket the rescan alone works). The Loopback card is ignored, HDMI is listed with `kind: hdmi`. The controller (`on_devices`)
+registers every new USB card as an unassigned `extra` (no auto-routing), updates name/card_id/capabilities of extras, stamps `last_seen`, and emits
+the snapshot. If a device that has outputs routed (or the primary) disappears: toast `<NAME> DISCONNECTED` (`... CONNECTED` on return), `connected`
+false, nothing else: the DSP config, the primary path and the other devices keep running (an extra's data just goes into the bridge's loopback leg, see
+`docs/spikes/outputs-spike.md` section 5; the bridges, a main-playback error handling for a vanished primary, the OUTPUTS screen and LINE IN are
+later steps).
 
 ## Shell (web UI)
 
