@@ -11,6 +11,7 @@ Signal flow (capture is the 2-channel ALSA loopback):
 
 Output pairs (indices from hardware.channel_map): mains 0-1, VU feed 2-3, sub 4-5, headphones 6-7.
 
+Config changes are sent in place (identical `devices:`); see docs/ARCHITECTURE.md "DSP screen and apply strategy".
 Runtime control (done by the backend through the CamillaDSP websocket, no config reload):
   * Main fader  = the listening volume. CamillaDSP applies it implicitly at the START of the
                   pipeline to every channel (so the VU feed is "post-volume" by nature) and
@@ -73,6 +74,9 @@ def _biquad_coeffs(p: dict, fs: float) -> tuple[float, float, float, float, floa
     if p["type"] == "Peaking":
         b = (1 + alpha * A, -2 * cw, 1 - alpha * A)
         a = (1 + alpha / A, -2 * cw, 1 - alpha / A)
+    elif p["type"] in ("Lowpass", "Highpass"):          # only used by the analysis helpers below
+        a = (1 + alpha, -2 * cw, 1 - alpha)
+        b = ((1 - cw) / 2, 1 - cw, (1 - cw) / 2) if p["type"] == "Lowpass" else ((1 + cw) / 2, -(1 + cw), (1 + cw) / 2)
     else:
         sq = 2 * math.sqrt(A) * alpha
         if p["type"] == "Lowshelf":
@@ -99,6 +103,56 @@ def eq_peak_gain_db(cfg: dict, fs: float = 48000.0) -> float:
             h *= (b0 + b1 * z1 + b2 * z2) / (1 + a1 * z1 + a2 * z2)
         peak = max(peak, 20 * math.log10(abs(h)))
     return peak
+
+
+def _chain_db(filters: list[tuple[float, ...]], freqs, fs: float) -> list[float]:
+    out = []
+    for f in freqs:
+        z1 = cmath.exp(-1j * 2 * math.pi * f / fs)
+        z2 = z1 * z1
+        h = 1 + 0j
+        for b0, b1, b2, a1, a2 in filters:
+            h *= (b0 + b1 * z1 + b2 * z2) / (1 + a1 * z1 + a2 * z2)
+        out.append(20 * math.log10(max(abs(h), 1e-12)))
+    return out
+
+
+def _lr_sections(kind: str, freq: float, order: int) -> list[dict]:
+    """Biquads of a Linkwitz-Riley filter (order 2: one Q=0.5 section, order 4: two Butterworth sections).
+    Magnitude model of CamillaDSP's BiquadCombo for the analysis helpers (the real filter is what render() emits)."""
+    q = [0.5] if order == 2 else [1 / math.sqrt(2)] * (order // 2)
+    return [{"type": kind, "freq": freq, "gain": 0.0, "q": x} for x in q]
+
+
+def response_db(cfg: dict, freqs, *, mode: str | None = None, pair: str = "mains", fs: float | None = None) -> dict[str, list[float]]:
+    """Expected magnitude response (dB, absolute: preamp included) of the program path to one output pair, per
+    input channel {"L": [...], "R": [...]}: preamp, the EQ unless bypassed, balance, and for the pairs that have
+    them the crossover (mains high-pass with bass management, sub low-pass + level). Used by tools/measure.
+    Not modelled (flat in the passband): gates, limiter, dither, delay, polarity. `pair` mains | sub | headphones."""
+    fs = float(fs or cfg["audio"]["sample_rate"])
+    mode = mode or cfg["output"]["mode"]
+    d, sub = cfg["dsp"], cfg["sub"]
+    freqs = list(freqs)
+    eq = [] if d["bypass"] else [_biquad_coeffs(p, fs) for _, p in _eq_filters(cfg)]
+    base = [x - headroom_db(cfg) for x in _chain_db(eq, freqs, fs)]
+    out = {"L": list(base), "R": list(base)}
+    bal = d["balance_db"]
+    if bal > 0:
+        out["L"] = [x - bal for x in out["L"]]
+    elif bal < 0:
+        out["R"] = [x + bal for x in out["R"]]
+    order = int(sub["slope"]) // 6
+    xo = float(sub["crossover_hz"])
+    extra = [0.0] * len(freqs)
+    if pair == "mains" and mode != "sub_off" and sub["bass_management"]:
+        extra = _chain_db([_biquad_coeffs(p, fs) for p in _lr_sections("Highpass", xo, order)], freqs, fs)
+    elif pair == "sub":
+        if mode == "sub_off":
+            extra = [-200.0] * len(freqs)
+        else:
+            lp = _chain_db([_biquad_coeffs(p, fs) for p in _lr_sections("Lowpass", xo, order)], freqs, fs)
+            extra = [x + float(sub["level_db"]) + (-6.0 if mode == "sub_mono" else 0.0) for x in lp]
+    return {ch: [a + b for a, b in zip(v, extra)] for ch, v in out.items()}
 
 
 @functools.lru_cache(maxsize=64)

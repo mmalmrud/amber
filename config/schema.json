@@ -129,6 +129,7 @@
       "type": "object",
       "ui": false,
       "apply": "live",
+      "check": "presets",
       "label": "Preset definitions"
     },
     "vu.reference_db": {

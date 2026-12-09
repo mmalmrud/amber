@@ -118,7 +118,42 @@ def _check_eq_bands(v: Any) -> str | None:
     return None
 
 
-CHECKS: dict[str, Callable[[Any], str | None]] = {"eq_bands": _check_eq_bands}
+PRESET_NAME_MAX = 16
+PRESET_NAME_RE = re.compile(r"^[A-Z0-9][A-Z0-9 .+_-]*$")      # glyphs the panel font draws; uppercase only
+
+
+def normalize_preset_name(raw: Any) -> str:
+    """Trim, collapse spaces, uppercase. Raises SettingsError when the result is not a usable preset name."""
+    if not isinstance(raw, str):
+        raise SettingsError("preset name must be text")
+    name = re.sub(r" +", " ", raw.strip()).upper()
+    if not name:
+        raise SettingsError("preset name is empty")
+    if len(name) > PRESET_NAME_MAX:
+        raise SettingsError(f"preset name is longer than {PRESET_NAME_MAX} characters")
+    if not PRESET_NAME_RE.match(name):
+        raise SettingsError("preset name may only use A-Z 0-9 space . + - _ and must start with a letter or digit")
+    return name
+
+
+def _check_presets(v: Any) -> str | None:
+    """dsp.presets = {name: {bands, bass_db, treble_db}}. Balance and the sub block are deliberately not part of a preset."""
+    if not isinstance(v, dict):
+        return "must be an object"
+    for name, p in v.items():
+        if not isinstance(p, dict) or set(p) != {"bands", "bass_db", "treble_db"}:
+            return f"preset {name!r} needs exactly bands, bass_db, treble_db"
+        err = _check_eq_bands(p["bands"])
+        if err:
+            return f"preset {name!r}: {err}"
+        for k in ("bass_db", "treble_db"):
+            x = p[k]
+            if isinstance(x, bool) or not isinstance(x, (int, float)) or not -10 <= x <= 10:
+                return f"preset {name!r}: {k} must be a number in -10..10"
+    return None
+
+
+CHECKS: dict[str, Callable[[Any], str | None]] = {"eq_bands": _check_eq_bands, "presets": _check_presets}
 
 
 def _check_value(key: str, spec: dict, value: Any) -> str | None:

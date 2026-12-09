@@ -327,3 +327,55 @@ def test_settings_cli_roundtrip(env, capsys):
     assert settings._cli(["set", "hardware.test_output.pair", "bogus"]) == 1
     assert settings._cli(["unset", "hardware.test_output.enabled"]) == 0
     assert settings.get("hardware.test_output.enabled") is False
+
+
+# ---------------------------------------------------------------- expected response (tools/measure)
+
+def _grid():
+    return [20 * 1000 ** (i / 199) for i in range(200)]
+
+
+def test_response_db_flat_is_zero(cfg):
+    r = g.response_db(cfg, _grid())
+    assert max(map(abs, r["L"])) < 1e-9 and r["L"] == r["R"]
+
+
+def test_response_db_band_and_preamp(cfg):
+    cfg["dsp"]["bands"][2]["gain_db"] = 6.0               # 1 kHz, Q 1
+    r = g.response_db(cfg, [1000.0, 100.0, 15000.0])["L"]
+    assert r[0] == pytest.approx(0.0, abs=0.11)           # +6 boost minus the 6.0 dB preamp (headroom rounds up to 0.1)
+    assert r[1] == pytest.approx(-6.0, abs=0.2) and r[2] == pytest.approx(-6.0, abs=0.2)
+    cfg["dsp"]["bypass"] = True                           # level matched: EQ gone, preamp stays
+    r = g.response_db(cfg, [1000.0, 100.0])["L"]
+    assert r == pytest.approx([-g.headroom_db(cfg)] * 2, abs=1e-9)
+
+
+def test_response_db_shelves_and_balance(cfg):
+    cfg["dsp"].update(bass_db=-6.0, treble_db=-6.0, balance_db=3.0)
+    r = g.response_db(cfg, [30.0, 1000.0, 19000.0])
+    assert r["L"][0] == pytest.approx(-6.0 - 3.0, abs=0.7) and r["L"][2] == pytest.approx(-9.0, abs=1.0)
+    assert r["L"][1] == pytest.approx(-3.0, abs=0.3) and r["R"][1] == pytest.approx(0.0, abs=0.3)
+
+
+def test_response_db_matches_camilla_biquads(cfg):
+    """The helper must use the very coefficients render() describes."""
+    cfg["dsp"]["bands"][3].update(gain_db=-4.0, q=2.0)
+    f = cfg["dsp"]["bands"][3]["freq"]
+    peq = g.render(cfg, "sub_off")["filters"]["peq4"]["parameters"]
+    assert peq == {"type": "Peaking", "freq": f, "gain": -4.0, "q": 2.0}
+    assert g.response_db(cfg, [f])["L"][0] == pytest.approx(-4.0, abs=0.01)
+
+
+def test_response_db_crossover_pairs(cfg):
+    cfg["sub"].update(crossover_hz=80, slope=24, level_db=-3.0, bass_management=True)
+    fs = [20.0, 80.0, 1000.0]
+    mains = g.response_db(cfg, fs, mode="sub_stereo", pair="mains")["L"]
+    assert mains[0] < -20 and mains[1] == pytest.approx(-6.0, abs=0.3) and mains[2] == pytest.approx(0.0, abs=0.05)
+    sub = g.response_db(cfg, fs, mode="sub_stereo", pair="sub")["L"]
+    assert sub[0] == pytest.approx(-3.0, abs=0.3) and sub[1] == pytest.approx(-9.0, abs=0.3) and sub[2] < -40
+    mono = g.response_db(cfg, fs, mode="sub_mono", pair="sub")["L"]
+    assert mono[0] == pytest.approx(sub[0] - 6.0, abs=1e-9)
+    assert g.response_db(cfg, fs, mode="sub_off", pair="mains")["L"][0] == pytest.approx(0.0, abs=1e-9)
+    assert max(g.response_db(cfg, fs, mode="sub_off", pair="sub")["L"]) < -100
+    cfg["sub"]["bass_management"] = False
+    assert g.response_db(cfg, fs, mode="sub_stereo", pair="mains")["L"][0] == pytest.approx(0.0, abs=1e-9)

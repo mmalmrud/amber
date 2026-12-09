@@ -35,6 +35,8 @@ SOURCES = ("nas", "spotify", "bluetooth", "youtube")
 AUDIO_ACTIVE_DB = -70.0       # capture RMS above this counts as "something is playing"
 AUDIO_HOLD_S = 5.0
 CLIP_HOLD_S = 3.0
+MAX_USER_PRESETS = 20
+DSP_DIP_KEYS = ("dsp.bypass", "output.mode")      # topology changes: duck the output while the pipeline is rebuilt (see apply_dsp)
 LOOP_BACKOFF_MAX_S = 10.0     # a failing background loop retries after 1, 2, 4 ... this many seconds
 POWEROFF_STEP_TIMEOUT_S = 3.0
 ENGINE_POLL_S = 600.0        # how often install-state.json / the soloist binary are re-read for the SRC > SPOTIFY > EDIT ENGINE row
@@ -82,7 +84,7 @@ def _git_rev() -> str:
 
 class Controller:
     def __init__(self, camilla, mpd, *, clock: Callable[[], float] = time.monotonic, ramp_s: float = 0.45,
-                 throttle_s: float = 0.1, dsp_min_interval_s: float = 0.2, state_delay_s: float = 1.0,
+                 throttle_s: float = 0.1, dsp_min_interval_s: float = 0.1, state_delay_s: float = 1.0,
                  persist_delay_s: float = 1.0, poweroff_step_timeout_s: float = POWEROFF_STEP_TIMEOUT_S,
                  poweroff: Callable[[], Any] | None = None, version: str | None = None, desktop: Any = None,
                  spotify: Any = None, spotify_web: SpotifyWeb | None = None,
@@ -139,6 +141,11 @@ class Controller:
         self.dsp_state = "offline"
         self.clipped_total: int | None = None
         self._clip_until = 0.0
+        self.wall: Callable[[], float] = time.time
+        self.clip_count = 0                     # clipped samples since backend start or the last dsp.clip_reset
+        self.clip_last_at: float | None = None  # epoch s of the last poll that saw new clipped samples
+        self.dsp_stats = {"sent": 0, "skipped": 0, "restarts": 0, "ducks": 0, "last_ms": None}
+        self._dip_pending = False               # the next config change is a topology change (bypass, output mode, preset)
         self._audio_until = 0.0
         self._applied: dict | None = None
         self._rejected: dict | None = None      # last config CamillaDSP refused (reported once)
@@ -285,6 +292,8 @@ class Controller:
             "output": {"mode": mode, "headphones": v.headphones, "label": camilla_gen.output_label(mode)},
             "dsp": {"bypass": cfg["dsp"]["bypass"], "preset": cfg["dsp"]["preset"],
                     "clipped": self.clock() < self._clip_until, "headroom_db": camilla_gen.headroom_db(cfg),
+                    "clip": {"count": self.clip_count, "last_at": self.clip_last_at},
+                    "user_presets": self.user_presets(),
                     "state": "idle" if self.idle.standby and self.dsp_state == "running" else self.dsp_state},
             "display": {"power": self.idle.power},
             "standby": self.idle.standby,
@@ -359,23 +368,71 @@ class Controller:
 
     # ------------------------------------------------------------ DSP / levels
     async def apply_dsp(self, force: bool = False) -> None:
-        """Render the active config and load it into CamillaDSP if it changed; after a (re)load, re-assert levels.
-        A config CamillaDSP rejects is reported once and the previous one keeps running (no reconnect)."""
+        """Render the active config and send it to CamillaDSP if it differs from the last one WE sent (never compared
+        with config.active(): that is normalised and never equal). A config CamillaDSP rejects is reported once and the
+        previous one keeps running (no reconnect).
+
+        Three paths (docs/ARCHITECTURE.md, "DSP apply strategy"):
+          * nothing changed: skipped, nothing is sent;
+          * in place (identical `devices:`, the normal case: EQ, balance, bypass, crossover, mode): one set_config,
+            CamillaDSP rebuilds the pipeline in 5-30 ms without touching the devices; for a topology change
+            (bypass, output mode, preset) while audio plays the main output is first muted with its 150 ms ramp and
+            unmuted after the rebuild, so the filter state reset does not click;
+          * device level (rate, device, chunksize, volume limit...: ~1 s of restart): muted first, levels re-asserted after."""
         async with self._dsp_lock:
             rendered = camilla_gen.render(self.cfg, self.cfg["output"]["mode"])
-            reloaded = False
-            if force or rendered != self._applied:
-                if await self.camilla.set_config(rendered):
-                    self._applied, self._rejected, reloaded = rendered, None, True
-                elif self.camilla.connected and getattr(self.camilla, "config_error", None):
-                    if rendered != self._rejected:
-                        self._rejected = rendered
-                        log.error("CamillaDSP rejected the new config (%s); keeping the previous one",
-                                  self.camilla.config_error)
-                        self.toast("DSP CONFIG REJECTED")
-            if force or reloaded:
-                await self.apply_levels()
+            old, reloaded, mode = self._applied, False, "inplace"
+            dip = self._dip_pending
+            if not force and rendered == old:
+                self.dsp_stats["skipped"] += 1
+                self._dip_pending = False
+                self.changed()
+                return
+            self._dip_pending = False
+            restart = old is not None and rendered["devices"] != old["devices"]
+            v = self.volume
+            audible = self.clock() < self._audio_until and not (v.muted or self.idle.standby)
+            duck = self.camilla.connected and (restart or (dip and audible and old is not None))
+            if restart:
+                mode = "restart"
+            if duck:
+                await self._duck(True)
+            t0 = time.perf_counter()
+            ok = await self.camilla.set_config(rendered)
+            ms = (time.perf_counter() - t0) * 1000
+            if ok:
+                self._applied, self._rejected, reloaded = rendered, None, True
+                self.dsp_stats.update(sent=self.dsp_stats["sent"] + 1, last_ms=round(ms, 1))
+                if restart:
+                    self.dsp_stats["restarts"] += 1
+                log.debug("set_config %s: %.1f ms%s", mode, ms, " (ducked)" if duck else "")
+            elif self.camilla.connected and getattr(self.camilla, "config_error", None):
+                if rendered != self._rejected:
+                    self._rejected = rendered
+                    log.error("CamillaDSP rejected the new config (%s); keeping the previous one",
+                              self.camilla.config_error)
+                    self.toast("DSP CONFIG REJECTED")
+            if force or restart:
+                await self.apply_levels()                  # after a (re)start every level is re-asserted, unmuting last
+            else:
+                if reloaded:
+                    await self._set_vu_comp()              # in place: faders survive; only the VU compensation depends on the config
+                if duck:
+                    await self._duck(False)
         self.changed()
+
+    async def _duck(self, down: bool) -> None:
+        """Mute (down) / restore (up) the main fader around a config change. Only the MUTE flag is used, never the
+        volume, so the user's volume (and a volume change made meanwhile) is untouched; the restore follows the
+        user's current mute/standby state. The wait is the fader ramp (devices.volume_ramp_time 150 ms) plus margin."""
+        async with self._levels_lock:
+            if down:
+                self.dsp_stats["ducks"] += 1
+                await self.camilla.set_main_mute(True)
+                await asyncio.sleep(self.ramp_s * 0.4)
+            else:
+                await asyncio.sleep(self.ramp_s * 0.1)    # let the rebuilt pipeline start before the ramp up
+                await self.camilla.set_main_mute(self.volume.muted or self.idle.standby)
 
     def _write_generated(self) -> None:
         try:
@@ -568,8 +625,12 @@ class Controller:
         state = await self.camilla.state()
         now = self.clock()
         if clipped is not None:
-            if self.clipped_total is not None and clipped > self.clipped_total:
-                self._clip_until = now + CLIP_HOLD_S
+            if self.clipped_total is not None:
+                new = clipped - self.clipped_total if clipped >= self.clipped_total else clipped   # lower = CamillaDSP's counter restarted
+                if new > 0:
+                    self._clip_until = now + CLIP_HOLD_S
+                    self.clip_count += new
+                    self.clip_last_at = self.wall()
             self.clipped_total = clipped
         if rms is not None and rms > AUDIO_ACTIVE_DB:
             self._audio_until = now + AUDIO_HOLD_S
@@ -895,6 +956,12 @@ class Controller:
             return await self.set_setting("dsp.bypass", bool(a["on"]))
         if cmd == "dsp.preset":
             return await self.set_preset(a["name"])
+        if cmd == "dsp.preset_save":
+            return await self.save_preset(a["name"])
+        if cmd == "dsp.preset_delete":
+            return await self.delete_preset(a["name"])
+        if cmd == "dsp.clip_reset":
+            return await self.reset_clip()
         if cmd == "display.wake":
             await self.activity()
             return None
@@ -1155,6 +1222,8 @@ class Controller:
     # ------------------------------------------------------------ settings
     async def set_setting(self, key: str, value: Any) -> str:
         level = settings.stage_value(self._user, key, value, origin="ui")
+        if key in DSP_DIP_KEYS:
+            self._dip_pending = True
         await self.after_setting(key)
         return level
 
@@ -1168,8 +1237,57 @@ class Controller:
                            ("dsp.treble_db", p["treble_db"]), ("dsp.preset", name)):
             settings.stage_value(staged, key, value)
         self._user = staged
+        self._dip_pending = True
         await self.after_setting("dsp.preset")
         return "live"
+
+    # ---- user presets: {bands, bass_db, treble_db} under dsp.presets (balance and the sub block are NOT part of a preset)
+    def builtin_presets(self) -> list[str]:
+        return list(self._defaults["dsp"]["presets"])
+
+    def user_presets(self) -> list[str]:
+        builtin = set(self.builtin_presets())
+        return [n for n in self.cfg["dsp"]["presets"] if n not in builtin]
+
+    def _stage_user_presets(self, presets: dict, preset_name: str) -> None:
+        """All or nothing: stage dsp.presets (user ones only; the built-ins stay in defaults.json) and dsp.preset on a
+        copy of the overrides, validate both, then swap it in."""
+        staged = copy.deepcopy(self._user)
+        settings.stage_value(staged, "dsp.presets", presets, origin="cli")
+        settings.stage_value(staged, "dsp.preset", preset_name, origin="cli")
+        self._user = staged
+
+    async def save_preset(self, raw: Any) -> dict:
+        name = settings.normalize_preset_name(raw)
+        if name.lower() in {n.lower() for n in self.builtin_presets()}:
+            raise CommandError(f"{name} is a built-in preset and cannot be overwritten")
+        mine = {n: copy.deepcopy(self.cfg["dsp"]["presets"][n]) for n in self.user_presets()}
+        if name not in mine and len(mine) >= MAX_USER_PRESETS:
+            raise CommandError(f"at most {MAX_USER_PRESETS} saved presets")
+        d = self.cfg["dsp"]
+        replaced = name in mine
+        mine[name] = {"bands": copy.deepcopy(d["bands"]), "bass_db": d["bass_db"], "treble_db": d["treble_db"]}
+        self._stage_user_presets(mine, name)
+        await self.after_setting("dsp.presets")
+        return {"name": name, "replaced": replaced}
+
+    async def delete_preset(self, raw: Any) -> dict:
+        name = settings.normalize_preset_name(raw)
+        if name.lower() in {n.lower() for n in self.builtin_presets()}:
+            raise CommandError(f"{name} is a built-in preset and cannot be deleted")
+        if name not in self.user_presets():
+            raise CommandError(f"unknown preset {name!r}")
+        mine = {n: copy.deepcopy(self.cfg["dsp"]["presets"][n]) for n in self.user_presets() if n != name}
+        cur = self.cfg["dsp"]["preset"]
+        self._stage_user_presets(mine, "custom" if cur == name else cur)
+        await self.after_setting("dsp.presets")
+        return {"name": name}
+
+    async def reset_clip(self) -> None:
+        await self.camilla.reset_clipped()
+        self.clip_count, self.clip_last_at, self._clip_until = 0, None, 0.0
+        self.clipped_total = 0
+        self.changed()
 
     def _refresh_cfg(self) -> None:
         self.cfg = settings.deep_merge(self._defaults, self._user)

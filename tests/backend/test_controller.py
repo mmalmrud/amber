@@ -84,7 +84,7 @@ async def test_snapshot_matches_contract(ctrl):
     assert set(s["now"]) == {"source", "title", "artist", "album", "duration", "position", "updated_at", "playing", "cover_url"}
     assert s["volume"] == {"db": -40.0, "min_db": -80.0, "max_db": -6.0, "muted": False, "output": "speakers"}
     assert s["output"] == {"mode": "sub_off", "headphones": False, "label": "STEREO"}
-    assert set(s["dsp"]) == {"bypass", "preset", "clipped", "headroom_db", "state"}
+    assert set(s["dsp"]) == {"bypass", "preset", "clipped", "clip", "headroom_db", "state", "user_presets"}
     assert s["display"] == {"power": "on"} and s["standby"] is False
     assert s["hardware"]["dac_present"] is False
     json.dumps(s)

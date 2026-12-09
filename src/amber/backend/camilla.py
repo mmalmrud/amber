@@ -112,6 +112,12 @@ class CamillaClient:
     async def clipped_samples(self) -> int | None:
         return await self._call(self._client.status.clipped_samples)
 
+    async def reset_clipped(self) -> None:
+        """Zero CamillaDSP's own clipped-samples counter (pycamilladsp >= 2.0 has status.reset_clipped_samples)."""
+        fn = getattr(self._client.status, "reset_clipped_samples", None) if self._client else None
+        if fn is not None:
+            await self._call(fn)
+
     async def capture_rms_db(self) -> float | None:
         levels = await self._call(self._client.levels.capture_rms)
         return max(levels) if levels else None
@@ -145,6 +151,7 @@ class MockCamilla:
         self.main_mute = False
         self.faders: dict[int, dict[str, Any]] = {i: {"db": 0.0, "mute": False} for i in (AUX1, AUX2, AUX3)}
         self.clipped = 0
+        self.clip_resets = 0
         self.rms_db = -120.0
         self.proc_state = "running"
         self.reject_configs = False
@@ -179,6 +186,10 @@ class MockCamilla:
 
     async def clipped_samples(self) -> int | None:
         return self.clipped
+
+    async def reset_clipped(self) -> None:
+        self.clipped = 0
+        self.clip_resets += 1
 
     async def capture_rms_db(self) -> float | None:
         return self.rms_db
