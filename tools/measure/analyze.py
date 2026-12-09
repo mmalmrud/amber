@@ -44,7 +44,7 @@ def _parabolic(y: np.ndarray, i: int) -> float:
     return float(i)
 
 
-def find_click(rec: np.ndarray, plan: dict) -> tuple[float, list[float]]:
+def find_click(rec: np.ndarray, plan: dict, with_channel: bool = False):
     """Return (coarse click time in samples, per-channel refined click time). The coarse search correlates
     each channel with the first seconds of the L sequence (click, silence, start of the L sweep)."""
     fs = plan["fs"]
@@ -58,8 +58,9 @@ def find_click(rec: np.ndarray, plan: dict) -> tuple[float, list[float]]:
         i = int(np.argmax(corr))
         score = corr[i] / (np.median(corr) + 1e-18)
         if best is None or score > best[0]:
-            best = (score, i + 16)
+            best = (score, i + 16, c)
     coarse = best[1]
+    best_ch = best[2]
     per = []
     w = int(0.008 * fs)
     for c in range(rec.shape[1]):
@@ -67,6 +68,8 @@ def find_click(rec: np.ndarray, plan: dict) -> tuple[float, list[float]]:
         a = np.abs(rec[lo: coarse + w, c])
         i = int(np.argmax(a))
         per.append(lo + _parabolic(a, i))
+    if with_channel:
+        return float(coarse), per, best_ch
     return float(coarse), per
 
 
@@ -249,7 +252,14 @@ def analyse(rec: np.ndarray, fs_rec: int, plan: dict, bits: int | None = None) -
     rec = rec[:, :2]
     seg = plan["segments"]
     ci = plan["click"]["index"]
-    coarse, click_ch = find_click(rec, plan)
+    # The click can be below the noise at quiet levels, but the L sweep start in the template is not: if the best match is
+    # on the second channel, L and R are swapped somewhere in the loop (cable/adapter). Swap back so the figures are per
+    # source channel, and report it.
+    coarse, click_ch, best_ch = find_click(rec, plan, with_channel=True)
+    swapped = best_ch == 1
+    if swapped:
+        rec = rec[:, ::-1].copy()
+        coarse, click_ch = find_click(rec, plan)
     drift = estimate_drift_ppm(rec, plan, click_ch[0])
     applied = drift is not None and abs(drift) >= DRIFT_IGNORE_PPM
     scale = 1 + drift * 1e-6 if applied else 1.0
@@ -297,6 +307,7 @@ def analyse(rec: np.ndarray, fs_rec: int, plan: dict, bits: int | None = None) -
     return {
         "fs": fs,
         "input": {"fs": fs_rec, "bits": bits, "peak_dbfs": round(20 * math.log10(max(peak, 1e-9)), 2), "clipped": peak >= 0.999},
+        "channels_swapped": bool(swapped),
         "click_time_s": round(click_ch[0] / fs, 6),
         # R minus L arrival, from the click (sample-accurate, drift-free); the sweep-based value is only
         # as good as the drift estimate
@@ -330,6 +341,8 @@ def format_report(res: dict, dev: dict | None) -> str:
     i = res.get("input")
     if i:
         L.append(f"input: {i['fs']} Hz, {i['bits']}-bit container, peak {i['peak_dbfs']} dBFS" + ("  *** CLIPPED: lower the level ***" if i["clipped"] else ""))
+    if res.get("channels_swapped"):
+        L.append("NOTE: L and R are swapped in the loop (the L sweep arrived on the second capture channel); corrected for the figures below")
     L.append(f"click at {res['click_time_s']:.4f} s into the recording; drift {res['drift_ppm']} ppm"
              f" ({'corrected' if res['drift_applied'] else 'ignored'})")
     L.append(f"inter-channel delay (R-L, from click): {res['interchannel_delay_ms']:+.4f} ms (from sweeps: {res['interchannel_delay_sweep_ms']:+.4f} ms)")
