@@ -628,19 +628,26 @@ class SpotifyWeb:
         starts playback on the device, but does NOT make it the active one when another Connect device is: see ensure_active."""
         await self._on_device(device_name, lambda did: self._send(method, "player", path, {**(params or {}), "device_id": did}, body))
 
-    async def _is_active(self, did: str) -> bool:
-        d = await self._get("playback", "/me/player", ttl=0, empty_ok=True)          # 204 (no active device) -> {}
+    async def _active_device(self) -> str | None:
+        """Id of the active Connect device (GET /me/player), None when there is none (204)."""
+        d = await self._get("playback", "/me/player", ttl=0, empty_ok=True)
         dev = d.get("device") if isinstance(d, dict) else None
-        return bool(isinstance(dev, dict) and dev.get("id") == did)
+        return dev.get("id") if isinstance(dev, dict) else None
+
+    async def _is_active(self, did: str) -> bool:
+        return await self._active_device() == did
 
     async def ensure_active(self, device_name: str, *, play: bool = False) -> bool:
         """Make the Soloist device the active Connect device ("play here"). One GET /me/player says whether it already is (then
         nothing else is sent); if not, PUT /me/player {device_ids: [id], play} and poll (at most TRANSFER_POLLS x TRANSFER_POLL_S = 3 s)
         until it shows as active. `play` True also resumes/starts playback on it, False keeps the paused/playing state of the transfer.
-        Returns True when a transfer was made. Errors as in _on_device; a failing state check (not 403) is logged and treated as active."""
+        Returns True when a transfer was made. Only done when ANOTHER device is active: with none active there is nothing to transfer
+        (Spotify answers a transfer 500) and a play call with device_id starts it on Amber anyway. Errors as in _on_device, except that
+        a failing state check or transfer (not 403/404) is logged and the caller goes on without it."""
         async def call(did: str) -> bool:
             try:
-                if await self._is_active(did):
+                active = await self._active_device()
+                if active is None or active == did:
                     return False
             except NeedsReauth:
                 raise
@@ -655,7 +662,13 @@ class SpotifyWeb:
                 if asyncio.iscoroutine(r):
                     await r
             try:
-                await self._send("PUT", "transfer", "/me/player", None, {"device_ids": [did], "play": play})
+                try:
+                    await self._send("PUT", "transfer", "/me/player", None, {"device_ids": [did], "play": play})
+                except SpotifyApiError as e:
+                    if isinstance(e, NeedsReauth) or e.status in (403, 404):
+                        raise
+                    log.warning("spotify: transfer failed (%s); going on without it", e)
+                    return False
                 for _ in range(TRANSFER_POLLS):
                     await self.sleep(TRANSFER_POLL_S)
                     try:

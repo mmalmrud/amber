@@ -332,7 +332,7 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
 - **Play here (taking over from another Connect device).** Soloist commands (`play`, `skip_next`, ...) only act on Soloist's own session,
   and a Web API `PUT /me/player/play?device_id=` does not make an idle device the active one, so with the phone as the active player
   Amber used to do nothing. `SpotifyWeb.ensure_active(device, play)` is the "ensure Amber is the active device" step: one
-  `GET /me/player` (204 = nothing active); if `device.id` is not Amber's id it sends `PUT /me/player {device_ids:[id], play}` and polls
+  `GET /me/player` (204 = nothing active); if another device is active (`device.id` is not Amber's id; with a 204 nothing is active, a transfer would 500 and the play call with `device_id` starts Amber anyway) it sends `PUT /me/player {device_ids:[id], play}` and polls
   the same GET (6 x 0.5 s, so at most 3 s) until Amber shows as active. Already active: no further call. `SpotifyWeb.play()` calls it first
   (browse PLAY NOW / PLAY FROM HERE / queue jump), then shuffle + play + shuffle re-apply as before. `controller._spotify_transport`:
   play/resume/next/prev take over with `play: true` when Amber is not already playing (Amber playing = active, no check), then

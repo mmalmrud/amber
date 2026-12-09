@@ -719,13 +719,27 @@ async def test_play_takes_over_when_another_device_is_active(fake, env, env_file
 
 
 @pytest.mark.asyncio
-async def test_play_with_no_active_device_transfers(fake, env, env_file):
-    fake.routes["/v1/me/player"] = None                      # 204: nothing is active
+async def test_play_with_no_active_device_does_not_transfer(fake, env, env_file):
+    fake.routes["/v1/me/player"] = None                      # 204: nothing is active, a transfer would 500; play with device_id starts it
     w = make_web(fake, env, sleeps=[])
     try:
         await sign_in(w, fake)
         await w.play("Amber", uris=["spotify:track:t9"])
-        assert [(c[0], c[1]) for c in fake.player_calls] == [("PUT", "/v1/me/player"), ("PUT", "/v1/me/player/play")]
+        assert [(c[0], c[1]) for c in fake.player_calls] == [("PUT", "/v1/me/player/play")]
+    finally:
+        await w.close()
+
+
+@pytest.mark.asyncio
+async def test_failed_transfer_is_not_fatal(fake, env, env_file):
+    fake.routes["/v1/me/player"] = {"device": {"id": "dev2", "is_active": True}}
+    w = make_web(fake, env, sleeps=[])
+    try:
+        await sign_in(w, fake)
+        fake.player_status.append((500, "x"))
+        assert await w.ensure_active("Amber", play=True) is False
+        await w.play("Amber", uris=["spotify:track:t9"])      # carries on to the play call
+        assert fake.player_calls[-1][1] == "/v1/me/player/play"
     finally:
         await w.close()
 
