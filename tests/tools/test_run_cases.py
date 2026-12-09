@@ -222,11 +222,18 @@ def test_compare_removes_the_analog_path_and_flags_errors(cfg, parsed):
 
 
 def test_compare_without_reference_for_the_reference_case():
+    """The flat reference IS the analog path (fec4b29): its absolute level and roll-off are informational, it is judged on L/R match."""
     c = rc.Case(name="flat", reference=True)
     f = analyze.ONE_THIRD_OCT
     zero = {"L": [0.0] * len(f), "R": [0.0] * len(f)}
-    assert rc.compare(c, fake_result(zero, -4.0), None, zero)["pass"] is False                # an absolute -4 dB would not be a flat 0
+    assert rc.compare(c, fake_result(zero, -4.0), None, zero)["pass"] is True                 # an absolute -4 dB is fine when L and R agree
     assert rc.compare(c, fake_result(zero), None, zero)["pass"] is True
+    rolloff = {"L": [(-3.0 if x < 40 else 0.0) for x in f], "R": [(-3.0 if x < 40 else 0.0) for x in f]}
+    assert rc.compare(c, fake_result(rolloff), None, zero)["pass"] is True                    # a shared analog roll-off too
+    bump = np.zeros(len(f))
+    bump[f.index(1000) + 3] = c.tolerance_db + 1.0
+    out = rc.compare(c, fake_result(zero, err={"R": bump}), None, zero)
+    assert out["pass"] is False and out["channels"]["L"]["lr_max_diff_db"] > c.tolerance_db   # L and R differ: fail
 
 
 # ------------------------------------------------------------------ signal, commands, guards
