@@ -52,13 +52,25 @@ def find_click(rec: np.ndarray, plan: dict, with_channel: bool = False):
     ci = plan["click"]["index"]
     sig, _ = gen.build(plan["sweep"]["seconds"], (seg["gap1"]["end"] - seg["gap1"]["start"]) / fs, fs)
     tmpl = sig[ci - 16: seg["sweep_L"]["start"] + int(2.0 * fs), 0]
-    best = None
+    # Every channel is matched with the L-sequence template. The R sweep is the same waveform, so a quieter L (balance, a
+    # swapped or uneven loop) can lose to the R sweep on the other channel: take the EARLIEST strong match (>= 30 % of the
+    # best score), which is the L sweep start, not simply the highest.
+    cands = []
     for c in range(rec.shape[1]):
         corr = np.abs(signal.fftconvolve(rec[:, c], tmpl[::-1], mode="valid"))
-        i = int(np.argmax(corr))
-        score = corr[i] / (np.median(corr) + 1e-18)
-        if best is None or score > best[0]:
-            best = (score, i + 16, c)
+        med = np.median(corr) + 1e-18
+        thr = 0.3 * corr.max()
+        # local maxima above the threshold, at least 1 s apart
+        order = np.argsort(corr)[::-1]
+        taken: list[int] = []
+        for i in order[:2000]:
+            if corr[i] < thr:
+                break
+            if all(abs(int(i) - t) > fs for t in taken):
+                taken.append(int(i))
+                cands.append((corr[i] / med, int(i) + 16, c))
+    top = max(cands)[0]
+    best = min((cd for cd in cands if cd[0] >= 0.3 * top), key=lambda cd: cd[1])
     coarse = best[1]
     best_ch = best[2]
     per = []
