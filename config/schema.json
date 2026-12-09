@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "keys": {
     "output.mode": {
       "type": "enum",
@@ -422,18 +422,6 @@
       "apply": "reboot",
       "label": "Device-tree overlay"
     },
-    "hardware.dac_device": {
-      "type": "string",
-      "ui": false,
-      "apply": "restart",
-      "label": "ALSA playback device"
-    },
-    "hardware.channel_map": {
-      "type": "object",
-      "ui": false,
-      "apply": "restart",
-      "label": "DAC channel map (zero-based)"
-    },
     "hardware.test_output.enabled": {
       "type": "bool",
       "ui": false,
@@ -467,6 +455,60 @@
       "ui": false,
       "apply": "restart",
       "label": "Test output sample format"
+    },
+    "devices": {
+      "type": "object",
+      "check": "devices",
+      "ui": false,
+      "apply": "live",
+      "label": "Audio device registry"
+    },
+    "outputs.mains": {
+      "type": "object",
+      "check": "output2",
+      "ui": true,
+      "apply": "live",
+      "label": "Main speakers output"
+    },
+    "outputs.vu": {
+      "type": "object",
+      "check": "output2",
+      "ui": false,
+      "apply": "live",
+      "label": "VU feed output"
+    },
+    "outputs.sub": {
+      "type": "object",
+      "check": "output12",
+      "ui": true,
+      "apply": "live",
+      "label": "Subwoofer output"
+    },
+    "outputs.headphones": {
+      "type": "object",
+      "check": "output2",
+      "ui": true,
+      "apply": "live",
+      "label": "Headphones output"
+    },
+    "outputs.extra": {
+      "type": "object",
+      "check": "extra_outputs",
+      "ui": true,
+      "apply": "live",
+      "label": "Extra speaker outputs"
+    },
+    "outputs.extra_enabled": {
+      "type": "bool",
+      "ui": false,
+      "apply": "live",
+      "label": "Render extra outputs (needs the multi-device bridge)"
+    },
+    "outputs.multi_device": {
+      "type": "string",
+      "ui": false,
+      "apply": "live",
+      "label": "ALSA playback device when extra outputs are rendered"
     },
     "hardware.gpio.encoder_a": {
       "type": "int",

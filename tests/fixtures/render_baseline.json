@@ -1,0 +1,11091 @@
+{
+ "defaults": {
+  "overrides": {},
+  "sub_off": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": false,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "File",
+     "channels": 8,
+     "filename": "/dev/null",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_mono": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": false,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "File",
+     "channels": 8,
+     "filename": "/dev/null",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB"
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB"
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_stereo": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": false,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "File",
+     "channels": 8,
+     "filename": "/dev/null",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_stereo_hp": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": false,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "File",
+     "channels": 8,
+     "filename": "/dev/null",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_mono_hp": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": false,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "File",
+     "channels": 8,
+     "filename": "/dev/null",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  }
+ },
+ "pi_test_output": {
+  "overrides": {
+   "hardware": {
+    "test_output": {
+     "enabled": true
+    }
+   }
+  },
+  "sub_off": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hdmi:CARD=vc4hdmi0,DEV=0",
+     "format": "S16LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    },
+    "test_out": {
+     "channels": {
+      "in": 8,
+      "out": 2
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "test_out"
+    }
+   ]
+  },
+  "sub_mono": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hdmi:CARD=vc4hdmi0,DEV=0",
+     "format": "S16LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB"
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB"
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    },
+    "test_out": {
+     "channels": {
+      "in": 8,
+      "out": 2
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "test_out"
+    }
+   ]
+  },
+  "sub_stereo": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hdmi:CARD=vc4hdmi0,DEV=0",
+     "format": "S16LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    },
+    "test_out": {
+     "channels": {
+      "in": 8,
+      "out": 2
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "test_out"
+    }
+   ]
+  },
+  "sub_stereo_hp": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hdmi:CARD=vc4hdmi0,DEV=0",
+     "format": "S16LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    },
+    "test_out": {
+     "channels": {
+      "in": 8,
+      "out": 2
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "test_out"
+    }
+   ]
+  },
+  "sub_mono_hp": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hdmi:CARD=vc4hdmi0,DEV=0",
+     "format": "S16LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    },
+    "test_out": {
+     "channels": {
+      "in": 8,
+      "out": 2
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "test_out"
+    }
+   ]
+  }
+ },
+ "pi_test_output_vu": {
+  "overrides": {
+   "hardware": {
+    "test_output": {
+     "enabled": true,
+     "pair": "vu",
+     "format": "S32LE"
+    }
+   },
+   "vu": {
+    "tap": "pre"
+   }
+  },
+  "sub_off": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hdmi:CARD=vc4hdmi0,DEV=0",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    },
+    "test_out": {
+     "channels": {
+      "in": 8,
+      "out": 2
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 2,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 3,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "vu_comp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux3",
+      "ramp_time": 400,
+      "limit": 50.0
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "vu_comp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "vu_comp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "test_out"
+    }
+   ]
+  },
+  "sub_mono": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hdmi:CARD=vc4hdmi0,DEV=0",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB"
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB"
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    },
+    "test_out": {
+     "channels": {
+      "in": 8,
+      "out": 2
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 2,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 3,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "vu_comp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux3",
+      "ramp_time": 400,
+      "limit": 50.0
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "vu_comp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "vu_comp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "test_out"
+    }
+   ]
+  },
+  "sub_stereo": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hdmi:CARD=vc4hdmi0,DEV=0",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    },
+    "test_out": {
+     "channels": {
+      "in": 8,
+      "out": 2
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 2,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 3,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "vu_comp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux3",
+      "ramp_time": 400,
+      "limit": 50.0
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "vu_comp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "vu_comp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "test_out"
+    }
+   ]
+  },
+  "sub_stereo_hp": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hdmi:CARD=vc4hdmi0,DEV=0",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    },
+    "test_out": {
+     "channels": {
+      "in": 8,
+      "out": 2
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 2,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 3,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "vu_comp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux3",
+      "ramp_time": 400,
+      "limit": 50.0
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "vu_comp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "vu_comp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "test_out"
+    }
+   ]
+  },
+  "sub_mono_hp": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hdmi:CARD=vc4hdmi0,DEV=0",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    },
+    "test_out": {
+     "channels": {
+      "in": 8,
+      "out": 2
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 2,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 3,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "vu_comp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux3",
+      "ramp_time": 400,
+      "limit": 50.0
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "vu_comp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "vu_comp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "test_out"
+    }
+   ]
+  }
+ },
+ "dac": {
+  "overrides": {
+   "hardware": {
+    "dac_present": true
+   }
+  },
+  "sub_off": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_mono": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB"
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB"
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_stereo": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_stereo_hp": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_mono_hp": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  }
+ },
+ "dac_eq_rc": {
+  "overrides": {
+   "hardware": {
+    "dac_present": true
+   },
+   "room_correction": {
+    "enabled": true
+   },
+   "dsp": {
+    "balance_db": 2.0,
+    "bass_db": 3.0
+   },
+   "sub": {
+    "delay_ms": 5.0,
+    "invert": true,
+    "bass_management": false
+   }
+  },
+  "sub_off": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -3.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "bass": {
+     "type": "Biquad",
+     "parameters": {
+      "type": "Lowshelf",
+      "freq": 100,
+      "gain": 3.0,
+      "q": 0.7
+     }
+    },
+    "balance_l": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -2.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp",
+      "bass",
+      "balance_l"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp",
+      "bass"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_mono": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB"
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB"
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -3.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "bass": {
+     "type": "Biquad",
+     "parameters": {
+      "type": "Lowshelf",
+      "freq": 100,
+      "gain": 3.0,
+      "q": 0.7
+     }
+    },
+    "balance_l": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -2.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": true
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 5.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp",
+      "bass",
+      "balance_l"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp",
+      "bass"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_stereo": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -3.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "bass": {
+     "type": "Biquad",
+     "parameters": {
+      "type": "Lowshelf",
+      "freq": 100,
+      "gain": 3.0,
+      "q": 0.7
+     }
+    },
+    "balance_l": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -2.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": true
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 5.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp",
+      "bass",
+      "balance_l"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp",
+      "bass"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_stereo_hp": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -3.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "bass": {
+     "type": "Biquad",
+     "parameters": {
+      "type": "Lowshelf",
+      "freq": 100,
+      "gain": 3.0,
+      "q": 0.7
+     }
+    },
+    "balance_l": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -2.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": true
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 5.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp",
+      "bass",
+      "balance_l"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp",
+      "bass"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_mono_hp": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -3.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "bass": {
+     "type": "Biquad",
+     "parameters": {
+      "type": "Lowshelf",
+      "freq": 100,
+      "gain": 3.0,
+      "q": 0.7
+     }
+    },
+    "balance_l": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -2.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": true
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 5.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp",
+      "bass",
+      "balance_l"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp",
+      "bass"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  }
+ },
+ "dac_limiter_tpdf": {
+  "overrides": {
+   "hardware": {
+    "dac_present": true
+   },
+   "audio": {
+    "limiter_enabled": true,
+    "dither": "tpdf",
+    "output_bits": 16
+   }
+  },
+  "sub_off": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S16LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 16
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_mono": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S16LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB"
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB"
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 16
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_stereo": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S16LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 16
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_stereo_hp": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S16LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 16
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_mono_hp": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S16LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 16
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  }
+ },
+ "custom_map": {
+  "overrides": {
+   "hardware": {
+    "dac_present": true,
+    "channel_map": {
+     "mains": [
+      2,
+      3
+     ],
+     "vu": [
+      0,
+      1
+     ],
+     "sub": [
+      6,
+      7
+     ],
+     "headphones": [
+      4,
+      5
+     ]
+    }
+   }
+  },
+  "sub_off": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_mono": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB"
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB"
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_stereo": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_stereo_hp": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  },
+  "sub_mono_hp": {
+   "devices": {
+    "samplerate": 44100,
+    "chunksize": 1024,
+    "queuelimit": 4,
+    "volume_ramp_time": 150,
+    "volume_limit": -6.0,
+    "enable_rate_adjust": true,
+    "resampler": null,
+    "capture": {
+     "type": "Alsa",
+     "channels": 2,
+     "device": "hw:Loopback,1",
+     "format": "S32LE"
+    },
+    "playback": {
+     "type": "Alsa",
+     "channels": 8,
+     "device": "hw:sndrpihifiberry",
+     "format": "S32LE"
+    }
+   },
+   "mixers": {
+    "to8": {
+     "channels": {
+      "in": 2,
+      "out": 8
+     },
+     "mapping": [
+      {
+       "dest": 2,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 3,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 0,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 1,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 6,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 7,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        },
+        {
+         "channel": 1,
+         "gain": -6.0,
+         "scale": "dB",
+         "mute": true
+        }
+       ]
+      },
+      {
+       "dest": 4,
+       "sources": [
+        {
+         "channel": 0,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      },
+      {
+       "dest": 5,
+       "sources": [
+        {
+         "channel": 1,
+         "gain": 0.0,
+         "scale": "dB"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "filters": {
+    "preamp": {
+     "type": "Gain",
+     "parameters": {
+      "gain": -0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "mains_hp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyHighpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "gate_spk": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux1",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "sub_lp": {
+     "type": "BiquadCombo",
+     "parameters": {
+      "type": "LinkwitzRileyLowpass",
+      "freq": 80.0,
+      "order": 4
+     }
+    },
+    "sub_gain": {
+     "type": "Gain",
+     "parameters": {
+      "gain": 0.0,
+      "scale": "dB",
+      "inverted": false
+     }
+    },
+    "sub_delay": {
+     "type": "Delay",
+     "parameters": {
+      "delay": 0.0,
+      "unit": "ms",
+      "subsample": false
+     }
+    },
+    "gate_hp": {
+     "type": "Volume",
+     "parameters": {
+      "fader": "Aux2",
+      "ramp_time": 400,
+      "limit": 0.0
+     }
+    },
+    "limiter": {
+     "type": "Limiter",
+     "parameters": {
+      "clip_limit": -1.0,
+      "soft_clip": false
+     }
+    },
+    "dither": {
+     "type": "Dither",
+     "parameters": {
+      "type": "Flat",
+      "amplitude": 1.0,
+      "bits": 24
+     }
+    }
+   },
+   "pipeline": [
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "preamp"
+     ]
+    },
+    {
+     "type": "Mixer",
+     "name": "to8"
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      0
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      1
+     ],
+     "names": [
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      2
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      3
+     ],
+     "names": [
+      "mains_hp",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      4
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      5
+     ],
+     "names": [
+      "gate_hp",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      6
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    },
+    {
+     "type": "Filter",
+     "channels": [
+      7
+     ],
+     "names": [
+      "sub_lp",
+      "sub_gain",
+      "sub_delay",
+      "gate_spk",
+      "limiter",
+      "dither"
+     ]
+    }
+   ]
+  }
+ }
+}

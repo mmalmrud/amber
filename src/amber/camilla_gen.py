@@ -3,13 +3,17 @@
 Signal flow (capture is the 2-channel ALSA loopback):
 
   capture(2ch) -> [preamp, 5 PEQ bands, bass/treble shelves, balance]   (2ch filter step)
-               -> mixer "to8" (2 -> 8)
-               -> per-pair filters on the 8 outputs
-               -> playback (8ch DAC, or File /dev/null when hardware.dac_present is false)
-  With no DAC and hardware.test_output.enabled, a final mixer "test_out" (8 -> 2) selects one pair
+               -> mixer "to<N>" (2 -> N, N = destination channels, see layout())
+               -> per-output filters on the destination channels
+               -> playback (N-channel DAC, or File /dev/null when hardware.dac_present is false)
+  With no DAC and hardware.test_output.enabled, a final mixer "test_out" (N -> 2) selects one output
   and playback is a 2-channel ALSA device (analog loopback measurement rig, see tools/measure).
 
-Output pairs (indices from hardware.channel_map): mains 0-1, VU feed 2-3, sub 4-5, headphones 6-7.
+Logical outputs (settings `outputs`, devices in the `devices` registry): mains, VU feed, sub, headphones and optional
+extra speaker outputs, each {device, channels, trim_db, delay_ms, mute}. The primary device carries the factory layout
+(mains 1-2, VU 3-4, sub 5-6, headphones 7-8) and N = its channel count (8). Outputs on other devices get blocks after it,
+rendered only with outputs.extra_enabled (the ALSA multi bridge is a later step). Per-output trim / mute (Gain filter)
+and delay (Delay filter) are emitted only when not neutral.
 
 Config changes are sent in place (identical `devices:`); see docs/ARCHITECTURE.md "DSP screen and apply strategy".
 Runtime control (done by the backend through the CamillaDSP websocket, no config reload):
@@ -27,6 +31,7 @@ the backend does not need it at runtime but it is handy as a safe fallback and f
 from __future__ import annotations
 
 import cmath
+import dataclasses
 import functools
 import json
 import math
@@ -193,12 +198,81 @@ def _resampler(audio: dict, capture_rate: int, playback_rate: int) -> dict | Non
     return {"type": "AsyncSinc", "profile": RESAMPLER_PROFILE[audio["resampler"]]}
 
 
+# ------------------------------------------------------------------ output layout
+
+@dataclasses.dataclass(frozen=True)
+class Layout:
+    """Where every logical output lands in the main CamillaDSP's destination channel array."""
+    primary_id: str
+    primary: dict               # the primary registry entry
+    total: int                  # destination channels of the main playback (primary channels + extra-device blocks)
+    bases: dict                 # device id -> first destination channel of its block (primary at 0)
+    outputs: dict               # name -> output dict (mains, vu, sub, headphones, then the extras by name)
+    dest: dict                  # name -> list of destination channels, or None when the output is not rendered
+
+
+def primary_device(cfg: dict) -> tuple[str, dict]:
+    prim = [(i, d) for i, d in cfg["devices"].items() if d["role"] == "primary"]
+    if len(prim) != 1:
+        raise ValueError(f"the device registry needs exactly one primary device, found {len(prim)}")
+    return prim[0]
+
+
+def all_outputs(cfg: dict) -> dict[str, dict]:
+    o = cfg["outputs"]
+    out = {name: o[name] for name in settings.FIXED_OUTPUTS}
+    out.update({name: o["extra"][name] for name in sorted(o["extra"])})
+    return out
+
+
+def layout(cfg: dict) -> Layout:
+    """Destination channel array of the main instance. The primary device occupies 0..channels-1 (its channel count
+    is the registry's, not hard-coded 8). With outputs.extra_enabled every other device that has an output gets a
+    block after it (size = registry channels, at least what its outputs use; blocks in order of the output names), the
+    channels of the future ALSA multi device; without the flag outputs on other devices are not rendered (dest None)."""
+    pid, prim = primary_device(cfg)
+    outs = all_outputs(cfg)
+    bases, total = {pid: 0}, int(prim["channels"])
+    if cfg["outputs"]["extra_enabled"]:
+        for name, o in outs.items():
+            dev = o["device"]
+            if dev in bases:
+                continue
+            used = max(max(x["channels"]) + 1 for x in outs.values() if x["device"] == dev)
+            size = max(int(cfg["devices"].get(dev, {}).get("channels", 2)), used)
+            bases[dev], total = total, total + size
+    dest: dict[str, list[int] | None] = {}
+    taken: dict[int, str] = {}
+    for name, o in outs.items():
+        dev = o["device"]
+        if dev not in bases:
+            dest[name] = None
+            continue
+        if dev == pid and max(o["channels"]) >= prim["channels"]:
+            raise ValueError(f"output {name!r} uses channel {max(o['channels']) + 1} but the primary device has {prim['channels']}")
+        dest[name] = [bases[dev] + c for c in o["channels"]]
+        for c in dest[name]:
+            if c in taken:
+                raise ValueError(f"outputs {taken[c]!r} and {name!r} share channel {c + 1} of {dev}")
+            taken[c] = name
+    return Layout(pid, prim, total, bases, outs, dest)
+
+
+def alsa_device(dev: dict) -> str:
+    """ALSA name of a registered card (never the index): hw:CARD=<id>. The primary playback keeps the short form hw:<id>
+    (the same device) so the generated `devices:` section is unchanged from before the registry existed."""
+    return f"hw:CARD={dev['card_id']}"
+
+
 def render(cfg: dict, mode: str, *, headphones: bool = False) -> dict:
     if mode not in MODES:
         raise ValueError(f"unknown output mode {mode!r}")
     audio, sub, dsp, vu = cfg["audio"], cfg["sub"], cfg["dsp"], cfg["vu"]
-    cmap = cfg["hardware"]["channel_map"]
-    mains, vu_ch, sub_ch, hp_ch = cmap["mains"], cmap["vu"], cmap["sub"], cmap["headphones"]
+    lay = layout(cfg)
+    n_out = lay.total
+    mixer_name = f"to{n_out}"
+    mains, vu_ch, sub_ch, hp_ch = (lay.dest[n] or [] for n in ("mains", "vu", "sub", "headphones"))
+    extra_names = [n for n in lay.outputs if n not in settings.FIXED_OUTPUTS and lay.dest[n] is not None]
     bits = audio["output_bits"]
     filters: dict[str, Any] = {}
     pipeline: list[dict] = []
@@ -230,10 +304,9 @@ def render(cfg: dict, mode: str, *, headphones: bool = False) -> dict:
     for _, ch, names in steps:
         pipeline.append({"type": "Filter", "channels": [ch], "names": names})
 
-    # --- stage 2: mixer 2 -> 8
+    # --- stage 2: mixer 2 -> N (N = primary device channels, plus the extra-device blocks when they are rendered)
     sub_mode = mode != "sub_off"
     speakers_muted = headphones
-    sub_src = {"sub_off": [(0, 0.0), (1, 0.0)], "sub_mono": [(0, -6.0), (1, -6.0)], "sub_stereo": []}[mode]
     trim = vu_trim_db(cfg)
 
     def src(ch, db=0.0, mute=False):
@@ -247,10 +320,10 @@ def render(cfg: dict, mode: str, *, headphones: bool = False) -> dict:
         mapping.append({"dest": c, "sources": [src(i, mute=speakers_muted)]})
     for i, c in enumerate(vu_ch):
         mapping.append({"dest": c, "sources": [src(i, trim)]})
-    if mode == "sub_stereo":
+    if mode == "sub_stereo" and len(sub_ch) == 2:
         for i, c in enumerate(sub_ch):
             mapping.append({"dest": c, "sources": [src(i, mute=speakers_muted)]})
-    elif mode == "sub_mono":
+    elif mode in ("sub_mono", "sub_stereo"):          # a one-channel sub gets the mono sum in both modes
         for c in sub_ch:
             mapping.append({"dest": c, "sources": [src(0, -6.0, speakers_muted), src(1, -6.0, speakers_muted)]})
     else:
@@ -258,14 +331,26 @@ def render(cfg: dict, mode: str, *, headphones: bool = False) -> dict:
             mapping.append({"dest": c, "sources": [src(0, mute=True)]})
     for i, c in enumerate(hp_ch):
         mapping.append({"dest": c, "sources": [src(i)]})
-    mixers = {"to8": {"channels": {"in": 2, "out": 8}, "mapping": mapping}}
-    pipeline.append({"type": "Mixer", "name": "to8"})
+    for name in extra_names:                # more speakers in the room: the program as it is (stereo, or mono sum), speaker gate
+        dst = lay.dest[name]
+        if len(dst) == 2:
+            for i, c in enumerate(dst):
+                mapping.append({"dest": c, "sources": [src(i, mute=speakers_muted)]})
+        else:
+            mapping.append({"dest": dst[0], "sources": [src(0, -6.0, speakers_muted), src(1, -6.0, speakers_muted)]})
+    mixers = {mixer_name: {"channels": {"in": 2, "out": n_out}, "mapping": mapping}}
+    pipeline.append({"type": "Mixer", "name": mixer_name})
 
-    # --- stage 3: per-pair output filters
+    # --- stage 3: per-output filters
     order = int(sub["slope"]) // 6   # LR12 -> order 2, LR24 -> order 4
     xo = float(sub["crossover_hz"])
     rc_on = cfg["room_correction"]["enabled"]
-    out_steps: dict[int, list[str]] = {c: [] for c in range(8)}
+    out_steps: dict[int, list[str]] = {c: [] for c in range(n_out)}
+
+    def spk_gate():
+        if "gate_spk" not in filters:
+            volume("gate_spk", "Aux1")
+        return "gate_spk"
 
     mains_rc = _room_filters(mode, "mains") if rc_on else {}
     sub_rc = _room_filters(mode, "sub") if rc_on and sub_mode else {}
@@ -277,30 +362,49 @@ def render(cfg: dict, mode: str, *, headphones: bool = False) -> dict:
             filters["mains_hp"] = {"type": "BiquadCombo", "parameters": {
                 "type": "LinkwitzRileyHighpass", "freq": xo, "order": order}}
             out_steps[ch].append("mains_hp")
-        out_steps[ch].append(volume("gate_spk", "Aux1"))
-    if sub_mode:
+        out_steps[ch].append(spk_gate())
+    if sub_mode and sub_ch:
         filters["sub_lp"] = {"type": "BiquadCombo", "parameters": {
             "type": "LinkwitzRileyLowpass", "freq": xo, "order": order}}
         gain("sub_gain", sub["level_db"], inverted=bool(sub["invert"]))
         filters["sub_delay"] = {"type": "Delay", "parameters": {"delay": float(sub["delay_ms"]), "unit": "ms", "subsample": False}}
         for ch in sub_ch:
-            out_steps[ch] += ["sub_lp", "sub_gain", "sub_delay", *sub_rc, "gate_spk"]
+            out_steps[ch] += ["sub_lp", "sub_gain", "sub_delay", *sub_rc, spk_gate()]
     for ch in vu_ch:
         if vu["tap"] == "pre":
             out_steps[ch].append(volume("vu_comp", "Aux3", limit=50.0))
     for ch in hp_ch:
         out_steps[ch].append(volume("gate_hp", "Aux2"))
+    for name in extra_names:
+        for ch in lay.dest[name]:
+            out_steps[ch].append(spk_gate())
+    # per-output trim / delay / mute (only emitted when not neutral); parameter changes are applied in place
+    for name, o in lay.outputs.items():
+        dst = lay.dest[name]
+        if not dst:
+            continue
+        names = []
+        if o["trim_db"] != 0 or o["mute"]:
+            filters[f"out_{name}_trim"] = {"type": "Gain", "parameters": {
+                "gain": float(o["trim_db"]), "scale": "dB", "inverted": False, "mute": bool(o["mute"])}}
+            names.append(f"out_{name}_trim")
+        if o["delay_ms"] > 0:
+            filters[f"out_{name}_delay"] = {"type": "Delay", "parameters": {
+                "delay": float(o["delay_ms"]), "unit": "ms", "subsample": False}}
+            names.append(f"out_{name}_delay")
+        for ch in dst:
+            out_steps[ch].extend(names)
     if audio["limiter_enabled"]:
         filters["limiter"] = {"type": "Limiter", "parameters": {"clip_limit": float(audio["limiter_db"]), "soft_clip": False}}
     if audio["dither"] != "off":
         sub_type = {"type": "Flat", "amplitude": 1.0} if audio["dither"] == "tpdf" else {"type": SHAPED_DITHER[audio["sample_rate"]]}
         filters["dither"] = {"type": "Dither", "parameters": {**sub_type, "bits": bits}}
-    for ch in range(8):
+    for ch in range(n_out):
         if audio["limiter_enabled"]:
             out_steps[ch].append("limiter")
         if audio["dither"] != "off":
             out_steps[ch].append("dither")
-    for ch in range(8):
+    for ch in range(n_out):
         if out_steps[ch]:
             pipeline.append({"type": "Filter", "channels": [ch], "names": out_steps[ch]})
 
@@ -309,15 +413,19 @@ def render(cfg: dict, mode: str, *, headphones: bool = False) -> dict:
     test = cfg["hardware"]["test_output"]
     test_out = not cfg["hardware"]["dac_present"] and test["enabled"]
     if test_out:
-        pair = cmap[test["pair"]]
-        mixers["test_out"] = {"channels": {"in": 8, "out": 2}, "mapping": [
+        pair = lay.dest[test["pair"]]
+        if not pair:
+            raise ValueError(f"hardware.test_output.pair {test['pair']!r} is not rendered")
+        mixers["test_out"] = {"channels": {"in": n_out, "out": 2}, "mapping": [
             {"dest": i, "sources": [src(c)]} for i, c in enumerate(pair)]}
         pipeline.append({"type": "Mixer", "name": "test_out"})
         playback = {"type": "Alsa", "channels": 2, "device": test["device"], "format": test["format"]}
     elif cfg["hardware"]["dac_present"]:
-        playback = {"type": "Alsa", "channels": 8, "device": cfg["hardware"]["dac_device"], "format": fmt}
+        # extra-device blocks present: the ALSA multi device (primary + loopback legs); else the primary card itself
+        device = cfg["outputs"]["multi_device"] if n_out > lay.primary["channels"] else f"hw:{lay.primary['card_id']}"
+        playback = {"type": "Alsa", "channels": n_out, "device": device, "format": fmt}
     else:
-        playback = {"type": "File", "channels": 8, "filename": "/dev/null", "format": fmt}
+        playback = {"type": "File", "channels": n_out, "filename": "/dev/null", "format": fmt}
     devices = {
         "samplerate": audio["sample_rate"],
         "chunksize": 1024,

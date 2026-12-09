@@ -245,25 +245,6 @@
     "_comment": "GPIO pins are PLACEHOLDERS until the build is wired; check them against the real wiring before enabling the overlays in boot-config.",
     "dac_present": false,
     "dac_overlay": "hifiberry-dac8x",
-    "dac_device": "hw:sndrpihifiberry",
-    "channel_map": {
-      "mains": [
-        0,
-        1
-      ],
-      "vu": [
-        2,
-        3
-      ],
-      "sub": [
-        4,
-        5
-      ],
-      "headphones": [
-        6,
-        7
-      ]
-    },
     "test_output": {
       "enabled": false,
       "device": "hdmi:CARD=vc4hdmi0,DEV=0",
@@ -276,6 +257,71 @@
       "encoder_push": 22,
       "headphone_detect": 23
     }
+  },
+  "devices": {
+    "alsa:sndrpihifiberry": {
+      "name": "HiFiBerry DAC8x",
+      "card_id": "sndrpihifiberry",
+      "channels": 8,
+      "rates": [
+        44100,
+        48000,
+        88200,
+        96000,
+        176400,
+        192000
+      ],
+      "formats": [
+        "S32_LE"
+      ],
+      "role": "primary",
+      "last_seen": null
+    }
+  },
+  "outputs": {
+    "mains": {
+      "device": "alsa:sndrpihifiberry",
+      "channels": [
+        0,
+        1
+      ],
+      "trim_db": 0.0,
+      "delay_ms": 0.0,
+      "mute": false
+    },
+    "vu": {
+      "device": "alsa:sndrpihifiberry",
+      "channels": [
+        2,
+        3
+      ],
+      "trim_db": 0.0,
+      "delay_ms": 0.0,
+      "mute": false
+    },
+    "sub": {
+      "device": "alsa:sndrpihifiberry",
+      "channels": [
+        4,
+        5
+      ],
+      "trim_db": 0.0,
+      "delay_ms": 0.0,
+      "mute": false
+    },
+    "headphones": {
+      "device": "alsa:sndrpihifiberry",
+      "channels": [
+        6,
+        7
+      ],
+      "trim_db": 0.0,
+      "delay_ms": 0.0,
+      "mute": false
+    },
+    "extra": {},
+    "extra_enabled": false,
+    "multi_device": "amber_multi"
   },
   "apps": {
     "_comment": "The Chromium --app window used for the Spotify sign-in, driven through sway. app_id patterns are regexes matched (re.search) against the sway app_id; Chromium names them chrome-<host>__<path>-<profile>.",

@@ -153,7 +153,87 @@ def _check_presets(v: Any) -> str | None:
     return None
 
 
-CHECKS: dict[str, Callable[[Any], str | None]] = {"eq_bands": _check_eq_bands, "presets": _check_presets}
+DEVICE_ID_RE = re.compile(r"^(usb:[0-9a-f]{4}:[0-9a-f]{4}(:\S+|@\S+)|alsa:\S+)$")
+EXTRA_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
+FIXED_OUTPUTS = ("mains", "vu", "sub", "headphones")
+MAX_EXTRA_OUTPUTS = 4
+OUTPUT_KEYS = {"device", "channels", "trim_db", "delay_ms", "mute"}
+DEVICE_KEYS = {"name", "card_id", "channels", "rates", "formats", "role", "last_seen"}
+DEVICE_ROLES = ("primary", "extra")
+
+
+def _isnum(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def _isint(x: Any) -> bool:
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def _check_output(v: Any, min_ch: int, max_ch: int) -> str | None:
+    """One logical output {device, channels, trim_db, delay_ms, mute} (see docs/ARCHITECTURE.md, "Output model")."""
+    if not isinstance(v, dict) or set(v) != OUTPUT_KEYS:
+        return "needs exactly device, channels, trim_db, delay_ms, mute"
+    if not isinstance(v["device"], str) or not DEVICE_ID_RE.match(v["device"]):
+        return "device must be a registry id (usb:VID:PID:serial, usb:VID:PID@usbBUS/PORT or alsa:CARDID)"
+    ch = v["channels"]
+    if not isinstance(ch, list) or not all(_isint(c) and 0 <= c < 64 for c in ch) or len(set(ch)) != len(ch):
+        return "channels must be a list of distinct zero-based channel numbers"
+    if not min_ch <= len(ch) <= max_ch:
+        return f"needs {min_ch} channel(s)" if min_ch == max_ch else f"needs {min_ch}..{max_ch} channels"
+    if not _isnum(v["trim_db"]) or not -40 <= v["trim_db"] <= 12:
+        return "trim_db must be a number in -40..12"
+    if not _isnum(v["delay_ms"]) or not 0 <= v["delay_ms"] <= 500:
+        return "delay_ms must be a number in 0..500"
+    if not isinstance(v["mute"], bool):
+        return "mute must be true or false"
+    return None
+
+
+def _check_extra_outputs(v: Any) -> str | None:
+    if not isinstance(v, dict):
+        return "must be an object of name -> output"
+    if len(v) > MAX_EXTRA_OUTPUTS:
+        return f"at most {MAX_EXTRA_OUTPUTS} extra outputs"
+    for name, o in v.items():
+        if not EXTRA_NAME_RE.match(name) or name in FIXED_OUTPUTS:
+            return f"extra output name {name!r} must be lowercase a-z 0-9 _ (max 16) and not a fixed output"
+        err = _check_output(o, 1, 2)
+        if err:
+            return f"{name}: {err}"
+    return None
+
+
+def _check_devices(v: Any) -> str | None:
+    """The device registry. Missing hardware is fine here: nothing checks that a registered card is plugged in."""
+    if not isinstance(v, dict):
+        return "must be an object of id -> device"
+    for did, d in v.items():
+        if not isinstance(did, str) or not DEVICE_ID_RE.match(did):
+            return f"bad device id {did!r}"
+        if not isinstance(d, dict) or not DEVICE_KEYS <= set(d) or not set(d) <= DEVICE_KEYS | {"kind"}:
+            return f"{did}: needs name, card_id, channels, rates, formats, role, last_seen (and optionally kind)"
+        if not isinstance(d["name"], str) or not isinstance(d["card_id"], str) or not d["card_id"]:
+            return f"{did}: name and card_id must be text"
+        if not _isint(d["channels"]) or not 1 <= d["channels"] <= 64:
+            return f"{did}: channels must be a whole number in 1..64"
+        if not isinstance(d["rates"], list) or not all(_isint(r) and r > 0 for r in d["rates"]):
+            return f"{did}: rates must be a list of sample rates"
+        if not isinstance(d["formats"], list) or not all(isinstance(f, str) for f in d["formats"]):
+            return f"{did}: formats must be a list of ALSA format names"
+        if d["role"] not in DEVICE_ROLES:
+            return f"{did}: role must be one of {list(DEVICE_ROLES)}"
+        if d["last_seen"] is not None and not isinstance(d["last_seen"], str):
+            return f"{did}: last_seen must be null or an ISO timestamp"
+        if "kind" in d and not isinstance(d["kind"], str):
+            return f"{did}: kind must be text"
+    return None
+
+
+CHECKS: dict[str, Callable[[Any], str | None]] = {
+    "eq_bands": _check_eq_bands, "presets": _check_presets, "devices": _check_devices,
+    "output2": lambda v: _check_output(v, 2, 2), "output12": lambda v: _check_output(v, 1, 2),
+    "extra_outputs": _check_extra_outputs}
 
 
 def _check_value(key: str, spec: dict, value: Any) -> str | None:

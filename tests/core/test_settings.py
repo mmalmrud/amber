@@ -18,7 +18,7 @@ def leaves(tree, schema_keys, prefix=""):
 
 def test_defaults_and_schema_agree(env):
     schema = settings.load_schema()
-    assert schema["schema_version"] == 2
+    assert schema["schema_version"] == 3
     keys = schema["keys"]
     found = dict(leaves(settings.load_defaults(), keys))
     assert set(found) == set(keys), "every setting needs both a default and a schema entry"
@@ -40,8 +40,11 @@ def test_schema_flags(env):
     assert keys["hardware.dac_present"]["ui"] is False
     d = settings.load_defaults()["hardware"]
     assert d["dac_present"] is False and d["dac_overlay"] == "hifiberry-dac8x"
-    assert d["dac_device"] == "hw:sndrpihifiberry" and "_comment" in d
-    assert d["channel_map"] == {"mains": [0, 1], "vu": [2, 3], "sub": [4, 5], "headphones": [6, 7]}
+    assert "_comment" in d and "dac_device" not in d and "channel_map" not in d      # replaced by devices + outputs (schema 3)
+    defaults = settings.load_defaults()
+    assert list(defaults["devices"]) == ["alsa:sndrpihifiberry"] and defaults["devices"]["alsa:sndrpihifiberry"]["role"] == "primary"
+    assert {n: defaults["outputs"][n]["channels"] for n in ("mains", "vu", "sub", "headphones")} == {
+        "mains": [0, 1], "vu": [2, 3], "sub": [4, 5], "headphones": [6, 7]}
     assert (d["gpio"]["encoder_a"], d["gpio"]["encoder_b"], d["gpio"]["encoder_push"], d["gpio"]["headphone_detect"]) == (17, 27, 22, 23)
 
 
@@ -52,7 +55,7 @@ def test_effective_merges_overrides(env):
     assert settings.effective()["display"]["scanlines"] == "low"      # untouched sibling survives
     assert settings.load_user() == {"display": {"glow": "high"}}
     doc = json.loads(paths.SETTINGS.read_text())
-    assert doc == {"schema_version": 2, "values": {"display": {"glow": "high"}}}
+    assert doc == {"schema_version": 3, "values": {"display": {"glow": "high"}}}
 
 
 def test_set_back_to_default_drops_override(env):
@@ -88,7 +91,7 @@ def test_rejects_bad_values(env, key, value):
 
 
 def test_validate_nested(env):
-    assert settings.validate({"display": {"glow": "low"}, "hardware": {"channel_map": {"mains": [0, 1]}, "_comment": "x"}}) == []
+    assert settings.validate({"display": {"glow": "low"}, "hardware": {"gpio": {"encoder_a": 5}, "_comment": "x"}}) == []
     errors = settings.validate({"display": {"glow": "x", "nope": 1}, "bogus": {"a": 1}})
     assert len(errors) == 3
 
