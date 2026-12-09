@@ -329,6 +329,19 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
   `set_shuffle {shuffle: bool}`, `skip_next`. The last two argument names are unverified against Soloist (see the constants in the
   code and check on the Pi). "Play next" is `add_to_queue`, because Spotify's queue always plays before the rest of the context.
   Album/playlist queueing adds each track (one command each), capped at `QUEUE_CAP` = 50; the reply says `capped` and the shell tells the user.
+- **Play here (taking over from another Connect device).** Soloist commands (`play`, `skip_next`, ...) only act on Soloist's own session,
+  and a Web API `PUT /me/player/play?device_id=` does not make an idle device the active one, so with the phone as the active player
+  Amber used to do nothing. `SpotifyWeb.ensure_active(device, play)` is the "ensure Amber is the active device" step: one
+  `GET /me/player` (204 = nothing active); if `device.id` is not Amber's id it sends `PUT /me/player {device_ids:[id], play}` and polls
+  the same GET (6 x 0.5 s, so at most 3 s) until Amber shows as active. Already active: no further call. `SpotifyWeb.play()` calls it first
+  (browse PLAY NOW / PLAY FROM HERE / queue jump), then shuffle + play + shuffle re-apply as before. `controller._spotify_transport`:
+  play/resume/next/prev take over with `play: true` when Amber is not already playing (Amber playing = active, no check), then
+  next/prev are a Web API skip (`POST /me/player/next|previous`) because Soloist was not the player a moment ago; if Amber was
+  already active, or the Web API is unavailable/refuses, the Soloist command is sent as before. Pause never touches other devices.
+  Errors are those of the other player calls (NeedsReauth, NotSignedIn, a 404 refreshes the device list once). Volume: the transfer makes
+  Soloist report the account's stored volume, so `SpotifyWeb.on_transfer` opens Soloist's volume quiet window before and after the
+  transfer (`SoloistClient.quiet()`) and the controller sets Soloist back to 100. (`activate` in `QUIET_COMMANDS` is never sent; it is
+  not a Soloist command we use.)
 - **PLAY FROM HERE (Spotify).** Soloist `play` takes only a uri, so: `set_shuffle false`, `play` the context, wait for its first track,
   then `skip_next` until `now.uri` equals the wanted track (at most `index + 5` skips when the position is known, never more than
   `FROM_HERE_MAX_SKIPS` = 50; ~0.15 s settle between skips; runs in the background, the reply is immediate). Limits: tracks further in

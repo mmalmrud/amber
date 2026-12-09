@@ -35,12 +35,19 @@ class Web:
     needs_reauth = False
 
     def __init__(self):
-        self.calls, self.fail = [], None
+        self.calls, self.fail, self.moved = [], None, False
 
     async def play(self, device, **kw):
         self.calls.append(("play", device, kw))
         if self.fail:
             raise self.fail
+
+    async def ensure_active(self, device, play=False):
+        self.calls.append(("ensure_active", device, play))
+        return self.moved
+
+    async def skip(self, device, direction):
+        self.calls.append(("skip", device, direction))
 
     async def queue(self, device, uri):
         self.calls.append(("queue", device, uri))
@@ -181,3 +188,45 @@ async def test_played_contexts_are_recorded_capped_and_persisted(ctrl, monkeypat
     # Soloist events (context/track change while playing) count too
     await ctrl._on_spotify({"playing": True, "context_uri": "spotify:album:zz", "title": "T", "source": "spotify"})
     assert "spotify:album:zz" in ctrl.context_played
+
+
+async def test_transport_takes_over_when_amber_is_not_the_player(ctrl):
+    ctrl.now = {**ctrl.now, "source": "spotify", "playing": False}
+    ctrl.spotify_web.moved = True
+    await ctrl.transport("next")
+    assert ctrl.spotify_web.calls == [("ensure_active", "Amber", True), ("skip", "Amber", "next")]
+    assert ctrl.spotify.sent == []                                   # nothing for Soloist: it was not the active player
+    ctrl.spotify_web.calls.clear()
+    await ctrl.transport("play")
+    assert ctrl.spotify_web.calls == [("ensure_active", "Amber", True)] and ctrl.spotify.sent == []
+
+
+async def test_transport_when_already_active_uses_soloist(ctrl):
+    ctrl.now = {**ctrl.now, "source": "spotify", "playing": False}
+    ctrl.spotify_web.moved = False                                   # one state check, no transfer
+    await ctrl.transport("next")
+    assert ctrl.spotify_web.calls == [("ensure_active", "Amber", True)] and ctrl.spotify.sent == [("skip_next", {})]
+    ctrl.spotify_web.calls.clear(); ctrl.spotify.sent.clear()
+    ctrl.now = {**ctrl.now, "playing": True}                         # playing here: no check at all
+    await ctrl.transport("prev")
+    assert ctrl.spotify_web.calls == [] and ctrl.spotify.sent == [("skip_prev", {})]
+
+
+async def test_pause_never_touches_other_devices_and_errors_fall_back(ctrl):
+    ctrl.now = {**ctrl.now, "source": "spotify", "playing": True}
+    await ctrl.transport("pause")
+    assert ctrl.spotify_web.calls == [] and ctrl.spotify.sent == [("pause", {})]
+    ctrl.now = {**ctrl.now, "playing": False}
+    ctrl.spotify.sent.clear()
+    ctrl.spotify_web.fail = NeedsReauth("x", 403)
+    ctrl.spotify_web.ensure_active = lambda *a, **k: (_ for _ in ()).throw(NeedsReauth("x", 403))
+    await ctrl.transport("play")
+    assert ctrl.spotify.sent == [("play", {})]                       # Web API refused: the old Soloist command
+
+
+async def test_transfer_hook_quiets_and_pins_soloist(ctrl):
+    quiets = []
+    ctrl.spotify.quiet = lambda: quiets.append(1)
+    await ctrl._on_spotify_transfer("before")
+    await ctrl._on_spotify_transfer("after")
+    assert len(quiets) == 2 and ctrl.spotify.sent == [("set_volume", {"volume": 100})]

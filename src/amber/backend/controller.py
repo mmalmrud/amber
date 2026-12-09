@@ -87,6 +87,7 @@ class Controller:
         self.camilla, self.mpd = camilla, mpd
         self.spotify_web = spotify_web or SpotifyWeb()      # Web API sign-in + browse data (not playback)
         self.spotify_web.on_change = self._spotify_account_changed
+        self.spotify_web.on_transfer = self._on_spotify_transfer
         self.spotify_web.local_activity = lambda: self.context_played
         self.login_close_delay_s = 1.5
         self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web), "nas": NasProvider()})
@@ -622,6 +623,15 @@ class Controller:
         await self.set_volume(db)
         await self.spotify.send("set_volume", volume=100)
 
+    async def _on_spotify_transfer(self, stage: str) -> None:
+        """Hook of SpotifyWeb.ensure_active: the transfer makes Soloist report the account's stored volume (the phone's), so open
+        the volume quiet window before and again after it (the report can come late); the pin to 100 is then re-applied there."""
+        sp = self.spotify
+        if sp is not None and hasattr(sp, "quiet"):
+            sp.quiet()
+            if stage == "after":
+                await sp.send("set_volume", volume=100)
+
     async def _spotify_transport(self, action: str) -> None:
         sp = self.spotify
         if sp is None or not sp.connected:
@@ -629,6 +639,21 @@ class Controller:
             return
         if action == "toggle":
             action = "pause" if self.now["playing"] else "play"
+        # Soloist commands only act on Soloist's own session. When another Connect device (the phone) is the active player they
+        # do nothing, so play/next/prev first take over ("play here"). Pause never touches another device. Amber playing = active:
+        # no extra call then.
+        if action != "pause" and not (self.now["source"] == "spotify" and self.now["playing"]) and self.spotify_web.signed_in:
+            moved = []
+
+            async def take_over(w: SpotifyWeb, d: str) -> None:
+                moved.append(await w.ensure_active(d, play=True))
+                if moved[0] and action in ("next", "prev"):
+                    await w.skip(d, "next" if action == "next" else "previous")
+            done, _ = await self._web_player("take over", take_over)
+            if done and moved and moved[0]:                   # transferred (and skipped): nothing left for Soloist to do
+                await self._select_source("spotify")
+                return
+            # else already the active device (or no Web API / failure): the Soloist command below, as before
         await sp.send(SPOTIFY_TRANSPORT[action])
 
     async def transport(self, action: str) -> None:

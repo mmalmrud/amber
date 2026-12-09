@@ -27,6 +27,8 @@ import aiohttp
 from amber import jsonio, paths
 
 log = logging.getLogger("amber.spotify_api")
+TRANSFER_POLLS = 6          # after a transfer, GET /me/player at most this many times ...
+TRANSFER_POLL_S = 0.5       # ... this far apart (3 s in all) until Amber shows as the active device
 SHUFFLE_REAPPLY_DELAY = 0.6  # seconds after PUT play before re-setting shuffle (tests patch this to 0)
 
 AUTHORIZE_URL = "https://accounts.spotify.com/authorize"
@@ -282,6 +284,7 @@ class SpotifyWeb:
         self.player_denied = False                            # a player call answered 403 with the current token
         self.local_activity: Callable[[], dict[str, float]] | None = None   # uri -> last played epoch, Amber's own record
         self._device: tuple[str, str] | None = None           # (device name, id) of the cached Soloist device
+        self.on_transfer: Callable[[str], Any] | None = None  # "before"/"after" a transfer to Amber: lets the owner quiet Soloist's volume echo
         self.session_expired = False                          # the refresh token was rejected: signed out by Spotify, sign in again
         self.refresh_failed = False                           # the token endpoint answered an error (not a revoked token, not offline)
         self.online: bool | None = None                       # last network attempt reached Spotify (None: none yet)
@@ -471,7 +474,7 @@ class SpotifyWeb:
         return self._tok["access_token"]
 
     # ---- HTTP
-    async def _get(self, name: str, path: str, params: dict | None = None, *, ttl: float = TTL_LIST_S) -> dict:
+    async def _get(self, name: str, path: str, params: dict | None = None, *, ttl: float = TTL_LIST_S, empty_ok: bool = False) -> dict:
         """GET api_base+path with the cache; refreshes once on 401; honours Retry-After on 429."""
         params = {k: v for k, v in (params or {}).items() if v is not None}
         key = (path, tuple(sorted(params.items())))
@@ -509,6 +512,8 @@ class SpotifyWeb:
                 continue
             break
         self.endpoint_status[name] = status
+        if status == 204 and empty_ok:
+            return {}
         if status != 200:
             msg = ((data.get("error") or {}).get("message") if isinstance(data, dict) and isinstance(data.get("error"), dict) else None) or ""
             if status in (403, 404):
@@ -597,9 +602,9 @@ class SpotifyWeb:
                 return dev["id"]
         raise SpotifyApiError(f"Spotify device {name!r} not found", 404)
 
-    async def player(self, device_name: str, method: str, path: str, params: dict | None = None, body: dict | None = None) -> None:
-        """One player call on the Soloist device; a 404 (device gone/not listed) refreshes the device list once and retries.
-        403 (or a token without the player scopes) raises NeedsReauth. A play call with device_id also activates the device."""
+    async def _on_device(self, device_name: str, call: Callable[[str], Any]) -> Any:
+        """Run `call(device_id)` for the Soloist device; a 404 (device gone/not listed) refreshes the device list once and retries.
+        403 (or a token without the player scopes) raises NeedsReauth."""
         if not self.signed_in:
             raise NotSignedIn("not signed in to Spotify")
         if not self.has_scopes(*PLAYER_SCOPES):
@@ -607,8 +612,7 @@ class SpotifyWeb:
         for attempt in (0, 1):
             try:
                 did = await self.device_id(device_name, refresh=attempt == 1)
-                await self._send(method, "player", path, {**(params or {}), "device_id": did}, body)
-                return
+                return await call(did)
             except NeedsReauth:
                 self.player_denied = True
                 self._changed()
@@ -619,10 +623,67 @@ class SpotifyWeb:
                     continue
                 raise
 
+    async def player(self, device_name: str, method: str, path: str, params: dict | None = None, body: dict | None = None) -> None:
+        """One player call on the Soloist device (device_id query parameter); see _on_device for errors. A play call with device_id
+        starts playback on the device, but does NOT make it the active one when another Connect device is: see ensure_active."""
+        await self._on_device(device_name, lambda did: self._send(method, "player", path, {**(params or {}), "device_id": did}, body))
+
+    async def _is_active(self, did: str) -> bool:
+        d = await self._get("playback", "/me/player", ttl=0, empty_ok=True)          # 204 (no active device) -> {}
+        dev = d.get("device") if isinstance(d, dict) else None
+        return bool(isinstance(dev, dict) and dev.get("id") == did)
+
+    async def ensure_active(self, device_name: str, *, play: bool = False) -> bool:
+        """Make the Soloist device the active Connect device ("play here"). One GET /me/player says whether it already is (then
+        nothing else is sent); if not, PUT /me/player {device_ids: [id], play} and poll (at most TRANSFER_POLLS x TRANSFER_POLL_S = 3 s)
+        until it shows as active. `play` True also resumes/starts playback on it, False keeps the paused/playing state of the transfer.
+        Returns True when a transfer was made. Errors as in _on_device; a failing state check (not 403) is logged and treated as active."""
+        async def call(did: str) -> bool:
+            try:
+                if await self._is_active(did):
+                    return False
+            except NeedsReauth:
+                raise
+            except SpotifyApiError as e:
+                if e.status == 403:
+                    raise NeedsReauth(str(e), 403) from e
+                log.info("spotify: cannot read the player state (%s); not taking over", e)
+                return False
+            log.info("spotify: %r is not the active device: transferring playback (play=%s)", device_name, play)
+            if self.on_transfer:
+                r = self.on_transfer("before")
+                if asyncio.iscoroutine(r):
+                    await r
+            try:
+                await self._send("PUT", "transfer", "/me/player", None, {"device_ids": [did], "play": play})
+                for _ in range(TRANSFER_POLLS):
+                    await self.sleep(TRANSFER_POLL_S)
+                    try:
+                        if await self._is_active(did):
+                            break
+                    except SpotifyApiError as e:
+                        if isinstance(e, NeedsReauth) or e.status == 403:
+                            raise
+                else:
+                    log.info("spotify: %r not reported active after %.1fs, going on", device_name, TRANSFER_POLLS * TRANSFER_POLL_S)
+            finally:
+                if self.on_transfer:
+                    r = self.on_transfer("after")
+                    if asyncio.iscoroutine(r):
+                        await r
+            return True
+        return bool(await self._on_device(device_name, call))
+
+    async def skip(self, device_name: str, direction: str) -> None:
+        """POST /me/player/next|previous on the device."""
+        await self.player(device_name, "POST", "/me/player/next" if direction == "next" else "/me/player/previous")
+
     async def play(self, device_name: str, *, context_uri: str | None = None, uris: list[str] | None = None,
                    offset: dict | None = None, fallback_offset: dict | None = None, shuffle: bool | None = None) -> None:
         """Start playback on the device. `shuffle` is set first (PUT shuffle), then PUT play with the context/uris and offset
-        ({"uri"} preferred; on 400 retried with `fallback_offset` such as {"position": n})."""
+        ({"uri"} preferred; on 400 retried with `fallback_offset` such as {"position": n}). If another Connect device is the
+        active player the device is taken over first (ensure_active), else the calls would land on that device."""
+        await self.ensure_active(device_name)
         if shuffle is not None:
             await self.player(device_name, "PUT", "/me/player/shuffle", {"state": "true" if shuffle else "false"})
         body: dict = {}

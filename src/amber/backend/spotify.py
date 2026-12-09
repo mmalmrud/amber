@@ -149,6 +149,10 @@ class SoloistClient:
     def _quiet(self) -> None:
         self._quiet_until = self.clock() + QUIET_S
 
+    def quiet(self) -> None:
+        """Public: a Web API transfer to this device is under way; the volume_changed it triggers is not the user's slider."""
+        self._quiet()
+
     def _apply_item(self, item: Any) -> None:
         """Merge a parsed item into now; a different uri starts from blank details, same uri keeps what the payload omits."""
         p = parse_item(item)

@@ -87,8 +87,10 @@ class Fake:
             "/v1/albums/al3": {"id": "al3", "uri": "spotify:album:al3", "type": "album", "name": "Giant Steps", "images": []},
         }
         self.status_for: dict[str, int] = {}
+        self.transfer_lands = True
         self.player_calls: list[tuple[str, str, dict, object]] = []   # (method, path, query, json body)
         self.player_status: list[tuple[int, str]] = []                # forced answers for the next player calls
+        self.routes["/v1/me/player"] = {"device": {"id": "dev1", "name": "Amber", "is_active": True}, "is_playing": False}   # Amber is the active device
         self.routes["/v1/me/player/devices"] = {"devices": [{"id": "dev1", "name": "Amber", "is_active": False}, {"id": "dev2", "name": "Phone"}]}
 
     async def token(self, request):
@@ -109,6 +111,8 @@ class Fake:
         except ValueError:
             body = None
         self.player_calls.append((request.method, request.path, dict(request.query), body))
+        if request.method == "PUT" and request.path == "/v1/me/player" and isinstance(body, dict) and not self.player_status and self.transfer_lands:
+            self.routes["/v1/me/player"] = {"device": {"id": body["device_ids"][0], "is_active": True}, "is_playing": body["play"]}   # the transfer lands
         if self.player_status:
             status, reason = self.player_status.pop(0)
             return web.json_response({"error": {"status": status, "message": "forced", "reason": reason}}, status=status)
@@ -125,6 +129,8 @@ class Fake:
             return web.json_response({**FIX["playlists"], "items": [], "next": None})          # the fixture has a single real page
         if request.path not in self.routes:
             return web.json_response({"error": {"status": 404, "message": "not found"}}, status=404)
+        if self.routes[request.path] is None:
+            return web.Response(status=204)                                  # e.g. GET /me/player with no active device
         return web.json_response(self.routes[request.path])
 
 
@@ -134,6 +140,7 @@ async def fake():
     app = web.Application()
     app.router.add_post("/api/token", f.token)
     app.router.add_get("/v1/{tail:.*}", f.api)
+    app.router.add_put("/v1/me/player", f.player)
     app.router.add_put("/v1/me/player/{tail:.*}", f.player)
     app.router.add_post("/v1/me/player/{tail:.*}", f.player)
     srv = TestServer(app)
@@ -683,6 +690,102 @@ async def test_player_calls_and_device_cache(fake, env, env_file, monkeypatch):
         assert sum(1 for p, _ in fake.api_calls if p == "/v1/me/player/devices") == 1        # cached
         await w.play("Amber", context_uri="spotify:album:al1", shuffle=True)
         assert fake.player_calls[-3][2]["state"] == "true" and fake.player_calls[-1][2]["state"] == "true"
+    finally:
+        await w.close()
+
+
+@pytest.mark.asyncio
+async def test_play_takes_over_when_another_device_is_active(fake, env, env_file, monkeypatch):
+    monkeypatch.setattr(sa, "SHUFFLE_REAPPLY_DELAY", 0)
+    fake.routes["/v1/me/player"] = {"device": {"id": "dev2", "name": "Phone", "is_active": True}}
+    sleeps, hooks = [], []
+    w = make_web(fake, env, sleeps=sleeps)
+    w.on_transfer = hooks.append
+    try:
+        await sign_in(w, fake)
+        await w.play("Amber", context_uri="spotify:album:al1", shuffle=False)
+        assert fake.player_calls == [
+            ("PUT", "/v1/me/player", {}, {"device_ids": ["dev1"], "play": False}),          # transfer first, no device_id parameter
+            ("PUT", "/v1/me/player/shuffle", {"state": "false", "device_id": "dev1"}, None),
+            ("PUT", "/v1/me/player/play", {"device_id": "dev1"}, {"context_uri": "spotify:album:al1"}),
+            ("PUT", "/v1/me/player/shuffle", {"state": "false", "device_id": "dev1"}, None)]
+        assert hooks == ["before", "after"] and len(sleeps) <= sa.TRANSFER_POLLS
+        # now active: a second play makes no transfer
+        n = len(fake.player_calls)
+        await w.play("Amber", uris=["spotify:track:t9"])
+        assert [c[1] for c in fake.player_calls[n:]] == ["/v1/me/player/play"] and hooks == ["before", "after"]
+    finally:
+        await w.close()
+
+
+@pytest.mark.asyncio
+async def test_play_with_no_active_device_transfers(fake, env, env_file):
+    fake.routes["/v1/me/player"] = None                      # 204: nothing is active
+    w = make_web(fake, env, sleeps=[])
+    try:
+        await sign_in(w, fake)
+        await w.play("Amber", uris=["spotify:track:t9"])
+        assert [(c[0], c[1]) for c in fake.player_calls] == [("PUT", "/v1/me/player"), ("PUT", "/v1/me/player/play")]
+    finally:
+        await w.close()
+
+
+@pytest.mark.asyncio
+async def test_play_when_active_makes_no_transfer(fake, env, env_file):
+    w = make_web(fake, env)                                  # the fake's default: Amber is the active device
+    try:
+        await sign_in(w, fake)
+        assert await w.ensure_active("Amber", play=True) is False
+        await w.play("Amber", uris=["spotify:track:t9"])
+        assert [c[1] for c in fake.player_calls] == ["/v1/me/player/play"]
+    finally:
+        await w.close()
+
+
+@pytest.mark.asyncio
+async def test_next_while_inactive_transfers_then_skips(fake, env, env_file):
+    fake.routes["/v1/me/player"] = {"device": {"id": "dev2", "is_active": True}}
+    w = make_web(fake, env, sleeps=[])
+    try:
+        await sign_in(w, fake)
+        assert await w.ensure_active("Amber", play=True) is True
+        await w.skip("Amber", "next")
+        assert fake.player_calls == [("PUT", "/v1/me/player", {}, {"device_ids": ["dev1"], "play": True}),
+                                     ("POST", "/v1/me/player/next", {"device_id": "dev1"}, None)]
+    finally:
+        await w.close()
+
+
+@pytest.mark.asyncio
+async def test_transfer_poll_is_bounded(fake, env, env_file):
+    fake.routes["/v1/me/player"] = {"device": {"id": "dev2", "is_active": True}}
+    fake.transfer_lands = False                              # the transfer is accepted but never shows in /me/player
+    sleeps = []
+    w = make_web(fake, env, sleeps=sleeps)
+    try:
+        await sign_in(w, fake)
+        assert await w.ensure_active("Amber") is True        # gives up quietly, the caller goes on
+        assert len(sleeps) == sa.TRANSFER_POLLS and sum(sleeps) <= 3.0
+    finally:
+        await w.close()
+
+
+@pytest.mark.asyncio
+async def test_transfer_403_needs_reauth_and_404_refreshes_device(fake, env, env_file):
+    fake.routes["/v1/me/player"] = {"device": {"id": "dev2", "is_active": True}}
+    w = make_web(fake, env, sleeps=[])
+    try:
+        await sign_in(w, fake)
+        fake.player_status.append((404, "NO_ACTIVE_DEVICE"))
+        fake.routes["/v1/me/player/devices"] = {"devices": [{"id": "dev9", "name": "Amber"}]}
+        w._device = ("Amber", "dev1")
+        assert await w.ensure_active("Amber") is True
+        assert [c[3]["device_ids"] for c in fake.player_calls] == [["dev1"], ["dev9"]]
+        fake.routes["/v1/me/player"] = {"device": {"id": "dev2", "is_active": True}}
+        fake.player_status.append((403, "UNKNOWN"))
+        with pytest.raises(sa.NeedsReauth):
+            await w.ensure_active("Amber")
+        assert w.needs_reauth
     finally:
         await w.close()
 
