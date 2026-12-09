@@ -25,6 +25,7 @@ class FakeBus(BluezBus):
         self.sets = []                     # (path, iface, prop, value)
         self.exported = []
         self.fail = {}                     # method / prop name -> exception
+        self.log = []                      # every set/call in order
         self.props = {}
 
     def subscribe(self, handler):
@@ -50,12 +51,14 @@ class FakeBus(BluezBus):
         if prop in self.fail:
             raise self.fail[prop]
         self.sets.append((path, iface, prop, value))
+        self.log.append(prop)
         self.objects.setdefault(path, {}).setdefault(iface, {})[prop] = value
 
     async def call(self, path, iface, method, signature="", *args):
         if method in self.fail:
             raise self.fail[method]
         self.calls.append((path, iface, method, args))
+        self.log.append(method)
 
     async def export_agent(self, path, handler):
         self.exported.append((path, handler))
@@ -121,6 +124,14 @@ async def test_start_sets_up_adapter_and_agent_and_derives_state():
     assert bus.exported == [(AGENT_PATH, svc)]
     assert [(c[2], c[3]) for c in bus.calls] == [("RegisterAgent", (AGENT_PATH, "NoInputNoOutput")),
                                                  ("RequestDefaultAgent", (AGENT_PATH,))]
+    await stopped(svc)
+
+
+async def test_window_closed_after_agent_registration():
+    # bluez 5.82 leaves the adapter Pairable after RegisterAgent: closing must come last
+    svc, bus, _ = await started()
+    assert bus.log.index("RequestDefaultAgent") < max(i for i, x in enumerate(bus.log) if x == "Pairable")
+    assert bus.log[-2:] == ["Discoverable", "Pairable"]
     await stopped(svc)
 
 

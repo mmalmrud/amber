@@ -413,8 +413,6 @@ class BluetoothService:
         name = str(self._settings().get("device_name") or "Amber")
         await self._bus.set_property(adapter, ADAPTER, "Powered", True, "b")
         await self.apply_settings()
-        for prop in ("Discoverable", "Pairable"):       # a window left open by an earlier run
-            await self._bus.set_property(adapter, ADAPTER, prop, False, "b")
         await self._bus.export_agent(AGENT_PATH, self)
         try:
             await self._bus.call("/org/bluez", AGENT_MANAGER, "RegisterAgent", "os", AGENT_PATH, AGENT_CAPABILITY)
@@ -422,6 +420,10 @@ class BluetoothService:
             if REJECTED not in str(e) and "AlreadyExists" not in str(e):
                 raise
         await self._bus.call("/org/bluez", AGENT_MANAGER, "RequestDefaultAgent", "o", AGENT_PATH)
+        # Closed unless a window is open. Last, because on the real BlueZ registering an agent leaves
+        # the adapter Pairable (seen on bluez 5.82) and a window may be left over from an earlier run.
+        for prop in ("Discoverable", "Pairable"):
+            await self._bus.set_property(adapter, ADAPTER, prop, False, "b")
         self._agent_registered = True
         self._available = True
         log.info("bluetooth ready as %r (%d paired device(s))", name, len(self.devices()))
