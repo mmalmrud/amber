@@ -432,7 +432,7 @@ def test_bluetooth_packages_files_and_group(env, capsys):
                    "bluez5.enable-msbc = false", "bluez5.enable-hw-volume = false",
                    'bluez5.hfphsp-backend = "none"', "~bluez_input.*", "resample.quality"):
         assert needle in wp
-    assert "Class = 0x240414" in (env.root / "etc/bluetooth/main.conf.d/50-amber.conf").read_text()
+    assert "Class = 0x240414" in (env.root / "etc/bluetooth/main.conf").read_text()
     unit = (env.root / "etc/systemd/system/amber-backend.service").read_text()
     assert "SupplementaryGroups=audio input bluetooth" in unit
 
@@ -442,7 +442,7 @@ def test_bluetooth_service_restarted_only_when_its_config_changed(env, capsys):
     mark = len(env.runner.log)
     run(env.make(), capsys)
     assert [c for c in env.runner.log[mark:] if "bluetooth.service" in c] == []
-    (env.root / "etc/bluetooth/main.conf.d/50-amber.conf").write_text("stale")
+    (env.root / "etc/bluetooth/main.conf").write_text("stale")
     mark = len(env.runner.log)
     run(env.make(), capsys)
     restarts = [c[-1] for c in env.runner.log[mark:] if c[:2] == ["systemctl", "restart"]]

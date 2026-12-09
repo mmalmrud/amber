@@ -270,7 +270,7 @@ Amber accepts phones as a source. Audio: BlueZ (bluetoothd) + WirePlumber's blue
 (`libspa-0.2-bluetooth`, rules in `system/home/.config/wireplumber/wireplumber.conf.d/52-amber-bluez.conf`:
 A2DP sink role only, SBC/SBC-XQ/LDAC/aptX, no HFP/HSP, no AVRCP absolute volume, `bluez_input.*` nodes
 resampled at quality 10) -> the "Amber" loopback sink -> CamillaDSP. Amber's own volume is the only volume.
-The adapter class is set by `system/etc/bluetooth/main.conf.d/50-amber.conf` (installer restarts
+The adapter class is set by `system/etc/bluetooth/main.conf` (bluez 5.82 has no main.conf.d; installer restarts
 `bluetooth.service` only when that file changed). `amber-backend.service` has group `bluetooth`.
 
 Control: `src/amber/backend/bluetooth.py`. `BluezBus` is a thin D-Bus interface (`DbusFastBus` = dbus-fast
