@@ -1,0 +1,114 @@
+import json
+
+import pytest
+
+from amber import paths, settings
+
+
+def leaves(tree, schema_keys, prefix=""):
+    for k, v in tree.items():
+        if k.startswith("_"):
+            continue
+        dotted = prefix + k
+        if dotted in schema_keys or not isinstance(v, dict):
+            yield dotted, v
+        else:
+            yield from leaves(v, schema_keys, dotted + ".")
+
+
+def test_defaults_and_schema_agree(env):
+    schema = settings.load_schema()
+    assert schema["schema_version"] == 1
+    keys = schema["keys"]
+    found = dict(leaves(settings.load_defaults(), keys))
+    assert set(found) == set(keys), "every setting needs both a default and a schema entry"
+    assert settings.validate(settings.load_defaults()) == []
+
+
+def test_schema_flags(env):
+    keys = settings.load_schema()["keys"]
+    for k, spec in keys.items():
+        assert spec["apply"] in ("live", "restart", "reboot"), k
+        assert isinstance(spec["ui"], bool), k
+        if spec["ui"]:
+            assert "label" in spec, f"{k} is shown in the UI and needs a label"
+        if spec["type"] == "enum":
+            assert spec["values"], k
+    assert all(not s["ui"] for k, s in keys.items() if k.startswith(("hardware.", "services.")))
+    assert keys["display.glow"]["apply"] == "live"
+    assert keys["audio.sample_rate"]["apply"] == "restart"
+    assert keys["hardware.dac_present"]["ui"] is False
+    d = settings.load_defaults()["hardware"]
+    assert d["dac_present"] is False and d["dac_overlay"] == "hifiberry-dac8x"
+    assert d["dac_device"] == "hw:sndrpihifiberry" and "_comment" in d
+    assert d["channel_map"] == {"mains": [0, 1], "vu": [2, 3], "sub": [4, 5], "headphones": [6, 7]}
+    assert (d["gpio"]["encoder_a"], d["gpio"]["encoder_b"], d["gpio"]["encoder_push"], d["gpio"]["headphone_detect"]) == (17, 27, 22, 23)
+
+
+def test_effective_merges_overrides(env):
+    assert settings.get("display.glow") == "medium"
+    assert settings.set_value("display.glow", "high") == "live"
+    assert settings.get("display.glow") == "high"
+    assert settings.effective()["display"]["scanlines"] == "low"      # untouched sibling survives
+    assert settings.load_user() == {"display": {"glow": "high"}}
+    doc = json.loads(paths.SETTINGS.read_text())
+    assert doc == {"schema_version": 1, "values": {"display": {"glow": "high"}}}
+
+
+def test_set_back_to_default_drops_override(env):
+    settings.set_value("display.glow", "high")
+    settings.set_value("display.glow", "medium")
+    assert settings.load_user() == {}
+
+
+def test_apply_levels_returned(env):
+    assert settings.set_value("audio.sample_rate", 96000) == "restart"
+    assert settings.set_value("hardware.gpio.encoder_a", 5, origin="cli") == "reboot"
+
+
+def test_ui_origin_refuses_non_ui_keys(env):
+    with pytest.raises(settings.SettingsError):
+        settings.set_value("hardware.dac_present", True)
+    assert settings.set_value("hardware.dac_present", True, origin="cli") == "restart"
+    assert settings.get("hardware.dac_present") is True
+
+
+@pytest.mark.parametrize("key,value", [
+    ("display.glow", "ultra"), ("display.brightness", 500), ("display.brightness", 50.5),
+    ("sub.invert", 1), ("sub.crossover_hz", "80"), ("sub.crossover_hz", float("nan")),
+    ("audio.sample_rate", 12345), ("audio.sample_rate", True), ("dsp.preset", 3),
+    ("dsp.bands", [{"freq": 100, "gain_db": 0, "q": 1}]),
+    ("dsp.bands", [{"freq": 100, "gain_db": 30, "q": 1}] * 5),
+    ("no.such.key", 1),
+])
+def test_rejects_bad_values(env, key, value):
+    with pytest.raises(settings.SettingsError):
+        settings.set_value(key, value)
+    assert not paths.SETTINGS.exists()
+
+
+def test_validate_nested(env):
+    assert settings.validate({"display": {"glow": "low"}, "hardware": {"channel_map": {"mains": [0, 1]}, "_comment": "x"}}) == []
+    errors = settings.validate({"display": {"glow": "x", "nope": 1}, "bogus": {"a": 1}})
+    assert len(errors) == 3
+
+
+def test_get_unknown(env):
+    with pytest.raises(settings.SettingsError):
+        settings.get("nope.nope")
+
+
+def test_missing_required(env, monkeypatch, tmp_path):
+    schema = {"schema_version": 1, "keys": {
+        "a.name": {"type": "string", "ui": False, "apply": "restart", "required": True, "prompt": "Name?"},
+        "a.kind": {"type": "enum", "values": ["x", "y"], "ui": False, "apply": "restart", "required": True, "default": "x"},
+        "a.opt": {"type": "int", "ui": False, "apply": "live"}}}
+    (tmp_path / "schema.json").write_text(json.dumps(schema))
+    (tmp_path / "defaults.json").write_text(json.dumps({"a": {"opt": 1}}))
+    monkeypatch.setattr(paths, "SCHEMA", tmp_path / "schema.json")
+    monkeypatch.setattr(paths, "DEFAULTS", tmp_path / "defaults.json")
+    missing = settings.missing_required()
+    assert [m["key"] for m in missing] == ["a.name", "a.kind"]
+    assert missing[0]["prompt"] == "Name?" and missing[1]["choices"] == ["x", "y"] and missing[1]["default"] == "x"
+    settings.set_value("a.name", "amber", origin="cli")
+    assert [m["key"] for m in settings.missing_required()] == ["a.kind"]

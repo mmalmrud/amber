@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NOW</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.f{font-family:'VT323',monospace;color:#FFB000;background:#000;position:relative;overflow:hidden;font-size:26px;line-height:1.1;text-shadow:0 0 6px rgba(255,176,0,.45)}
+.d{color:#B87800}
+.t{display:flex;gap:8px;padding:8px 12px;border-bottom:2px solid #5C3D00;align-items:center}
+button{font:inherit;font-size:28px;color:#FFB000;background:#000;border:2px solid #5C3D00;height:48px;min-width:96px;padding:0 16px;text-shadow:inherit}
+.a{background:#FFB000!important;color:#000!important;border-color:#FFB000!important;text-shadow:none}
+.b{height:64px;width:96px;font-size:32px;border-color:#FFB000}
+.c{width:200px;height:200px;flex:none;border:2px solid #FFB000;box-sizing:border-box;background:linear-gradient(135deg,rgba(0,0,0,.92),rgba(0,0,0,0) 75%),radial-gradient(#FFB000 1.5px,transparent 2px) 0 0/7px 7px;animation:dz 14s infinite}
+.ty{display:inline-block;overflow:hidden;white-space:nowrap;font-size:48px;width:13ch;border-right:.4ch solid #FFB000;animation:ty 14s steps(13) infinite,bl 1s steps(1) infinite}
+.pp{animation:pp 2s ease-in-out infinite alternate}
+.mq{overflow:hidden;white-space:nowrap;font-size:24px}
+.mq span{display:inline-block;animation:mq 14s ease-in-out infinite}
+.pg{height:22px;width:440px;border:2px solid #5C3D00;margin-top:14px;box-sizing:border-box}
+.pg i{display:block;height:100%;background:repeating-linear-gradient(90deg,#FFB000 0 8px,transparent 8px 10px);animation:pg 14s linear infinite}
+.bd{animation:bd 14s infinite}
+.vo{position:absolute;right:24px;bottom:24px;background:#000;border:2px solid #FFB000;padding:8px 16px;font-size:28px;opacity:0;animation:vo 14s infinite}
+.sw{position:absolute;top:66px;bottom:0;left:0;width:3px;background:#FFB000;box-shadow:0 0 12px #FFB000;opacity:0;animation:sw 14s infinite}
+.sl{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 1px,transparent 1px 3px)}
+@keyframes dz{0%,3%{background-size:100% 100%,18px 18px;opacity:.2}12%,100%{background-size:100% 100%,7px 7px;opacity:1}}
+@keyframes ty{0%,3%{width:0}10%,100%{width:13ch}}
+@keyframes bl{0%{border-right-color:#FFB000}50%{border-right-color:transparent}}
+@keyframes pp{from{opacity:1}to{opacity:.45}}
+@keyframes mq{0%,15%{transform:translateX(0)}45%,60%{transform:translateX(-110px)}70%,100%{transform:translateX(0)}}
+@keyframes pg{from{width:45%}to{width:51%}}
+@keyframes bd{0%{clip-path:inset(49% 0);filter:brightness(2.2);opacity:1;transform:none}4%{clip-path:inset(0);filter:brightness(1)}80%{opacity:1;transform:none;clip-path:inset(0)}86%{opacity:.35;transform:translate(3px,-2px)}94%,99%{opacity:.35;transform:translate(-2px,2px)}100%{opacity:1;transform:none}}
+@keyframes vo{0%,52%{opacity:0;transform:translateY(16px)}55%,62%{opacity:1;transform:none}66%,100%{opacity:0;transform:translateY(16px)}}
+@keyframes sw{0%,72%{opacity:0;left:0}73%{opacity:1;left:0}77%{opacity:1;left:957px}78%,100%{opacity:0;left:957px}}
+@media (prefers-reduced-motion:reduce){.f *{animation:none!important}}
+</style>
+</helmet>
+<div class="f" style="width:960px;height:544px;box-sizing:border-box">
+<div class="t"><button class="a">NOW</button><button>SRC</button><button>DSP</button><button>SYS</button><div style="flex:1"></div><span class="d">NAS · FLAC 24/96</span></div>
+<div class="bd">
+<div style="display:flex;gap:24px;padding:20px 24px">
+<div class="c"></div>
+<div style="flex:1;min-width:0">
+<div class="d"><span class="pp">[&gt;]</span> NOW PLAYING</div>
+<div class="ty">BLUE IN GREEN</div>
+<div>MILES DAVIS</div>
+<div class="d mq"><span>KIND OF BLUE · COLUMBIA RECORDS · NEW YORK · RECORDED 1959 · TRACK 3 OF 5</span></div>
+<div class="pg"><i></i></div>
+<div class="d" style="margin-top:6px">02:41 / 05:37</div>
+</div>
+</div>
+<div style="display:flex;gap:12px;align-items:center;padding:0 24px"><button class="b">&lt;&lt;</button><button class="b a">||</button><button class="b">&gt;&gt;</button></div>
+</div>
+<div class="vo">VOL [████████░░░░] 42</div>
+<div class="sw"></div>
+<div class="sl"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":960,"height":544}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

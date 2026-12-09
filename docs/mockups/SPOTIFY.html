@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SPOTIFY</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.f{font-family:'VT323',monospace;color:#FFB000;background:#000;position:relative;overflow:hidden;font-size:26px;line-height:1.1}
+.d{color:#B87800}
+button{font:inherit;font-size:28px;color:#FFB000;background:#000;border:2px solid #5C3D00;height:48px;min-width:96px;padding:0 16px}
+.a{background:#FFB000!important;color:#000!important;border-color:#FFB000!important}
+.c{border:2px solid #FFB000;background:linear-gradient(135deg,rgba(0,0,0,.92),rgba(0,0,0,0) 75%),radial-gradient(#FFB000 1.5px,transparent 2px) 0 0/7px 7px}
+.c2{background:linear-gradient(315deg,rgba(0,0,0,.92),rgba(0,0,0,0) 75%),radial-gradient(#FFB000 1.5px,transparent 2px) 0 0/7px 7px}
+</style>
+</helmet>
+<div class="f" style="width:960px;height:544px;box-sizing:border-box">
+<div style="display:flex;height:464px">
+<div style="width:96px;flex:none;border-right:2px solid #5C3D00;padding:12px 8px;display:flex;flex-direction:column;gap:10px;box-sizing:border-box"><button class="a" style="min-width:0;padding:0">HOME</button><button style="min-width:0;padding:0">FIND</button><button style="min-width:0;padding:0">LIB</button></div>
+<div style="flex:1;padding:16px 24px;overflow:hidden">
+<div style="font-size:40px">GOOD EVENING</div>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px"><div style="display:flex;align-items:center;gap:12px;background:#1A1100;height:64px"><div class="c" style="width:64px;height:64px;flex:none;box-sizing:border-box"></div><span>LIKED SONGS</span></div><div style="display:flex;align-items:center;gap:12px;background:#1A1100;height:64px"><div class="c" style="width:64px;height:64px;flex:none;box-sizing:border-box"></div><span>DAILY MIX 1</span></div><div style="display:flex;align-items:center;gap:12px;background:#1A1100;height:64px"><div class="c" style="width:64px;height:64px;flex:none;box-sizing:border-box"></div><span>JAZZ CLASSICS</span></div><div style="display:flex;align-items:center;gap:12px;background:#1A1100;height:64px"><div class="c" style="width:64px;height:64px;flex:none;box-sizing:border-box"></div><span>EVENING CHILL</span></div><div style="display:flex;align-items:center;gap:12px;background:#1A1100;height:64px"><div class="c" style="width:64px;height:64px;flex:none;box-sizing:border-box"></div><span>DISCOVER WEEKLY</span></div><div style="display:flex;align-items:center;gap:12px;background:#1A1100;height:64px"><div class="c" style="width:64px;height:64px;flex:none;box-sizing:border-box"></div><span>RELEASE RADAR</span></div></div>
+<div class="d" style="margin-top:14px">RECENTLY PLAYED</div>
+<div style="display:flex;gap:16px;margin-top:6px"><div style="width:128px"><div class="c c2" style="width:128px;height:128px;box-sizing:border-box"></div><div style="font-size:22px;margin-top:4px">KIND OF BLUE</div></div><div style="width:128px"><div class="c c2" style="width:128px;height:128px;box-sizing:border-box"></div><div style="font-size:22px;margin-top:4px">BLUE TRAIN</div></div><div style="width:128px"><div class="c c2" style="width:128px;height:128px;box-sizing:border-box"></div><div style="font-size:22px;margin-top:4px">TIME OUT</div></div><div style="width:128px"><div class="c c2" style="width:128px;height:128px;box-sizing:border-box"></div><div style="font-size:22px;margin-top:4px">MOANIN</div></div><div style="width:128px"><div class="c c2" style="width:128px;height:128px;box-sizing:border-box"></div><div style="font-size:22px;margin-top:4px">ALBUM TITLE</div></div></div>
+</div>
+</div>
+<div style="height:80px;border-top:2px solid #5C3D00;display:flex;align-items:center;gap:16px;padding:0 16px;box-sizing:border-box">
+<div class="c" style="width:56px;height:56px;flex:none;box-sizing:border-box"></div>
+<div style="width:250px"><div>BLUE IN GREEN</div><div class="d" style="font-size:22px">MILES DAVIS</div></div>
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px"><div style="display:flex;gap:10px"><button style="min-width:56px;padding:0">&lt;&lt;</button><button class="a" style="min-width:56px;padding:0">||</button><button style="min-width:56px;padding:0">&gt;&gt;</button></div><div class="d" style="font-size:20px">02:41 [██████████░░░░░░] 05:37</div></div>
+<div style="width:120px;text-align:right;font-size:22px">VOL 42</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":960,"height":544}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

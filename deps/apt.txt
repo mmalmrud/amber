@@ -1,0 +1,35 @@
+# Debian packages installed by the installer, one per line.
+# "a|b" means: the first candidate that is available (or already installed) wins.
+# Only missing packages are installed; nothing is ever removed.
+
+# build/bootstrap (evdev has no aarch64 wheel and is built from source)
+git
+build-essential
+python3-venv
+python3-dev
+curl
+device-tree-compiler
+rpi-eeprom
+
+# display: compositor and kiosk browser
+sway
+wlr-randr
+chromium|chromium-browser
+# GL drivers and a fallback font (packages are installed without Recommends)
+libgl1-mesa-dri
+libegl-mesa0
+fonts-dejavu-core
+libwidevinecdm0
+dbus-user-session
+libpam-systemd
+polkitd|policykit-1
+
+# audio
+alsa-utils
+pipewire
+pipewire-alsa
+pipewire-pulse
+wireplumber
+mpd
+mpv
+bluez

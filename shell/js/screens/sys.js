@@ -1,0 +1,75 @@
+// SYS: list menu and its sub-screens.
+import { store } from '../store.js';
+import { h } from '../dom.js';
+import { settingRow, segmented } from '../controls.js';
+import { subhead } from './dsp.js';
+
+const DISPLAY_KEYS = ['display.brightness', 'display.glow', 'display.scanlines', 'display.motion'];
+const col = (title, rows) => h('div', {}, h('div', { class: 'lab' }, title), h('div', { class: 'stack' }, rows));
+
+function menu(ctx, items) {
+  const s = store.state;
+  const entries = [
+    ['ROOM CORRECTION', 'WIZARD', 'room'], ['OUTPUT MODE', s.output.label, 'output'], ['AUDIO SETTINGS', 'FORMAT · LIMITS', 'audio'],
+    ['DISPLAY & IDLE', 'GLOW · TIMERS', 'display'], ['NETWORK', 'WI-FI · NAS', 'network'], ['POWER DOWN', '', 'poweroff'],
+  ];
+  return h('div', { class: 'stack' }, entries.map(([name, sub, to]) => {
+    const go = () => ctx.go('sys', to);
+    const r = h('button', { class: 'row tall pad', onclick: go }, h('span', {}, '> ' + name), h('span', { class: 'd' }, sub));
+    items.push({ el: r, kind: 'press', activate: go }); return r;
+  }));
+}
+function placeholder(ctx, items, title, msg) {
+  return h('div', {}, subhead(ctx, items, title), h('div', { class: 'center' }, h('div', {}, msg), h('div', { class: 'd' }, 'NOT AVAILABLE YET')));
+}
+function output(ctx, items) {
+  const s = store.state, mapRow = (a, b) => h('div', { class: 'row' }, h('span', {}, a), h('span', { class: 'd', style: 'padding-right:16px' }, b));
+  const mode = store.schemaFor('output.mode')
+    ? segmented('output.mode', items)
+    : h('div', { class: 'row' }, h('span', {}, 'MODE'), h('span', { class: 'd', style: 'padding-right:16px' }, s.output.label));
+  const rest = store.keys(/^output\./).filter(k => k !== 'output.mode').map(k => settingRow(k, items));
+  return h('div', {}, subhead(ctx, items, 'SYS / OUTPUT MODE'),
+    h('div', { class: 'cols' },
+      h('div', {}, h('div', { class: 'lab' }, 'SUB'), mode, h('div', { class: 'stack', style: 'margin-top:12px' }, rest)),
+      col('CHANNEL MAP', [mapRow('1-2 MAINS', 'FULL RANGE L/R'), mapRow('3-4 VU METERS', 'METER FEED'), mapRow('5-6 SUB', 'SUB OUT'), mapRow('7-8 PHONES', 'FIXED')])),
+    h('div', { class: 'row', style: 'margin-top:12px' }, h('span', {}, 'HEADPHONES: ' + (s.output.headphones ? 'PLUGGED' : 'UNPLUGGED')), h('span', { class: 'd', style: 'padding-right:16px' }, 'PLUG IN MUTES OTHER OUTPUTS')));
+}
+function twoCols(ctx, items, title, a, b, note) {
+  const rows = ks => ks.map(k => settingRow(k, items));
+  return h('div', { class: 'scroll' }, subhead(ctx, items, title),
+    h('div', { class: 'cols' }, col(a[0], rows(a[1])), b[1].length ? col(b[0], rows(b[1])) : null),
+    note ? h('div', { class: 'note' }, note) : null);
+}
+function audio(ctx, items) {
+  const keys = store.keys(/^(audio|vu)\./), fmt = keys.filter(k => /sample_rate|resampler|dither|bits|limiter/.test(k));
+  return twoCols(ctx, items, 'SYS / AUDIO SETTINGS', ['FORMAT & LIMITS', fmt], ['LEVELS & METERS', keys.filter(k => !fmt.includes(k))], 'SAMPLE RATE ALSO NEEDS ./INSTALL.SH TO MATCH PIPEWIRE · BRIEF DROPOUT ON CHANGE');
+}
+function display(ctx, items) {
+  const dk = DISPLAY_KEYS.filter(k => store.schemaFor(k) && store.schemaFor(k).ui !== false);
+  const idle = [...store.keys(/^(display|standby)\./)].filter(k => !DISPLAY_KEYS.includes(k));
+  return twoCols(ctx, items, 'SYS / DISPLAY & IDLE', ['DISPLAY', dk], ['IDLE & STANDBY', idle], 'CHANGES APPLY LIVE · ANY TOUCH OR ENCODER TURN WAKES THE SCREEN');
+}
+function poweroff(ctx, items) {
+  const cancel = () => ctx.go('sys'), ok = () => { ctx.cmd('system.poweroff', { confirm: true }).catch(() => {}); ctx.toast('POWERING DOWN...'); ctx.go('sys'); };
+  const b1 = h('button', { class: 'btn big', onclick: cancel }, 'CANCEL'), b2 = h('button', { class: 'btn big on', onclick: ok }, 'POWER OFF');
+  items.push({ el: b1, kind: 'press', activate: cancel }, { el: b2, kind: 'press', activate: ok });
+  return h('div', { class: 'confirm' }, h('div', { class: 'box' }, h('div', {}, 'POWER DOWN?'), h('div', { class: 'd', style: 'font-size:26px' }, 'AUDIO STOPS AND THE STREAMER SHUTS DOWN'), h('div', { class: 'seg' }, b1, b2)));
+}
+
+export function createSys(ctx, route) {
+  return {
+    sig: () => store.state ? JSON.stringify([route.sub, store.state.output, store.settings.values, Object.keys(store.settings.schema).length]) : '',
+    build(items) {
+      if (!store.state) return h('div');
+      switch (route.sub) {
+        case 'room': return placeholder(ctx, items, 'SYS / ROOM CORRECTION', 'ROOM CORRECTION WIZARD · MILESTONE 5');
+        case 'network': return placeholder(ctx, items, 'SYS / NETWORK', 'WI-FI AND NAS SETTINGS');
+        case 'output': return output(ctx, items);
+        case 'audio': return audio(ctx, items);
+        case 'display': return display(ctx, items);
+        case 'poweroff': return poweroff(ctx, items);
+        default: return menu(ctx, items);
+      }
+    },
+  };
+}

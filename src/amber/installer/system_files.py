@@ -1,0 +1,126 @@
+"""Copy every file under system/ to the same path under / (templates), manage units."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from .context import Context, StepError
+from . import settings_step
+
+BEGIN, END = "# BEGIN amber", "# END amber"
+SPECIAL = ("boot-config.block", "boot-overlays")   # handled by boot_config.py
+HOME_DIRS = ["music", ".config/mpd/playlists"]
+GLOBAL_USER_UNITS = ["mpd.service", "pipewire.socket", "pipewire-pulse.socket",
+                     "wireplumber.service"]
+
+
+def replace_block(text: str, body: str) -> str:
+    """Replace the amber block in text (or append it), leaving everything else alone."""
+    block = f"{BEGIN}\n{body.rstrip()}\n{END}\n"
+    lines = text.splitlines(keepends=True)
+    try:
+        i = next(n for n, l in enumerate(lines) if l.strip() == BEGIN)
+        j = next(n for n, l in enumerate(lines) if n > i and l.strip() == END)
+    except StopIteration:
+        if text and not text.endswith("\n"):
+            text += "\n"
+        return text + ("\n" if text else "") + block
+    return "".join(lines[:i]) + block + "".join(lines[j + 1:])
+
+
+def action_for(rel: str, ctx: Context):
+    """What a changed file requires: restarts or a reboot."""
+    name = Path(rel).name
+    if rel.startswith("etc/systemd/system/") and rel.endswith(".service"):
+        ctx.units_changed = True
+        ctx.restart.add(name)
+    elif rel.startswith("etc/systemd/system/"):
+        ctx.units_changed = True
+        ctx.reboot_needed = True                      # getty drop-in
+    elif rel.startswith(("etc/modules-load.d/", "etc/modprobe.d/", "etc/systemd/logind.conf.d/")):
+        ctx.reboot_needed = True
+    elif rel.startswith("etc/systemd/journald.conf.d/"):
+        ctx.restart.add("systemd-journald.service")
+    elif rel.startswith("home/.config/mpd/"):
+        ctx.user_restart.add("mpd.service")
+    elif rel.startswith(("home/.config/pipewire/", "home/.config/wireplumber/")):
+        ctx.user_restart.update({"pipewire.service", "wireplumber.service"})
+
+
+def run(ctx: Context) -> list[str]:
+    changes = []
+    base = ctx.repo / "system"
+    rate = settings_step.effective(ctx).get("audio", {}).get("sample_rate", 48000)
+    extra = {"AMBER_SAMPLE_RATE": str(rate)}
+
+    for src in sorted(p for p in base.rglob("*") if p.is_file()):
+        rel = src.relative_to(base).as_posix()
+        if rel.split("/")[0] in SPECIAL:
+            continue
+        text = ctx.render(src.read_text(), extra)
+        if rel.startswith("home/.bash_profile.d/"):
+            if write_profile_block(ctx, text):
+                changes.append("login hook in shell profile")
+            continue
+        if rel.startswith("home/"):
+            dest = ctx.home / rel[len("home/"):]
+            mode = 0o755 if text.startswith("#!") else 0o644
+            changed = ctx.write_file(dest, text, mode=mode, root=False)
+        else:
+            changed = ctx.write_file("/" + rel, text, mode=0o644)
+        if changed:
+            changes.append(rel)
+            if not ctx.check:
+                action_for(rel, ctx)
+
+    for d in HOME_DIRS:
+        if ctx.ensure_dir(ctx.home / d):
+            changes.append(f"mkdir ~/{d}")
+
+    changes += units(ctx)
+    return changes
+
+
+def write_profile_block(ctx: Context, body: str) -> bool:
+    candidates = [ctx.home / n for n in (".bash_profile", ".bash_login", ".profile")]
+    def read(p: Path) -> str | None:
+        try:
+            return ctx.target(p).read_text()
+        except OSError:
+            return None
+    # the file bash really reads: the first that exists; keep using the one that has our block
+    chosen = next((p for p in candidates if read(p) and BEGIN in read(p)), None) \
+        or next((p for p in candidates if read(p) is not None), candidates[0])
+    return ctx.write_file(chosen, replace_block(read(chosen) or "", body), mode=0o644, root=False)
+
+
+def units(ctx: Context) -> list[str]:
+    """daemon-reload, enable our units, keep Debian's system-wide mpd out of the way."""
+    if not ctx.live:
+        return []
+    changes = []
+    run_ = ctx.runner.run
+    if ctx.units_changed and not ctx.check:
+        run_(["systemctl", "daemon-reload"], sudo=True)
+
+    ours = sorted(p.name for p in (ctx.repo / "system/etc/systemd/system").glob("*.service"))
+    for u in ours:
+        if run_(["systemctl", "is-enabled", u]).out.strip() != "enabled":
+            changes.append(f"enable {u}")
+            if not ctx.check:
+                run_(["systemctl", "enable", u], sudo=True)
+                ctx.restart.add(u)
+
+    if run_(["systemctl", "is-enabled", "mpd.service"]).out.strip() == "enabled":
+        changes.append("disable system-wide mpd.service")
+        if not ctx.check:
+            run_(["systemctl", "disable", "--now", "mpd.service", "mpd.socket"], sudo=True)
+
+    for u in GLOBAL_USER_UNITS:
+        if run_(["systemctl", "--global", "is-enabled", u]).out.strip() != "enabled":
+            changes.append(f"enable user unit {u}")
+            if not ctx.check:
+                r = run_(["systemctl", "--global", "enable", u], sudo=True)
+                if r.rc != 0:
+                    ctx.warn(f"could not enable user unit {u}: {r.err.strip()}")
+                ctx.user_restart.add(u)
+    return changes

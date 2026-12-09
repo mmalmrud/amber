@@ -1,0 +1,75 @@
+"""Volume model: one remembered volume per output, caps, headphone start level. Pure logic."""
+from __future__ import annotations
+
+from typing import Callable
+
+
+def _round(db: float) -> float:
+    return round(float(db) * 4) / 4   # quarter-dB grid
+
+
+class VolumeModel:
+    """`cfg()` returns the effective settings dict (read live so setting changes apply at once)."""
+
+    def __init__(self, cfg: Callable[[], dict], speakers_db: float | None = None, headphones_db: float | None = None):
+        self.cfg = cfg
+        c = cfg()
+        self.speakers_db = _round(c["audio"]["startup_volume_db"] if speakers_db is None else speakers_db)
+        self.headphones_db = _round(c["headphones"]["start_db"] if headphones_db is None else headphones_db)
+        self.headphones = False
+        self.muted = False
+        self._hp_seen = False       # first plug-in after boot starts at the low start level
+        self.speakers_db = self._clamp(self.speakers_db, False)
+        self.headphones_db = self._clamp(self.headphones_db, True)
+
+    # -- limits
+    @property
+    def output(self) -> str:
+        return "headphones" if self.headphones else "speakers"
+
+    def min_db(self) -> float:
+        return self.cfg()["audio"]["min_volume_db"]
+
+    def max_db(self, headphones: bool | None = None) -> float:
+        hp = self.headphones if headphones is None else headphones
+        c = self.cfg()
+        top = c["audio"]["max_volume_db"]
+        return min(top, c["headphones"]["volume_cap_db"]) if hp else top
+
+    def _clamp(self, db: float, headphones: bool) -> float:
+        return max(self.min_db(), min(self.max_db(headphones), _round(db)))
+
+    @property
+    def db(self) -> float:
+        return self.headphones_db if self.headphones else self.speakers_db
+
+    # -- changes
+    def set_db(self, db: float) -> float:
+        value = self._clamp(db, self.headphones)
+        if self.headphones:
+            self.headphones_db = value
+        else:
+            self.speakers_db = value
+        return value
+
+    def step(self, steps: float) -> float:
+        return self.set_db(self.db + steps * self.cfg()["audio"]["volume_step_db"])
+
+    def set_muted(self, on: bool) -> None:
+        self.muted = bool(on)
+
+    def on_headphones(self, plugged: bool) -> float:
+        """Switch output. Returns the volume now in force."""
+        if plugged == self.headphones:
+            return self.db
+        self.headphones = plugged
+        if plugged and not self._hp_seen:
+            self._hp_seen = True
+            self.headphones_db = min(self.headphones_db, self.cfg()["headphones"]["start_db"])
+        self.reclamp()
+        return self.db
+
+    def reclamp(self) -> None:
+        """Call after max/cap settings change."""
+        self.speakers_db = self._clamp(self.speakers_db, False)
+        self.headphones_db = self._clamp(self.headphones_db, True)

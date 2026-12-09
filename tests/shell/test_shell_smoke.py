@@ -1,0 +1,64 @@
+"""Smoke test for the web shell in mock mode (skipped when playwright/chromium is unavailable)."""
+import functools
+import http.server
+import threading
+from pathlib import Path
+
+import pytest
+
+pw = pytest.importorskip("playwright.sync_api")
+from browser_helper import launch_chromium  # noqa: E402
+
+SHELL = Path(__file__).resolve().parents[2] / "shell"
+
+
+@pytest.fixture(scope="module")
+def server():
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(SHELL))
+    handler.log_message = lambda *a, **k: None
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+@pytest.fixture()
+def page(server):
+    with pw.sync_playwright() as p:
+        browser = launch_chromium(p)
+        pg = browser.new_page(viewport={"width": 960, "height": 544})
+        pg.errors = []
+        pg.on("console", lambda m: pg.errors.append(m.text) if m.type == "error" else None)
+        pg.on("pageerror", lambda e: pg.errors.append(str(e)))
+        pg.goto(server + "/index.html?mock=1")
+        pg.wait_for_selector(".now .title")
+        yield pg
+        browser.close()
+
+
+def test_tabs_and_no_console_errors(page):
+    for tab, needle in [("src", "NAS LIBRARY"), ("dsp", "PRESET"), ("sys", "DISPLAY & IDLE"), ("now", "NOW PLAYING")]:
+        page.click(f"[data-tab={tab}]")
+        page.wait_for_timeout(350)
+        assert needle in page.inner_text("#view")
+    page.click("[data-tab=sys]")
+    page.get_by_text("DISPLAY & IDLE").click()
+    page.get_by_text("GLOW").locator("..").get_by_text(">").click()
+    page.wait_for_timeout(200)
+    assert page.evaluate("getComputedStyle(document.getElementById('app')).getPropertyValue('--glow-a')").strip() == "0.7"
+    assert page.errors == []
+
+
+def test_headphones_screen_and_poweroff_wake_swallow(page):
+    page.click("[data-tab=dsp]")
+    page.keyboard.press("h")
+    page.wait_for_timeout(400)
+    assert "HEADPHONE VOLUME" in page.inner_text("#view")
+    page.keyboard.press("h")
+    page.keyboard.press("o")
+    page.wait_for_timeout(600)
+    assert page.evaluate("document.body.dataset.power") == "off"
+    page.mouse.click(100, 400)  # first touch only wakes
+    page.wait_for_timeout(600)
+    assert page.evaluate("document.body.dataset.power") == "on"
+    assert page.errors == []

@@ -1,0 +1,19 @@
+[Unit]
+Description=CamillaDSP (Amber)
+Wants=sound.target
+After=sound.target
+
+[Service]
+User={{AMBER_USER}}
+SupplementaryGroups=audio
+# the loopback must exist before CamillaDSP opens it ("+" runs this as root)
+ExecStartPre=+/sbin/modprobe snd-aloop
+ExecStart=/usr/local/bin/camilladsp -p 1234 -a 127.0.0.1 -s {{AMBER_ROOT}}/data/camilladsp-statefile.yml
+Restart=on-failure
+RestartSec=2
+Nice=-10
+LimitRTPRIO=95
+LimitMEMLOCK=infinity
+
+[Install]
+WantedBy=multi-user.target

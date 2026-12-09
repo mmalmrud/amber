@@ -1,0 +1,12 @@
+# Python dependencies of the backend, installed into .venv by install.sh
+# (re-installed only when this file changes). Add new needs here. Exact pins: the
+# versions the code and tests were developed against.
+aiohttp==3.14.5
+PyYAML==6.0.4
+python-mpd2==3.1.1
+# evdev has no aarch64 wheel; pip builds it from source (python3-dev + build-essential)
+evdev==2.0.0; sys_platform == "linux"
+websocket-client==1.9.2
+# pycamilladsp is not on PyPI; this commit is the v3.0.0 tag (the release for CamillaDSP 3.x).
+# A commit hash, not the tag, so the pin cannot move.
+camilladsp @ git+https://github.com/HEnquist/pycamilladsp.git@15d9b7c434b8e795bcad25783b75d5354acdb840

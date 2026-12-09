@@ -1,0 +1,93 @@
+// NOW: title/artist/album, interpolated progress, cover dither, typewriter on track change.
+import { store } from '../store.js';
+import { h, mmss, pct, fmtDb } from '../dom.js';
+import { showCover } from '../dither.js';
+import { motion } from '../fx.js';
+
+export function createNow(ctx) {
+  const canvas = h('canvas', { width: 276, height: 276 });
+  const glyph = h('span', { class: 'glyph' }, '[>]'), srcLab = h('span');
+  const titleTxt = h('span'), cursor = h('i', { class: 'cursor off' });
+  const title = h('div', { class: 'title mq' }, titleTxt, cursor);
+  const artist = mq('artist'), album = mq('album');
+  const fill = h('i'), pg = h('div', { class: 'pg' }, fill);
+  const tl = h('span'), td = h('span');
+  const playBtn = h('button', { class: 'btn big on', onclick: () => ctx.cmd('transport.toggle').catch(() => {}) });
+  const volTxt = h('div', { class: 'volbox' });
+  const el = h('div', { class: 'now' },
+    h('div', { class: 'top' },
+      h('div', { class: 'cover' }, canvas),
+      h('div', { class: 'info' },
+        h('div', { class: 'lbl' }, glyph, ' NOW PLAYING · ', srcLab), title, artist.el, album.el, h('div', { class: 'spacer' }), pg,
+        h('div', { class: 'times' }, tl, td))),
+    h('div', { class: 'transport' },
+      h('button', { class: 'btn big', onclick: () => ctx.cmd('transport.prev').catch(() => {}) }, '<<'), playBtn,
+      h('button', { class: 'btn big', onclick: () => ctx.cmd('transport.next').catch(() => {}) }, '>>'),
+      h('div', { class: 'sp' }),
+      h('button', { class: 'btn big', onclick: () => ctx.cmd('volume.step', { steps: -1 }).catch(() => {}) }, '-'), volTxt,
+      h('button', { class: 'btn big', onclick: () => ctx.cmd('volume.step', { steps: 1 }).catch(() => {}) }, '+')));
+
+  function mq(cls) { const s = h('span'); return { el: h('div', { class: cls + ' mq' }, s), txt: s }; }
+  // Long text scrolls with a pause at each end (full motion), otherwise ellipsis.
+  function marquee(box, span) {
+    box.classList.remove('go', 'clip'); span.style.removeProperty('--dx');
+    if (!box.clientWidth) return;
+    const over = span.scrollWidth - box.clientWidth;
+    if (over <= 2) return;
+    if (motion() !== 'full') return box.classList.add('clip');
+    box.style.setProperty('--dx', -(over + 8) + 'px'); box.style.setProperty('--dur', Math.max(8, over / 40 + 6) + 's');
+    box.classList.add('go');
+  }
+  const setMq = (m, text) => { if (m.txt.textContent !== text) { m.txt.textContent = text; requestAnimationFrame(() => marquee(m.el, m.txt)); } };
+
+  let key = null, typeTimer = 0, coverUrl = undefined, duration = 0, lastClock = '';
+  function typeTitle(text, animate) {
+    clearTimeout(typeTimer); title.classList.remove('go', 'clip'); title.style.removeProperty('--dx');
+    const done = () => { requestAnimationFrame(() => marquee(title, titleTxt)); setTimeout(() => cursor.classList.add('off'), 2500); };
+    if (!animate || !text) { titleTxt.textContent = text; cursor.classList.add('off'); return done(); }
+    cursor.classList.remove('off'); let i = 0;
+    (function tick() { titleTxt.textContent = text.slice(0, ++i); if (i < text.length) typeTimer = setTimeout(tick, 38); else done(); })();
+  }
+
+  function position() {
+    const n = store.state?.now; if (!n) return 0;
+    let p = n.position || 0;
+    if (n.playing) {
+      const ua = n.updated_at > 1e11 ? n.updated_at / 1000 : n.updated_at;       // epoch s (or ms)
+      p += Math.abs(Date.now() / 1000 - ua) < 60 && ua > 1e9 ? Date.now() / 1000 - ua : (performance.now() - store.stateAt) / 1000;
+    }
+    return duration ? Math.min(p, duration) : p;
+  }
+  function tick() {
+    if (!store.state) return;
+    const p = position(), c = mmss(p) + '|' + duration;
+    fill.style.clipPath = `inset(0 ${100 - (duration ? pct(p, 0, duration) : 0)}% 0 0)`;
+    if (c !== lastClock) { lastClock = c; tl.textContent = mmss(p); td.textContent = duration ? mmss(duration) : '--:--'; }
+  }
+  setInterval(() => { if (el.isConnected && document.body.dataset.power !== 'off') tick(); }, 200);
+
+  let wasShown = false;
+  function update() {
+    const s = store.state; if (!s) return;
+    const shown = el.isConnected;
+    if (shown && !wasShown) requestAnimationFrame(() => { marquee(title, titleTxt); marquee(artist.el, artist.txt); marquee(album.el, album.txt); });
+    wasShown = shown;
+    const n = s.now, k = [n.title, n.artist, n.album, n.source].join('\u0001');
+    const animate = key !== null && motion() === 'full';
+    duration = n.duration || 0;
+    if (k !== key) {
+      key = k; typeTitle((n.title || 'NOTHING PLAYING').toUpperCase(), animate);
+      setMq(artist, (n.artist || '').toUpperCase()); setMq(album, (n.album || '').toUpperCase());
+      coverUrl = undefined;                       // force a cover redraw for the new track
+    }
+    if (n.cover_url !== coverUrl) { coverUrl = n.cover_url; showCover(canvas, coverUrl, animate); }
+    srcLab.textContent = (n.source || '--').toUpperCase();
+    glyph.textContent = n.playing ? '[>]' : '[||]';
+    glyph.className = 'glyph ' + (n.playing ? 'pulse' : 'paused');
+    playBtn.textContent = n.playing ? '||' : '>';
+    const v = s.volume;
+    volTxt.textContent = v.muted ? 'MUTE' : fmtDb(v.db);
+    tick();
+  }
+  return { sig: () => 'now', build: () => el, update };
+}

@@ -1,0 +1,96 @@
+"""Restart only what changed, record the install state, offer a reboot."""
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+
+from .context import Context
+
+
+def boot_id(ctx: Context) -> str:
+    try:
+        return ctx.target("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        return ""
+
+
+def read_state(ctx: Context) -> dict:
+    try:
+        return json.loads((ctx.data / "install-state.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def load_pending_reboot(ctx: Context):
+    """A reboot asked for by an earlier run still counts until the machine has rebooted."""
+    st = read_state(ctx)
+    if st.get("reboot_needed") and st.get("boot_id") == boot_id(ctx) and boot_id(ctx):
+        ctx.reboot_needed = True
+
+
+def git_rev(ctx: Context) -> str:
+    r = ctx.runner.run(["git", "rev-parse", "HEAD"], cwd=str(ctx.repo))
+    return r.out.strip() if r.rc == 0 and r.out.strip() else "unknown"
+
+
+def restart(ctx: Context) -> list[str]:
+    """Restart marked units. Returns descriptions (what happened, or would happen)."""
+    system = sorted(ctx.restart, key=lambda u: (u == "amber-backend.service", u))
+    user = sorted(ctx.user_restart)
+    if ctx.check or not ctx.live:
+        return []
+    changes = []
+    if ctx.target("/proc/modules").exists() and "snd_aloop" not in ctx.target("/proc/modules").read_text():
+        ctx.runner.run(["modprobe", "snd-aloop"], sudo=True)
+    for u in system:
+        r = ctx.runner.run(["systemctl", "restart", u], sudo=True)
+        changes.append(f"restarted {u}" if r.rc == 0 else f"could not restart {u}")
+        if r.rc != 0:
+            ctx.warn(f"restart {u} failed: {r.err.strip()}")
+    env = {"XDG_RUNTIME_DIR": f"/run/user/{ctx.uid}",
+           "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{ctx.uid}/bus"}
+    for u in user:
+        r = ctx.runner.run(["systemctl", "--user", "restart", u], env=env)
+        if r.rc != 0:
+            ctx.warn(f"user unit {u} not restarted (no user session yet; it starts at next login)")
+    return changes
+
+
+def write_state(ctx: Context, changed: bool):
+    prev = read_state(ctx)
+    rev = git_rev(ctx)
+    wanted_reboot = ctx.reboot_needed
+    if (not changed and prev.get("rev") == rev
+            and prev.get("reboot_needed") == wanted_reboot):
+        return
+    state = {
+        "rev": rev,
+        "previous_rev": prev.get("rev") if prev.get("rev") != rev else prev.get("previous_rev"),
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "reboot_needed": wanted_reboot,
+        "boot_id": boot_id(ctx),
+    }
+    path = ctx.data / "install-state.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w") as f:
+        json.dump(state, f, indent=2)
+        f.write("\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def offer_reboot(ctx: Context, no_prompt: bool) -> bool:
+    if not ctx.reboot_needed:
+        return False
+    print("A reboot is needed to finish (boot config, groups or EEPROM).")
+    if ctx.check or no_prompt or not ctx.interactive or ctx.yes or not ctx.live:
+        print("Reboot when convenient: sudo reboot")
+        return False
+    if input("Reboot now? [y/N] ").strip().lower() == "y":
+        ctx.runner.run(["systemctl", "reboot"], sudo=True)
+        return True
+    return False

@@ -1,0 +1,465 @@
+{
+  "schema_version": 1,
+  "keys": {
+    "output.mode": {
+      "type": "enum",
+      "ui": true,
+      "apply": "live",
+      "values": [
+        "sub_off",
+        "sub_mono",
+        "sub_stereo"
+      ],
+      "label": "Output mode",
+      "value_labels": {"sub_off": "STEREO", "sub_mono": "2.1 MONO SUB", "sub_stereo": "2.2 STEREO SUB"}
+    },
+    "sub.crossover_hz": {
+      "type": "number",
+      "ui": true,
+      "apply": "live",
+      "min": 40,
+      "max": 200,
+      "step": 5,
+      "unit": "Hz",
+      "label": "Sub crossover"
+    },
+    "sub.slope": {
+      "type": "enum",
+      "ui": true,
+      "apply": "live",
+      "values": [
+        12,
+        24
+      ],
+      "unit": "dB/oct",
+      "label": "Crossover slope"
+    },
+    "sub.level_db": {
+      "type": "number",
+      "ui": true,
+      "apply": "live",
+      "min": -20,
+      "max": 10,
+      "step": 0.5,
+      "unit": "dB",
+      "label": "Sub level"
+    },
+    "sub.delay_ms": {
+      "type": "number",
+      "ui": true,
+      "apply": "live",
+      "min": 0,
+      "max": 30,
+      "step": 0.1,
+      "unit": "ms",
+      "label": "Sub delay"
+    },
+    "sub.invert": {
+      "type": "bool",
+      "ui": true,
+      "apply": "live",
+      "label": "Sub polarity inverted"
+    },
+    "sub.bass_management": {
+      "type": "bool",
+      "ui": true,
+      "apply": "live",
+      "label": "High-pass mains at the crossover"
+    },
+    "room_correction.enabled": {
+      "type": "bool",
+      "ui": true,
+      "apply": "live",
+      "label": "Room correction"
+    },
+    "dsp.bypass": {
+      "type": "bool",
+      "ui": true,
+      "apply": "live",
+      "label": "DSP bypass (level matched)"
+    },
+    "dsp.preset": {
+      "type": "string",
+      "ui": true,
+      "apply": "live",
+      "label": "Preset"
+    },
+    "dsp.bands": {
+      "type": "list",
+      "ui": true,
+      "apply": "live",
+      "check": "eq_bands",
+      "label": "Parametric EQ (5 bands)"
+    },
+    "dsp.bass_db": {
+      "type": "number",
+      "ui": true,
+      "apply": "live",
+      "min": -10,
+      "max": 10,
+      "step": 0.5,
+      "unit": "dB",
+      "label": "Bass shelf"
+    },
+    "dsp.treble_db": {
+      "type": "number",
+      "ui": true,
+      "apply": "live",
+      "min": -10,
+      "max": 10,
+      "step": 0.5,
+      "unit": "dB",
+      "label": "Treble shelf"
+    },
+    "dsp.balance_db": {
+      "type": "number",
+      "ui": true,
+      "apply": "live",
+      "min": -12,
+      "max": 12,
+      "step": 0.5,
+      "unit": "dB",
+      "label": "Balance (+ = right)"
+    },
+    "dsp.presets": {
+      "type": "object",
+      "ui": false,
+      "apply": "live",
+      "label": "Preset definitions"
+    },
+    "vu.reference_db": {
+      "type": "number",
+      "ui": true,
+      "apply": "live",
+      "min": -30,
+      "max": -6,
+      "step": 1,
+      "unit": "dBFS",
+      "label": "Meter reference"
+    },
+    "vu.tap": {
+      "type": "enum",
+      "ui": true,
+      "apply": "live",
+      "values": [
+        "pre",
+        "post"
+      ],
+      "label": "Meter feed tap"
+    },
+    "audio.sample_rate": {
+      "type": "enum",
+      "ui": true,
+      "apply": "restart",
+      "values": [
+        44100,
+        48000,
+        96000
+      ],
+      "unit": "Hz",
+      "label": "Sample rate"
+    },
+    "audio.resampler": {
+      "type": "enum",
+      "ui": true,
+      "apply": "restart",
+      "values": [
+        "fast",
+        "balanced",
+        "high"
+      ],
+      "label": "Resampler quality"
+    },
+    "audio.dither": {
+      "type": "enum",
+      "ui": true,
+      "apply": "restart",
+      "values": [
+        "off",
+        "tpdf",
+        "shaped"
+      ],
+      "label": "Dither"
+    },
+    "audio.output_bits": {
+      "type": "enum",
+      "ui": true,
+      "apply": "restart",
+      "values": [
+        16,
+        24
+      ],
+      "label": "Output bit depth"
+    },
+    "audio.limiter_enabled": {
+      "type": "bool",
+      "ui": true,
+      "apply": "restart",
+      "label": "Final limiter"
+    },
+    "audio.limiter_db": {
+      "type": "number",
+      "ui": true,
+      "apply": "restart",
+      "min": -6,
+      "max": 0,
+      "step": 0.5,
+      "unit": "dBFS",
+      "label": "Limiter ceiling"
+    },
+    "audio.max_volume_db": {
+      "type": "number",
+      "ui": true,
+      "apply": "restart",
+      "min": -60,
+      "max": 0,
+      "step": 1,
+      "unit": "dB",
+      "label": "Max volume"
+    },
+    "audio.startup_volume_db": {
+      "type": "number",
+      "ui": true,
+      "apply": "restart",
+      "min": -80,
+      "max": 0,
+      "step": 1,
+      "unit": "dB",
+      "label": "Start volume"
+    },
+    "audio.volume_step_db": {
+      "type": "number",
+      "ui": true,
+      "apply": "live",
+      "min": 0.25,
+      "max": 3,
+      "step": 0.25,
+      "unit": "dB",
+      "label": "Encoder step"
+    },
+    "audio.min_volume_db": {
+      "type": "number",
+      "ui": false,
+      "apply": "live",
+      "min": -120,
+      "max": -40,
+      "unit": "dB",
+      "label": "Lowest volume"
+    },
+    "headphones.volume_cap_db": {
+      "type": "number",
+      "ui": true,
+      "apply": "live",
+      "min": -60,
+      "max": 0,
+      "step": 1,
+      "unit": "dB",
+      "label": "Headphone volume cap"
+    },
+    "headphones.start_db": {
+      "type": "number",
+      "ui": true,
+      "apply": "live",
+      "min": -80,
+      "max": 0,
+      "step": 1,
+      "unit": "dB",
+      "label": "Headphone start level"
+    },
+    "display.brightness": {
+      "type": "int",
+      "ui": true,
+      "apply": "live",
+      "min": 10,
+      "max": 100,
+      "step": 5,
+      "unit": "%",
+      "label": "Brightness"
+    },
+    "display.glow": {
+      "type": "enum",
+      "ui": true,
+      "apply": "live",
+      "values": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
+      "label": "Glow"
+    },
+    "display.scanlines": {
+      "type": "enum",
+      "ui": true,
+      "apply": "live",
+      "values": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
+      "label": "Scanlines"
+    },
+    "display.motion": {
+      "type": "enum",
+      "ui": true,
+      "apply": "live",
+      "values": [
+        "full",
+        "reduced",
+        "off"
+      ],
+      "label": "Motion"
+    },
+    "display.dim_after_min": {
+      "type": "enum",
+      "ui": true,
+      "apply": "live",
+      "values": [
+        0,
+        1,
+        2,
+        5,
+        10,
+        15
+      ],
+      "unit": "min",
+      "label": "Dim after"
+    },
+    "display.dim_level": {
+      "type": "enum",
+      "ui": true,
+      "apply": "live",
+      "values": [
+        10,
+        20,
+        35,
+        50,
+        70
+      ],
+      "unit": "%",
+      "label": "Dim level"
+    },
+    "display.off_after_min": {
+      "type": "enum",
+      "ui": true,
+      "apply": "live",
+      "values": [
+        0,
+        1,
+        5,
+        10,
+        20,
+        30,
+        60
+      ],
+      "unit": "min",
+      "label": "Screen off after"
+    },
+    "display.standby_after_min": {
+      "type": "enum",
+      "ui": true,
+      "apply": "live",
+      "values": [
+        0,
+        10,
+        30,
+        60,
+        120,
+        240
+      ],
+      "unit": "min",
+      "label": "Soft standby after"
+    },
+    "services.camilla_host": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "label": "CamillaDSP websocket host"
+    },
+    "services.camilla_port": {
+      "type": "int",
+      "ui": false,
+      "apply": "restart",
+      "min": 1,
+      "max": 65535,
+      "label": "CamillaDSP websocket port"
+    },
+    "services.mpd_host": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "label": "MPD host"
+    },
+    "services.mpd_port": {
+      "type": "int",
+      "ui": false,
+      "apply": "restart",
+      "min": 1,
+      "max": 65535,
+      "label": "MPD port"
+    },
+    "services.loopback_capture": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "label": "CamillaDSP capture device"
+    },
+    "hardware.dac_present": {
+      "type": "bool",
+      "ui": false,
+      "apply": "restart",
+      "label": "DAC fitted"
+    },
+    "hardware.dac_overlay": {
+      "type": "string",
+      "ui": false,
+      "apply": "reboot",
+      "label": "Device-tree overlay"
+    },
+    "hardware.dac_device": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "label": "ALSA playback device"
+    },
+    "hardware.channel_map": {
+      "type": "object",
+      "ui": false,
+      "apply": "restart",
+      "label": "DAC channel map (zero-based)"
+    },
+    "hardware.gpio.encoder_a": {
+      "type": "int",
+      "ui": false,
+      "apply": "reboot",
+      "min": 0,
+      "max": 27,
+      "label": "Encoder A (placeholder pin)"
+    },
+    "hardware.gpio.encoder_b": {
+      "type": "int",
+      "ui": false,
+      "apply": "reboot",
+      "min": 0,
+      "max": 27,
+      "label": "Encoder B (placeholder pin)"
+    },
+    "hardware.gpio.encoder_push": {
+      "type": "int",
+      "ui": false,
+      "apply": "reboot",
+      "min": 0,
+      "max": 27,
+      "label": "Encoder push (placeholder pin)"
+    },
+    "hardware.gpio.headphone_detect": {
+      "type": "int",
+      "ui": false,
+      "apply": "reboot",
+      "min": 0,
+      "max": 27,
+      "label": "Headphone detect (placeholder pin)"
+    }
+  }
+}

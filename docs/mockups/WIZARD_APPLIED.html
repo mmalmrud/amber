@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WIZARD APPLIED</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.f{font-family:'VT323',monospace;color:#FFB000;background:#000;position:relative;overflow:hidden;font-size:26px;line-height:1.1}
+.d{color:#B87800}
+.t{display:flex;gap:8px;padding:8px 12px;border-bottom:2px solid #5C3D00;align-items:center}
+button{font:inherit;font-size:28px;color:#FFB000;background:#000;border:2px solid #5C3D00;height:48px;min-width:96px;padding:0 16px}
+.a{background:#FFB000!important;color:#000!important;border-color:#FFB000!important}
+.r{display:flex;justify-content:space-between;align-items:center;height:64px;padding:0 16px;border:2px solid #5C3D00;font-size:30px}
+.w{height:64px;font-size:30px;border-color:#FFB000}
+.s{display:flex;gap:16px;font-size:24px}
+.s span{padding:0 8px}
+</style>
+</helmet>
+<div class="f" style="width:960px;height:544px;box-sizing:border-box">
+<div class="t"><button>NOW</button><button>SRC</button><button>DSP</button><button class="a">SYS</button><div style="flex:1"></div><span class="d">ROOM CORRECTION</span></div>
+<div style="padding:16px 24px"><div class="s"><span class="d">1 SETUP</span><span class="d">2 MEASURE</span><span class="d">3 DESIGN</span><span class="a">4 APPLY</span></div><div style="font-size:44px;margin-top:18px">CORRECTION APPLIED</div><div class="d">6 PEQ BANDS · BASS ONLY · SAVED AS A PRESET</div><div style="margin-top:18px;display:flex;flex-direction:column;gap:10px"><div class="r"><span>PRESET</span><span>ROOM CORRECTION</span></div><div class="r"><span>STATUS</span><span>ACTIVE</span></div></div><div style="display:flex;gap:12px;margin-top:18px"><button class="w">A/B BYPASS</button><button class="w">UNDO</button><button class="w a">DONE</button></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":960,"height":544}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

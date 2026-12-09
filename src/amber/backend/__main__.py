@@ -1,0 +1,46 @@
+"""python -m amber.backend [--host 127.0.0.1] [--port 8080] [--mock-hw]"""
+from __future__ import annotations
+
+import argparse
+import logging
+
+from aiohttp import web
+
+from amber import settings
+from amber.backend.app import create_app
+from amber.backend.camilla import CamillaClient, MockCamilla
+from amber.backend.controller import Controller
+from amber.backend.inputs import EvdevInputs, MockInputs
+from amber.backend.mpd import MockMpd, MpdService
+
+
+def build(mock: bool) -> Controller:
+    cfg = settings.effective()
+    svc = cfg["services"]
+    if mock:
+        ctrl = Controller(MockCamilla(), MockMpd(), poweroff=_log_poweroff)
+        ctrl.inputs = MockInputs(ctrl.on_input)
+    else:
+        ctrl = Controller(CamillaClient(svc["camilla_host"], svc["camilla_port"]), MpdService(svc["mpd_host"], svc["mpd_port"]))
+        ctrl.inputs = EvdevInputs(ctrl.on_input)
+    return ctrl
+
+
+async def _log_poweroff() -> None:
+    logging.getLogger("amber").warning("mock-hw: would run `systemctl poweroff`")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="python -m amber.backend")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--mock-hw", action="store_true", help="fake CamillaDSP, MPD and inputs (dev machines)")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    web.run_app(create_app(build(args.mock_hw), mock=args.mock_hw), host=args.host, port=args.port, print=None)
+
+
+if __name__ == "__main__":
+    main()

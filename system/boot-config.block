@@ -1,0 +1,17 @@
+# Managed by amber (edit system/boot-config.block in the repo, then re-run ./install.sh).
+# The existing file ends in conditional sections ([pi5] ...); [all] makes everything below unconditional.
+[all]
+# 4K-page kernel (Widevine needs it; Pi 5 defaults to the 16K kernel_2712.img). Only written when
+# /boot/firmware/kernel8.img exists, so a missing kernel can never leave the Pi unbootable.
+@kernel8 kernel=kernel8.img
+# HDMI audio and the on-board audio are not used: CamillaDSP drives the DAC directly.
+# The stock vc4-kms-v3d overlay line stays as it is (no second one here); PipeWire ignores the HDMI sinks (WirePlumber rule).
+dtparam=audio=off
+usb_max_current_enable=1
+# Power button on J2 wakes the Pi from halt by default; no line needed.
+# DAC overlay is only rendered when hardware.dac_present is true
+@dac dtoverlay={{dac_overlay}}
+# Encoder and push button: these overlays enable the GPIO pull-ups, so unconnected (floating) pins are harmless.
+dtoverlay=rotary-encoder,pin_a={{encoder_a}},pin_b={{encoder_b}},relative_axis=1
+dtoverlay=gpio-key,gpio={{push}},keycode=164,gpio_pull=up,label=amber-push
+dtoverlay=amber-hp-switch,gpio={{headphone}},gpio_pull=up

@@ -1,0 +1,8 @@
+# Amber kiosk: no bar, black background, one fullscreen Chromium.
+default_border none
+focus_follows_mouse no
+output * bg #000000 solid_color
+# 960x544 if the panel offers it; otherwise sway keeps the preferred mode.
+output HDMI-A-1 mode 960x544
+seat * hide_cursor 1000
+exec {{AMBER_HOME}}/.config/amber/shell.sh

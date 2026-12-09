@@ -1,0 +1,8 @@
+# Test tooling (not installed on the Pi): .venv/bin/pip install -r deps/requirements-dev.txt
+-r requirements.txt
+pytest==9.2.0
+pytest-asyncio==1.5.0
+# Optional: the browser tests (tests/shell, tests/e2e) are skipped without these.
+#   pip install playwright && playwright install chromium
+# If the download is blocked, point AMBER_CHROME at an installed Chrome/Chromium binary.
+# playwright

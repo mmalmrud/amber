@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DISPLAY AND IDLE</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.f{font-family:'VT323',monospace;color:#FFB000;background:#000;position:relative;overflow:hidden;font-size:26px;line-height:1.1}
+.d{color:#B87800}
+.t{display:flex;gap:8px;padding:8px 12px;border-bottom:2px solid #5C3D00;align-items:center}
+button{font:inherit;font-size:28px;color:#FFB000;background:#000;border:2px solid #5C3D00;height:48px;min-width:96px;padding:0 16px}
+.a{background:#FFB000!important;color:#000!important;border-color:#FFB000!important}
+.r{display:flex;justify-content:space-between;align-items:center;height:56px;padding:0 16px;border:2px solid #5C3D00;font-size:26px}
+.l{margin:0 0 6px;font-size:22px}
+.k{display:flex;flex-direction:column;gap:8px}
+</style>
+</helmet>
+<div class="f" style="width:960px;height:544px;box-sizing:border-box">
+<div class="t"><button>NOW</button><button>SRC</button><button>DSP</button><button class="a">SYS</button><div style="flex:1"></div><span class="d">DISPLAY &amp; IDLE</span></div>
+<div style="padding:16px 24px">
+<div style="display:flex;gap:24px">
+<div style="flex:1">
+<div class="d l">DISPLAY</div>
+<div class="k">
+<div class="r"><span>BRIGHTNESS</span><span>[███████░░░] 70%</span></div>
+<div class="r"><span>GLOW</span><span>&lt; MEDIUM &gt;</span></div>
+<div class="r"><span>SCANLINES</span><span>&lt; LOW &gt;</span></div>
+<div class="r"><span>MOTION</span><span>&lt; FULL &gt;</span></div>
+</div>
+</div>
+<div style="flex:1">
+<div class="d l">IDLE &amp; STANDBY</div>
+<div class="k">
+<div class="r"><span>DIM AFTER</span><span>&lt; 2 MIN &gt;</span></div>
+<div class="r"><span>DIM LEVEL</span><span>&lt; 35% &gt;</span></div>
+<div class="r"><span>SCREEN OFF AFTER</span><span>&lt; 10 MIN &gt;</span></div>
+<div class="r"><span>SOFT STANDBY AFTER</span><span>&lt; 30 MIN &gt;</span></div>
+</div>
+</div>
+</div>
+<div class="d" style="margin-top:14px;font-size:22px">CHANGES APPLY LIVE · ANY TOUCH OR ENCODER TURN WAKES THE SCREEN</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":960,"height":544}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

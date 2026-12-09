@@ -1,0 +1,21 @@
+#scan{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,var(--scan-a)) 0 1px,transparent 1px 3px)}
+#bright,#dim{position:absolute;inset:0;background:#000;pointer-events:none}
+#bright{opacity:var(--mask)}
+#dim{opacity:0;transition:opacity 1s}
+[data-power=dim] #dim{opacity:var(--dimmask)}
+[data-power=off] #screen{visibility:hidden}
+
+#vol{position:absolute;right:24px;bottom:24px;background:#000;border:2px solid var(--a);padding:8px 16px;font-size:28px;white-space:nowrap;opacity:0;transform:translateY(24px);pointer-events:none;transition:opacity .35s,transform .25s;z-index:5}
+#vol.show{opacity:1;transform:none;transition:opacity .1s,transform .2s}
+#toast{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);background:#000;border:2px solid var(--a);padding:8px 20px;opacity:0;pointer-events:none;transition:opacity .3s;z-index:5}
+#toast.show{opacity:1}
+
+@keyframes pon{0%{transform:scaleY(.005);opacity:1}55%{transform:scaleY(.01);opacity:1}100%{transform:none;opacity:1}}
+@keyframes poff{0%{transform:none;opacity:1}60%{transform:scaleY(.01);opacity:1}100%{transform:scaleY(.01) scaleX(.02);opacity:0}}
+#screen.pon{animation:pon .5s ease-out}
+#screen.poff{animation:poff .35s ease-in forwards}
+
+html[data-motion=reduced] *,html[data-motion=off] *{animation:none!important}
+html[data-motion=off] *{transition:none!important}
+html[data-motion=reduced] #vol{transform:none}
+html[data-motion=reduced] #tabhl{transition:none}

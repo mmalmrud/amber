@@ -1,0 +1,260 @@
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+
+import pytest
+
+from amber.installer import __main__ as main_mod
+from amber.installer import apt, boot_config, finish, preflight, system_files
+from amber.installer.context import StepError
+
+from installer_helpers import REAL_REPO, TRIXIE_CONFIG, snapshot
+
+
+def run(ctx, capsys):
+    rc = main_mod.run_steps(ctx, no_reboot_prompt=True)
+    return rc, capsys.readouterr().out
+
+
+def test_first_run_installs_then_second_run_changes_nothing(env, capsys):
+    rc, first = run(env.make(), capsys)
+    assert rc == 0 and "changed:" in first
+    assert (env.root / "usr/local/bin/camilladsp").read_bytes().startswith(b"\x7fELF")
+    assert (env.root / "etc/systemd/system/camilladsp.service").exists()
+
+    mark = len(env.runner.log)
+    before = snapshot(env.root, env.data)
+    rc, second = run(env.make(), capsys)
+    assert rc == 0
+    assert "changed" not in second and "would change" not in second
+    assert "nothing to do" in second
+    assert env.runner.mutating(mark) == []
+    assert snapshot(env.root, env.data) == before
+
+
+def test_check_changes_nothing(env, capsys):
+    mark = len(env.runner.log)
+    before = snapshot(env.root, env.data, env.tmp / "repo")
+    rc, out = run(env.make(check=True), capsys)
+    assert rc == 0 and "would change" in out and "changed:" not in out
+    assert env.runner.mutating(mark) == []
+    assert snapshot(env.root, env.data, env.tmp / "repo") == before
+
+
+def test_template_substitution(env, capsys):
+    run(env.make(), capsys)
+    unit = (env.root / "etc/systemd/system/amber-backend.service").read_text()
+    assert f"User=pi" in unit and f"{env.repo}/.venv/bin/python -m amber.backend" in unit
+    assert "/run/user/1000" in unit
+    for p in (env.root / "etc").rglob("*"):
+        if p.is_file():
+            assert "{{" not in p.read_text(), p
+    sway = (env.root / "home/pi/.config/sway/config").read_text()
+    assert "/home/pi/.config/amber/shell.sh" in sway and "{{" not in sway
+    shell = env.root / "home/pi/.config/amber/shell.sh"
+    assert f"--user-data-dir={env.repo}/data/chromium-profile" in shell.read_text()
+    assert shell.stat().st_mode & 0o111
+    assert "48000" in (env.root / "home/pi/.config/pipewire/pipewire.conf.d/50-amber-loopback.conf").read_text()
+    assert "music_directory    \"/home/pi/music\"" in (env.root / "home/pi/.config/mpd/mpd.conf").read_text()
+    assert (env.root / "home/pi/music").is_dir()
+
+
+def test_changed_unit_marks_only_its_service(env, capsys):
+    run(env.make(), capsys)
+    (env.root / "etc/systemd/system/camilladsp.service").write_text("stale")
+    mark = len(env.runner.log)
+    run(env.make(), capsys)
+    restarts = [c[-1] for c in env.runner.log[mark:] if c[:2] == ["systemctl", "restart"]]
+    assert restarts == ["camilladsp.service"]
+    assert ["systemctl", "daemon-reload"] in env.runner.log[mark:]
+
+
+def test_boot_block_replaced_wholesale_and_surroundings_kept(env, capsys):
+    cfg = env.root / "boot/firmware/config.txt"
+    original = "# top\ndtparam=i2c_arm=on\n# BEGIN amber\nstale=1\n# END amber\n[all]\nenable_uart=1\n"
+    cfg.write_text(original)
+    run(env.make(), capsys)
+    text = cfg.read_text()
+    assert text.startswith("# top\ndtparam=i2c_arm=on\n# BEGIN amber\n")
+    assert text.endswith("# END amber\n[all]\nenable_uart=1\n")
+    assert "stale=1" not in text
+    assert text.count("# BEGIN amber") == 1
+    assert "kernel=kernel8.img" in text
+    assert "dtoverlay=rotary-encoder,pin_a=17,pin_b=27,relative_axis=1" in text
+    assert "dtoverlay=gpio-key,gpio=22,keycode=164,gpio_pull=up" in text
+    assert "dtoverlay=amber-hp-switch,gpio=23" in text
+    assert (env.data / "backups/config.txt.pre-amber").read_text() == original
+
+    # backup is made once only
+    cfg.write_text("changed again\n")
+    run(env.make(), capsys)
+    assert (env.data / "backups/config.txt.pre-amber").read_text() == original
+    assert (env.root / "boot/firmware/overlays/amber-hp-switch.dtbo").exists()
+
+
+def test_boot_block_on_trixie_config(env, capsys):
+    cfg = env.root / "boot/firmware/config.txt"
+    run(env.make(), capsys)
+    text = cfg.read_text()
+    assert text.startswith(TRIXIE_CONFIG)
+    block = text[len(TRIXIE_CONFIG):].split("# BEGIN amber\n")[1]
+    assert block.startswith("# Managed by amber") and "\n[all]\n" in block.split("kernel=")[0]
+    assert "kernel=kernel8.img" in block and "dtparam=audio=off" in block
+    assert not any(l.startswith("dtoverlay=vc4") for l in block.splitlines())      # no second KMS overlay line
+
+
+def test_missing_kernel8_is_not_selected(env, capsys):
+    (env.root / "boot/firmware/kernel8.img").unlink()
+    rc, out = run(env.make(), capsys)
+    assert rc == 0 and "kernel8.img not found" in out
+    assert "kernel=" not in (env.root / "boot/firmware/config.txt").read_text()
+
+
+def test_wireplumber_disables_hdmi_audio_cards(env, capsys):
+    run(env.make(), capsys)
+    wp = (env.root / "home/pi/.config/wireplumber/wireplumber.conf.d/51-amber.conf").read_text()
+    assert 'device.name = "~alsa_card.*"' in wp and "device.disabled = true" in wp
+
+
+def test_dac_overlay_only_when_present(env, capsys):
+    cfg = env.root / "boot/firmware/config.txt"
+    run(env.make(), capsys)
+    assert "hifiberry" not in cfg.read_text()
+    env.settings.dac_present = True
+    run(env.make(), capsys)
+    assert "dtoverlay=hifiberry-dac8x\n" in cfg.read_text()
+    env.settings.dac_present = False
+    run(env.make(), capsys)
+    assert "hifiberry" not in cfg.read_text()
+
+
+def test_render_block_pins_from_settings():
+    tpl = (REAL_REPO / "system/boot-config.block").read_text()
+    out = boot_config.render_block(tpl, {"hardware": {"gpio": {"encoder_a": 5, "encoder_push": 6}}})
+    assert "pin_a=5,pin_b=27" in out and "gpio=6," in out
+
+
+def test_replace_block_appends_when_missing():
+    assert system_files.replace_block("a\n", "x") == "a\n\n# BEGIN amber\nx\n# END amber\n"
+    assert system_files.replace_block("", "x") == "# BEGIN amber\nx\n# END amber\n"
+
+
+def test_profile_hook_idempotent_and_prefers_existing_file(env, capsys):
+    prof = env.root / "home/pi/.profile"
+    prof.write_text("# mine\n")
+    run(env.make(), capsys)
+    run(env.make(), capsys)
+    text = prof.read_text()
+    assert text.startswith("# mine\n") and text.count("exec sway") == 1
+    assert not (env.root / "home/pi/.bash_profile").exists()
+
+
+def test_eeprom_applied_only_when_different_and_never_power_off_on_halt(env, capsys):
+    run(env.make(), capsys)
+    assert len(env.runner.eeprom_applied) == 1
+    applied = env.runner.eeprom_applied[0]
+    assert applied["PSU_MAX_CURRENT"] == "5000"
+    assert applied["POWER_OFF_ON_HALT"] == "0"           # untouched
+    assert applied["BOOT_ORDER"] == "0xf461"
+    run(env.make(), capsys)
+    assert len(env.runner.eeprom_applied) == 1
+
+
+def test_apt_installs_only_missing_with_one_update_and_alias(env):
+    entries = apt.parse((REAL_REPO / "deps/apt.txt").read_text())
+    names = {a for alts in entries for a in alts}
+    env.runner.installed = names - {"sway", "chromium", "chromium-browser"}
+    env.runner.unavailable = {"chromium"}
+    ctx = env.make()
+    assert apt.run(ctx)
+    installs = [c for c in env.runner.log if c[:2] == ["apt-get", "install"]]
+    assert len(installs) == 1 and installs[0][-2:] == ["sway", "chromium-browser"] or \
+        set(installs[0][-2:]) == {"sway", "chromium-browser"}
+    assert sum(1 for c in env.runner.log if c == ["apt-get", "update"]) == 1
+    mark = len(env.runner.log)
+    env.runner.installed |= {"chromium-browser"}
+    assert apt.run(env.make()) == []
+    assert env.runner.mutating(mark) == []
+
+
+def test_binary_checksum_mismatch_fails(env, capsys):
+    ctx = env.make()
+    def bad(url, dest):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"not the archive")
+    ctx.fetch = bad
+    rc, out = run(ctx, capsys)
+    assert rc == 1 and "sha256" in out
+    assert not (env.root / "usr/local/bin/camilladsp").exists()
+
+
+def test_binary_not_downloaded_again(env, capsys):
+    run(env.make(), capsys)
+    run(env.make(), capsys)
+    assert len(env.fetches) == 1
+
+
+def test_users_added_to_groups(env, capsys):
+    run(env.make(), capsys)
+    assert {"audio", "video", "input", "render", "gpio", "bluetooth"} <= env.runner.groups
+
+
+def test_preflight_fails_on_wrong_arch_and_warns_on_other_pi(env):
+    with pytest.raises(StepError):
+        preflight.run(env.make(machine="x86_64"))
+    (env.root / "proc/device-tree/model").write_bytes(b"Raspberry Pi 4 Model B\0")
+    ctx = env.make()
+    preflight.run(ctx)
+    assert any("not a Raspberry Pi 5" in w for w in ctx.warnings)
+    (env.root / "etc/os-release").write_text("ID=fedora\n")
+    with pytest.raises(StepError):
+        preflight.run(env.make())
+
+
+def test_yes_fails_on_required_answer_without_default(env, capsys):
+    env.settings.required = [{"key": "audio.speaker_model", "prompt": "Speakers?"}]
+    rc, out = run(env.make(yes=True), capsys)
+    assert rc == 1 and "audio.speaker_model" in out
+    rc, out = run(env.make(yes=True, answers={"audio.speaker_model": "pensil"}), capsys)
+    assert rc == 0 and ("audio.speaker_model", "pensil") in env.settings.set_calls
+
+
+def test_generated_config_change_marks_camilladsp(env, capsys):
+    run(env.make(), capsys)
+    (env.data / "generated/active.yml").unlink()
+    mark = len(env.runner.log)
+    run(env.make(), capsys)
+    restarts = [c[-1] for c in env.runner.log[mark:] if c[:2] == ["systemctl", "restart"]]
+    assert restarts == ["camilladsp.service"]
+
+
+def test_state_file_and_pending_reboot_survive_rerun(env, capsys, tmp_path):
+    run(env.make(), capsys)
+    state = json.loads((env.data / "install-state.json").read_text())
+    assert state["rev"] == "abc123" and state["reboot_needed"] is True
+    _, out = run(env.make(), capsys)
+    assert "reboot is needed" in out
+    (env.root / "proc/sys/kernel/random/boot_id").write_text("boot-2\n")
+    _, out = run(env.make(), capsys)
+    assert "reboot is needed" not in out
+
+
+def test_root_mode_runs_no_commands(env, capsys):
+    rc, out = run(env.make(live=False), capsys)
+    assert rc == 0
+    assert env.runner.mutating() == []
+    assert (env.root / "etc/systemd/system/camilladsp.service").exists()
+
+
+def test_core_missing_is_skipped(env, capsys, monkeypatch):
+    import amber.installer.settings_step as ss
+    monkeypatch.setattr(ss, "load_core", lambda ctx: None)
+    rc, out = run(env.make(), capsys)
+    assert rc == 0 and "core (amber.settings) not found" in out
+
+
+@pytest.mark.skipif(shutil.which("shellcheck") is None, reason="shellcheck not installed")
+def test_install_sh_shellcheck():
+    assert subprocess.run(["shellcheck", str(REAL_REPO / "install.sh")]).returncode == 0

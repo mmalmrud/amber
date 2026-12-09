@@ -1,0 +1,103 @@
+// Boot: link (real or mock), routing between tabs, rendering views, wiring effects and input.
+import { store } from './store.js';
+import { createLink } from './link.js';
+import { fmtDb } from './dom.js';
+import { focus } from './focus.js';
+import { bindControls } from './controls.js';
+import { applySettings, applyPower, fit, motion } from './fx.js';
+import { setupInput } from './input.js';
+import { createNow } from './screens/now.js';
+import { createSrc } from './screens/src.js';
+import { createDsp } from './screens/dsp.js';
+import { createSys } from './screens/sys.js';
+
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const TABS = ['now', 'src', 'dsp', 'sys'];
+const route = { tab: 'now', sub: null };
+const ui = { busy: false, afterBusy: null };
+
+const link = params.get('mock') && params.get('mock') !== '0' ? (await import('./mock.js')).createMock(store) : createLink(store);
+const toastEl = $('toast'); let toastT;
+const ctx = {
+  cmd: (n, a) => link.cmd(n, a),
+  go, home: () => go('now'), back: () => (route.sub ? go(route.tab) : go('now')),
+  toast(text) { toastEl.textContent = text; toastEl.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('show'), 2000); },
+};
+bindControls(ctx);
+const input = setupInput(ctx);
+link.onopen = () => input.resend();
+store.onEvent((name, d) => { if (name === 'toast') ctx.toast(String(d.text || '')); else if (name === 'volume') showVolume(); });
+
+const views = { now: createNow(ctx), src: createSrc(ctx), dsp: createDsp(ctx, route, ui), sys: createSys(ctx, route) };
+let lastSig = null;
+
+function render(force) {
+  if (!store.state) return;
+  const v = views[route.tab], sig = route.tab + '/' + route.sub + '/' + v.sig();
+  if (!force && sig === lastSig) { v.update?.(); return; }
+  if (ui.busy) { ui.afterBusy = () => render(); return; }
+  lastSig = sig;
+  const items = [], el = v.build(items), view = $('view');
+  if (view.firstChild !== el) view.replaceChildren(el);
+  v.update?.();
+  focus.set(items); input.sync();
+}
+ui.afterBusy = null;
+Object.defineProperty(ui, 'busy', { get() { return this._b; }, set(b) { this._b = b; if (!b && this.afterBusy) { const f = this.afterBusy; this.afterBusy = null; f(); } } });
+
+function go(tab, sub = null) {
+  const changedTab = tab !== route.tab;
+  if (changedTab) focus.reset();
+  else if (sub !== route.sub) focus.reset();
+  route.tab = tab; route.sub = sub;
+  $('tabhl').style.transform = `translateX(${TABS.indexOf(tab) * 136}px)`;
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  render(true);
+  if (changedTab && motion() === 'full' && document.body.dataset.power !== 'off') wipe();
+}
+function wipe() {
+  const w = $('wipe'), v = $('view');
+  w.animate([{ transform: 'translateX(0)', opacity: 1 }, { transform: 'translateX(954px)', opacity: 1 }, { transform: 'translateX(954px)', opacity: 0 }], { duration: 280, easing: 'ease-out' });
+  v.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 280, easing: 'ease-out' });
+}
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => go(b.dataset.tab, b.dataset.tab === route.tab ? null : null)));
+
+// Header status + volume overlay
+const out = $('st-out'), volEl = $('vol'); let volT;
+const volPct = () => { const v = store.state.volume; return Math.round((v.db - v.min_db) / (v.max_db - v.min_db) * 100); };
+function volText() { const v = store.state.volume; return v.muted ? 'MUTE' : `VOL [${'█'.repeat(Math.round(volPct() / 100 * 12)).padEnd(12, '░')}] ${fmtDb(v.db)}`; }
+function showVolume() {
+  if (!store.state) return;
+  volEl.textContent = volText(); volEl.classList.add('show');
+  clearTimeout(volT); volT = setTimeout(() => volEl.classList.remove('show'), 1500);
+}
+function header() {
+  const s = store.state;
+  $('st-link').hidden = store.connected;
+  if (!s) return;
+  $('st-clip').hidden = !s.dsp.clipped;
+  const t = `${s.output.headphones ? 'HEADPHONES' : s.output.label} · ${s.volume.muted ? 'MUTE' : 'VOL ' + fmtDb(s.volume.db)}`;
+  if (out.textContent !== t) out.textContent = t;
+  if (volEl.classList.contains('show')) volEl.textContent = volText();
+}
+
+let hp = null, started = false;
+store.sub(kind => {
+  if (kind === 'settings') applySettings();
+  if (kind === 'state') applyPower();
+  header();
+  const s = store.state; if (!s) return;
+  if (kind === 'state') {
+    if (hp !== null && s.output.headphones !== hp) {                  // plug/unplug: show or leave the HEADPHONES screen
+      if (s.output.headphones) route.tab === 'dsp' && !route.sub ? render(true) : go('dsp');
+      else if (route.tab === 'dsp') go('now');
+    } else if (hp === null && s.output.headphones) go('dsp');
+    hp = s.output.headphones;
+    if (route.sub === 'crossover' && s.output.mode === 'sub_off') go('dsp');
+  }
+  if (!started) { started = true; go(route.tab); } else render();
+});
+addEventListener('resize', fit); fit();
+applySettings();
+link.start();

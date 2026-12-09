@@ -1,0 +1,146 @@
+"""CamillaDSP websocket client (pycamilladsp is synchronous: calls run in a worker thread).
+
+Absence is normal (no Pi, CamillaDSP not started yet): every method returns quietly and
+`connected` is False; `ensure_connected()` retries. `MockCamilla` is a drop-in fake for dev/tests.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any
+
+try:                                   # optional: lets the backend start without it
+    import camilladsp as _cdsp
+except ImportError:                    # pragma: no cover
+    _cdsp = None
+
+log = logging.getLogger("amber.camilla")
+
+MAIN, AUX1, AUX2, AUX3 = 0, 1, 2, 3
+
+
+class CamillaClient:
+    def __init__(self, host: str = "127.0.0.1", port: int = 1234):
+        self.host, self.port = host, port
+        self.connected = False
+        self._client = _cdsp.CamillaClient(host, port) if _cdsp else None
+        self._lock = asyncio.Lock()
+        self._warned = False
+
+    async def _call(self, fn, *args, default=None):
+        """Run a blocking pycamilladsp call; on failure drop the connection and return default."""
+        if not self.connected or self._client is None:
+            return default
+        async with self._lock:
+            try:
+                return await asyncio.to_thread(fn, *args)
+            except Exception as e:    # websocket closed, CamillaDSP restarted, bad request...
+                log.warning("CamillaDSP call failed (%s); will reconnect", e)
+                self.connected = False
+                return default
+
+    async def ensure_connected(self) -> bool:
+        """Try to connect if not connected. Returns True only on a fresh (re)connect."""
+        if self.connected or self._client is None:
+            if self._client is None and not self._warned:
+                log.warning("pycamilladsp is not installed; running without CamillaDSP")
+                self._warned = True
+            return False
+        async with self._lock:
+            try:
+                await asyncio.to_thread(self._client.connect)
+            except Exception as e:
+                if not self._warned:
+                    log.info("CamillaDSP not reachable at %s:%s (%s); will keep trying", self.host, self.port, e)
+                    self._warned = True
+                return False
+        self.connected = True
+        self._warned = False
+        log.info("connected to CamillaDSP")
+        return True
+
+    async def set_config(self, cfg: dict) -> bool:
+        ok = await self._call(self._client.config.set_active, cfg, default=False)
+        return ok is not False
+
+    async def set_main_volume(self, db: float) -> None:
+        await self._call(self._client.volume.set_main_volume, db)
+
+    async def set_main_mute(self, on: bool) -> None:
+        await self._call(self._client.volume.set_main_mute, on)
+
+    async def set_fader(self, fader: int, *, db: float | None = None, mute: bool | None = None) -> None:
+        if db is not None:
+            await self._call(self._client.volume.set_volume, fader, db)
+        if mute is not None:
+            await self._call(self._client.volume.set_mute, fader, mute)
+
+    async def clipped_samples(self) -> int | None:
+        return await self._call(self._client.status.clipped_samples)
+
+    async def capture_rms_db(self) -> float | None:
+        levels = await self._call(self._client.levels.capture_rms)
+        return max(levels) if levels else None
+
+    async def state(self) -> str:
+        """running | idle | stopped | offline"""
+        st = await self._call(self._client.general.state, default=None)
+        if st is None:
+            return "offline"
+        name = getattr(st, "name", str(st)).upper()
+        return {"RUNNING": "running", "PAUSED": "idle", "INACTIVE": "idle", "STARTING": "idle"}.get(name, "stopped")
+
+    async def close(self) -> None:
+        if self._client is not None and self.connected:
+            self.connected = False
+            try:
+                await asyncio.to_thread(self._client.disconnect)
+            except Exception:
+                pass
+
+
+class MockCamilla:
+    """In-memory stand-in with the same async interface; records what was asked of it."""
+
+    def __init__(self):
+        self.connected = True
+        self.config: dict | None = None
+        self.configs_set = 0
+        self.main_db = -99.0
+        self.main_mute = False
+        self.faders: dict[int, dict[str, Any]] = {i: {"db": 0.0, "mute": False} for i in (AUX1, AUX2, AUX3)}
+        self.clipped = 0
+        self.rms_db = -120.0
+        self.proc_state = "running"
+
+    async def ensure_connected(self) -> bool:
+        return False
+
+    async def set_config(self, cfg: dict) -> bool:
+        self.config = cfg
+        self.configs_set += 1
+        return True
+
+    async def set_main_volume(self, db: float) -> None:
+        self.main_db = db
+
+    async def set_main_mute(self, on: bool) -> None:
+        self.main_mute = on
+
+    async def set_fader(self, fader: int, *, db: float | None = None, mute: bool | None = None) -> None:
+        if db is not None:
+            self.faders[fader]["db"] = db
+        if mute is not None:
+            self.faders[fader]["mute"] = mute
+
+    async def clipped_samples(self) -> int | None:
+        return self.clipped
+
+    async def capture_rms_db(self) -> float | None:
+        return self.rms_db
+
+    async def state(self) -> str:
+        return self.proc_state
+
+    async def close(self) -> None:
+        pass

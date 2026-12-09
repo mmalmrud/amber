@@ -1,0 +1,48 @@
+// Headphone-detect jack switch: gpio-keys reporting EV_SW (5) / SW_HEADPHONE_INSERT (2).
+// The stock gpio-key overlay can only report keys, hence this one.
+// Load: dtoverlay=amber-hp-switch,gpio=<pin>
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2835";
+
+	fragment@0 {
+		target = <&gpio>;
+		__overlay__ {
+			amber_hp_pins: amber_hp_pins@0 {
+				brcm,pins = <23>;
+				brcm,function = <0>;   // input
+				brcm,pull = <2>;       // pull up
+			};
+		};
+	};
+	fragment@1 {
+		target-path = "/";
+		__overlay__ {
+			amber_hp: amber-hp@0 {
+				compatible = "gpio-keys";
+				pinctrl-names = "default";
+				pinctrl-0 = <&amber_hp_pins>;
+				status = "okay";
+
+				amber_hp_sw: headphone {
+					label = "amber-headphone";
+					linux,input-type = <5>;    // EV_SW
+					linux,code = <2>;          // SW_HEADPHONE_INSERT
+					gpios = <&gpio 23 1>;      // active low
+					debounce-interval = <50>;
+				};
+			};
+		};
+	};
+
+	__overrides__ {
+		gpio       = <&amber_hp_sw>,"gpios:4",
+		             <&amber_hp>,"reg:0",
+		             <&amber_hp_pins>,"brcm,pins:0",
+		             <&amber_hp_pins>,"reg:0";
+		active_low = <&amber_hp_sw>,"gpios:8";
+		gpio_pull  = <&amber_hp_pins>,"brcm,pull:0";
+	};
+};

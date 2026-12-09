@@ -1,0 +1,11 @@
+[
+  {
+    "name": "camilladsp",
+    "version": "3.0.1",
+    "url": "https://github.com/HEnquist/camilladsp/releases/download/v3.0.1/camilladsp-linux-aarch64.tar.gz",
+    "sha256": "bba066f690fdfb3e97e749bf137b7563f09590ae583ae359c5be29d95eff7d50",
+    "member": "camilladsp",
+    "member_sha256": "105d471b12f44f5c1ab52eec1a4e1a6b49f17f8899fa1c85d29c0603b6ba7fdf",
+    "install_path": "/usr/local/bin/camilladsp"
+  }
+]

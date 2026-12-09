@@ -1,0 +1,65 @@
+// Canvas ordered-dither: image -> 3-level amber (black / dim / bright) with Bayer 8x8.
+const BAYER = (() => {
+  const m = [[0]];
+  let n = 1, cur = m;
+  while (n < 8) {
+    const next = [];
+    for (let y = 0; y < n * 2; y++) { next.push([]); for (let x = 0; x < n * 2; x++) {
+      const b = cur[y % n][x % n] * 4; next[y][x] = b + [[0, 2], [3, 1]][y >= n ? 1 : 0][x >= n ? 1 : 0]; } }
+    cur = next; n *= 2;
+  }
+  return cur;
+})();
+const DIM = [184, 120, 0], BRIGHT = [255, 176, 0];
+
+function placeholder() {                      // vinyl-ish pattern used when no cover
+  const c = document.createElement('canvas'); c.width = c.height = 140;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 140, 140); grad.addColorStop(0, '#555'); grad.addColorStop(1, '#111');
+  g.fillStyle = grad; g.fillRect(0, 0, 140, 140);
+  for (let r = 10; r < 70; r += 6) { g.strokeStyle = r % 12 ? '#ddd' : '#444'; g.lineWidth = 2; g.beginPath(); g.arc(70, 70, r, 0, 7); g.stroke(); }
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(70, 70, 9, 0, 7); g.fill();
+  return c;
+}
+
+function level(canvas, src, g) {
+  const t = document.createElement('canvas'); t.width = t.height = g;
+  const tc = t.getContext('2d', { willReadFrequently: true });
+  const sw = src.naturalWidth || src.width, sh = src.naturalHeight || src.height, s = Math.min(sw, sh);
+  tc.drawImage(src, (sw - s) / 2, (sh - s) / 2, s, s, 0, 0, g, g);
+  const img = tc.getImageData(0, 0, g, g), d = img.data;
+  for (let y = 0; y < g; y++) for (let x = 0; x < g; x++) {
+    const i = (y * g + x) * 4;
+    let l = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+    l = Math.pow(l, 0.9) * 2;                        // 0..2 -> three levels
+    const base = Math.floor(l), q = base + ((l - base) > (BAYER[y % 8][x % 8] + 0.5) / 64 ? 1 : 0);
+    const c = q >= 2 ? BRIGHT : q === 1 ? DIM : null;
+    d[i] = c ? c[0] : 0; d[i + 1] = c ? c[1] : 0; d[i + 2] = c ? c[2] : 0; d[i + 3] = 255;
+  }
+  tc.putImageData(img, 0, 0);
+  const cx = canvas.getContext('2d');
+  cx.imageSmoothingEnabled = false;
+  cx.drawImage(t, 0, 0, canvas.width, canvas.height);
+}
+
+let timer = 0, token = 0;
+// Render url (or placeholder) into canvas. progressive=true resolves coarse -> fine.
+export function showCover(canvas, url, progressive) {
+  clearTimeout(timer); const my = ++token;
+  const steps = progressive ? [14, 28, 56, 140] : [140];
+  const run = src => {
+    let i = 0;
+    const next = () => {
+      if (my !== token) return;
+      try { level(canvas, src, steps[i]); } catch { if (src !== ph) return run(ph); }
+      if (++i < steps.length) timer = setTimeout(next, 150);
+    };
+    next();
+  };
+  const ph = placeholder();
+  if (!url) return run(ph);
+  const img = new Image();
+  img.onload = () => my === token && run(img);
+  img.onerror = () => my === token && run(ph);
+  img.src = url;
+}

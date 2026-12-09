@@ -1,0 +1,48 @@
+// Display effects (glow/scanlines/brightness/motion) and power states.
+import { store } from './store.js';
+import { clamp } from './dom.js';
+
+const root = document.documentElement, $ = id => document.getElementById(id);
+const GLOW = { off: 0, low: .25, medium: .45, high: .7 }, SCAN = { off: 0, low: .12, medium: .22, high: .35 };
+const reducedPref = matchMedia('(prefers-reduced-motion: reduce)');
+let prevPower = null, driftTimer = 0;
+
+export const motion = () => root.dataset.motion || 'full';
+
+export function applySettings() {
+  const g = store.get('display.glow') ?? 'medium', s = store.get('display.scanlines') ?? 'low';
+  let m = store.get('display.motion') ?? 'full';
+  if (reducedPref.matches && m === 'full') m = 'reduced';
+  root.dataset.motion = m;
+  let b = store.get('display.brightness') ?? 100; if (b <= 1) b *= 100;
+  let dl = store.get('display.dim_level') ?? 35; if (dl <= 1) dl *= 100;
+  const st = $('app').style;
+  st.setProperty('--glow-a', GLOW[g] ?? .45);
+  st.setProperty('--scan-a', SCAN[s] ?? .12);
+  st.setProperty('--mask', 1 - clamp(b, 10, 100) / 100);      // software dim layer
+  st.setProperty('--dimmask', 1 - clamp(dl, 5, 100) / 100);
+}
+
+export function applyPower() {
+  const p = store.state?.display?.power || 'on';
+  if (p === prevPower) return;
+  const scr = $('screen'), was = prevPower; prevPower = p;
+  document.body.dataset.power = p;
+  scr.classList.remove('pon', 'poff');
+  clearInterval(driftTimer); $('shift').style.transform = '';
+  if (was !== null && motion() !== 'off') {
+    if (was === 'off' && p !== 'off') { void scr.offsetWidth; scr.classList.add('pon'); setTimeout(() => scr.classList.remove('pon'), 600); }
+    else if (p === 'off') { void scr.offsetWidth; scr.classList.add('poff'); }
+  }
+  if (p === 'off' && was === null) scr.classList.add('poff');
+  if (p === 'dim') driftTimer = setInterval(() => {            // burn-in care: drift a few px
+    $('shift').style.transform = `translate(${Math.round(Math.random() * 8 - 4)}px,${Math.round(Math.random() * 6 - 3)}px)`;
+  }, 20000);
+}
+export const isOff = () => (store.state?.display?.power || 'on') === 'off';
+
+// Fit the fixed 960x544 canvas into whatever viewport we have (1:1 on the real panel).
+export function fit() {
+  const s = Math.min(innerWidth / 960, innerHeight / 544);
+  $('stage').style.transform = `translate(${(innerWidth - 960 * s) / 2}px,${(innerHeight - 544 * s) / 2}px) scale(${s})`;
+}

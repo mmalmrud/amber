@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AMBER</title>
+<meta name="viewport" content="width=960, height=544">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/screens.css">
+<link rel="stylesheet" href="css/fx.css">
+</head>
+<body>
+<div id="stage"><div id="app">
+  <div id="screen"><div id="shift">
+    <header id="tabs">
+      <i id="tabhl"></i>
+      <button class="tab" data-tab="now">NOW</button>
+      <button class="tab" data-tab="src">SRC</button>
+      <button class="tab" data-tab="dsp">DSP</button>
+      <button class="tab" data-tab="sys">SYS</button>
+      <div id="status"><span id="st-link" hidden>NO LINK</span><span id="st-clip" hidden>CLIP</span><span id="st-out"></span></div>
+    </header>
+    <main id="content"><div id="view"></div><i id="wipe"></i></main>
+    <div id="vol"></div>
+    <div id="toast"></div>
+  </div></div>
+  <div id="scan"></div>
+  <div id="bright"></div>
+  <div id="dim"></div>
+</div></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

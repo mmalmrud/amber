@@ -1,0 +1,274 @@
+{
+  "output": {
+    "mode": "sub_off"
+  },
+  "sub": {
+    "crossover_hz": 80,
+    "slope": 24,
+    "level_db": 0.0,
+    "delay_ms": 0.0,
+    "invert": false,
+    "bass_management": true
+  },
+  "room_correction": {
+    "enabled": true
+  },
+  "dsp": {
+    "bypass": false,
+    "preset": "flat",
+    "bands": [
+      {
+        "freq": 60,
+        "gain_db": 0.0,
+        "q": 1.0
+      },
+      {
+        "freq": 250,
+        "gain_db": 0.0,
+        "q": 1.0
+      },
+      {
+        "freq": 1000,
+        "gain_db": 0.0,
+        "q": 1.0
+      },
+      {
+        "freq": 3500,
+        "gain_db": 0.0,
+        "q": 1.0
+      },
+      {
+        "freq": 10000,
+        "gain_db": 0.0,
+        "q": 1.0
+      }
+    ],
+    "bass_db": 0.0,
+    "treble_db": 0.0,
+    "balance_db": 0.0,
+    "presets": {
+      "flat": {
+        "bands": [
+          {
+            "freq": 60,
+            "gain_db": 0.0,
+            "q": 1.0
+          },
+          {
+            "freq": 250,
+            "gain_db": 0.0,
+            "q": 1.0
+          },
+          {
+            "freq": 1000,
+            "gain_db": 0.0,
+            "q": 1.0
+          },
+          {
+            "freq": 3500,
+            "gain_db": 0.0,
+            "q": 1.0
+          },
+          {
+            "freq": 10000,
+            "gain_db": 0.0,
+            "q": 1.0
+          }
+        ],
+        "bass_db": 0,
+        "treble_db": 0
+      },
+      "warm": {
+        "bands": [
+          {
+            "freq": 60,
+            "gain_db": 0.0,
+            "q": 1.0
+          },
+          {
+            "freq": 250,
+            "gain_db": 0.0,
+            "q": 1.0
+          },
+          {
+            "freq": 1000,
+            "gain_db": 0.0,
+            "q": 1.0
+          },
+          {
+            "freq": 3500,
+            "gain_db": 0.0,
+            "q": 1.0
+          },
+          {
+            "freq": 10000,
+            "gain_db": 0.0,
+            "q": 1.0
+          }
+        ],
+        "bass_db": 3,
+        "treble_db": -2
+      },
+      "bright": {
+        "bands": [
+          {
+            "freq": 60,
+            "gain_db": 0.0,
+            "q": 1.0
+          },
+          {
+            "freq": 250,
+            "gain_db": 0.0,
+            "q": 1.0
+          },
+          {
+            "freq": 1000,
+            "gain_db": 0.0,
+            "q": 1.0
+          },
+          {
+            "freq": 3500,
+            "gain_db": 0.0,
+            "q": 1.0
+          },
+          {
+            "freq": 10000,
+            "gain_db": 0.0,
+            "q": 1.0
+          }
+        ],
+        "bass_db": -1,
+        "treble_db": 3
+      },
+      "vocal": {
+        "bands": [
+          {
+            "freq": 60,
+            "gain_db": 0.0,
+            "q": 1.0
+          },
+          {
+            "freq": 250,
+            "gain_db": -1.5,
+            "q": 1.0
+          },
+          {
+            "freq": 1000,
+            "gain_db": 0.0,
+            "q": 1.0
+          },
+          {
+            "freq": 3500,
+            "gain_db": 2.5,
+            "q": 1.0
+          },
+          {
+            "freq": 10000,
+            "gain_db": 0.0,
+            "q": 1.0
+          }
+        ],
+        "bass_db": 0,
+        "treble_db": 0
+      },
+      "loudness": {
+        "bands": [
+          {
+            "freq": 60,
+            "gain_db": 0.0,
+            "q": 1.0
+          },
+          {
+            "freq": 250,
+            "gain_db": 0.0,
+            "q": 1.0
+          },
+          {
+            "freq": 1000,
+            "gain_db": -1.0,
+            "q": 1.0
+          },
+          {
+            "freq": 3500,
+            "gain_db": 0.0,
+            "q": 1.0
+          },
+          {
+            "freq": 10000,
+            "gain_db": 0.0,
+            "q": 1.0
+          }
+        ],
+        "bass_db": 4,
+        "treble_db": 3
+      }
+    }
+  },
+  "vu": {
+    "reference_db": -18,
+    "tap": "post"
+  },
+  "audio": {
+    "sample_rate": 48000,
+    "resampler": "balanced",
+    "dither": "tpdf",
+    "output_bits": 24,
+    "limiter_enabled": true,
+    "limiter_db": -1.0,
+    "max_volume_db": -6.0,
+    "startup_volume_db": -40.0,
+    "volume_step_db": 1.0,
+    "min_volume_db": -80.0
+  },
+  "headphones": {
+    "volume_cap_db": -20.0,
+    "start_db": -45.0
+  },
+  "display": {
+    "brightness": 70,
+    "glow": "medium",
+    "scanlines": "low",
+    "motion": "full",
+    "dim_after_min": 2,
+    "dim_level": 35,
+    "off_after_min": 10,
+    "standby_after_min": 30
+  },
+  "services": {
+    "camilla_host": "127.0.0.1",
+    "camilla_port": 1234,
+    "mpd_host": "127.0.0.1",
+    "mpd_port": 6600,
+    "loopback_capture": "hw:Loopback,1"
+  },
+  "hardware": {
+    "_comment": "GPIO pins are PLACEHOLDERS until the build is wired; check them against the real wiring before enabling the overlays in boot-config.",
+    "dac_present": false,
+    "dac_overlay": "hifiberry-dac8x",
+    "dac_device": "hw:sndrpihifiberry",
+    "channel_map": {
+      "mains": [
+        0,
+        1
+      ],
+      "vu": [
+        2,
+        3
+      ],
+      "sub": [
+        4,
+        5
+      ],
+      "headphones": [
+        6,
+        7
+      ]
+    },
+    "gpio": {
+      "encoder_a": 17,
+      "encoder_b": 27,
+      "encoder_push": 22,
+      "headphone_detect": 23
+    }
+  }
+}
