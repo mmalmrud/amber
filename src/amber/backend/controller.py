@@ -60,7 +60,7 @@ def percent_to_db(percent: float, min_db: float, max_db: float) -> float:
     return min_db + (max_db - min_db) * x ** 0.5
 
 
-DSP_KEYS = ("dsp.", "sub.", "output.", "vu.", "audio.", "room_correction.")
+DSP_KEYS = ("dsp.", "sub.", "output.", "vu.", "audio.", "room_correction.", "outputs.", "devices")
 
 
 class CommandError(Exception):
@@ -111,6 +111,9 @@ class Controller:
                                   "check_ok": None, "restart_pending": False}
         self.engine_interval_s = ENGINE_POLL_S
         self.inputs: Any = None
+        self.devices: Any = None                 # hardware.DeviceWatcher (or None: no hot-plug detection)
+        self._cards: list = []                   # the cards of its last scan
+        self._devices_seen = False               # the first scan only fills the registry, it does not toast
         self.clock = clock
         self.ramp_s, self.throttle_s, self.dsp_min_interval_s = ramp_s, throttle_s, dsp_min_interval_s
         self.persist_delay_s, self.poweroff_step_timeout_s = persist_delay_s, poweroff_step_timeout_s
@@ -174,6 +177,9 @@ class Controller:
                        asyncio.create_task(self._tick_loop())]
         if self.inputs is not None:
             self._tasks.append(asyncio.create_task(self.inputs.run()))
+        if self.devices is not None:
+            self.devices.on_change = self.on_devices
+            self._tasks.append(asyncio.create_task(self.devices.run()))
         if self.bluetooth is not None:
             self._tasks.append(asyncio.create_task(self._bluetooth_start()))
         if self.spotify is not None:
@@ -306,10 +312,79 @@ class Controller:
                         "online": getattr(self.spotify_web, "online", None),
                         "engine": {**engine_mod.with_days_left(self.engine_info), "enabled": self.spotify is not None}},
             "bluetooth": self._bt_state(),
+            "devices": self.devices_state(),
             "hardware": {"dac_present": bool(cfg["hardware"]["dac_present"]),
                          "encoder": bool(getattr(self.inputs, "encoder", False)),
                          "headphone_detect": bool(getattr(self.inputs, "headphone_detect", False))},
         }
+
+    def devices_state(self) -> list[dict]:
+        """The `devices` part of the snapshot: the registry (connected or not) plus every card that is present but not
+        registered (HDMI, the DAC8x's platform card, ...). Values of a present card come from its last scan, the rest from
+        the registry. `outputs` = the logical outputs routed to the device."""
+        cards = {c.id: c for c in self._cards}
+        routed: dict[str, list[str]] = {}
+        o = self.cfg["outputs"]
+        for name in (*settings.FIXED_OUTPUTS, *sorted(o["extra"])):
+            out = o[name] if name in settings.FIXED_OUTPUTS else o["extra"][name]
+            routed.setdefault(out["device"], []).append(name)
+        out_list = []
+        for did, d in self.cfg["devices"].items():
+            c = cards.get(did)
+            out_list.append({"id": did, "name": (c.name if c and d["role"] != "primary" else d["name"]), "card_id": c.card_id if c and d["role"] != "primary" else d["card_id"],
+                             "channels": (c.channels if c and c.channels and d["role"] != "primary" else d["channels"]),
+                             "rates": list(c.rates) if c and c.rates else list(d["rates"]),
+                             "formats": list(c.formats) if c and c.formats else list(d["formats"]),
+                             "connected": c is not None, "role": d["role"], "kind": d.get("kind") or (c.kind if c else "platform" if did.startswith("alsa:") else "usb"),
+                             "capture": bool(c and c.capture), "outputs": routed.get(did, [])})
+        for did, c in cards.items():
+            if did not in self.cfg["devices"]:
+                out_list.append({"id": did, "name": c.name, "card_id": c.card_id, "channels": c.channels, "rates": list(c.rates),
+                                 "formats": list(c.formats), "connected": True, "role": None, "kind": c.kind, "capture": c.capture,
+                                 "outputs": routed.get(did, [])})
+        return out_list
+
+    async def on_devices(self, cards: list, added: list, removed: list) -> None:
+        """DeviceWatcher callback. Registers new USB cards as unassigned extras, stamps last_seen, toasts when a device
+        that carries outputs (or the primary) goes away. Never touches outputs, the primary entry's card or channels,
+        or the running DSP chain: a missing extra only shows up as connected=false (its bridge is the later step)."""
+        self._cards = list(cards)
+        first = not self._devices_seen
+        self._devices_seen = True
+        reg = copy.deepcopy(self.cfg["devices"])
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.wall()))
+        used = {o["device"] for o in (self.cfg["outputs"][n] for n in settings.FIXED_OUTPUTS)} | {o["device"] for o in self.cfg["outputs"]["extra"].values()}
+        for c in cards:
+            d = reg.get(c.id)
+            if d is None:
+                if c.kind == "usb":
+                    reg[c.id] = {"name": c.name, "card_id": c.card_id, "channels": c.channels or 2, "rates": list(c.rates),
+                                 "formats": list(c.formats), "role": "extra", "last_seen": stamp, "kind": "usb"}
+                continue
+            if d["role"] != "primary":
+                live = {"name": c.name, "card_id": c.card_id, "channels": c.channels or d["channels"],
+                        "rates": list(c.rates) or d["rates"], "formats": list(c.formats) or d["formats"]}
+                d.update(live)
+            if first or c in added:
+                d["last_seen"] = stamp
+        for c in removed:
+            if c.id in reg:
+                reg[c.id]["last_seen"] = stamp
+                if c.id in used or reg[c.id]["role"] == "primary":
+                    self.toast(f"{reg[c.id]['name'].upper()} DISCONNECTED")
+        if not first:
+            for c in added:
+                if c.id in used:
+                    self.toast(f"{reg.get(c.id, {}).get('name', c.name).upper()} CONNECTED")
+        if reg != self.cfg["devices"]:
+            try:
+                settings.stage_value(self._user, "devices", reg, origin="cli")
+            except settings.SettingsError as e:
+                log.error("device registry not updated: %s", e)
+            else:
+                await self.after_setting("devices")
+                return
+        self.changed()
 
     def _bt_state(self) -> dict:
         """The `bluetooth` part of the state snapshot (the AVRCP player goes to `now`, not here)."""

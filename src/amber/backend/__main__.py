@@ -11,6 +11,7 @@ from amber.backend.app import create_app
 from amber.backend.bluetooth import BluetoothService, DbusFastBus, MockBluetooth
 from amber.backend.camilla import CamillaClient, MockCamilla
 from amber.backend.controller import Controller
+from amber.backend.hardware import DeviceWatcher
 from amber.backend.inputs import EvdevInputs, MockInputs
 from amber.backend.wm import Desktop
 from amber.backend.mpd import MockMpd, MpdService
@@ -33,6 +34,7 @@ def build(mock: bool) -> Controller:
                           desktop=Desktop(settings.effective),
                           spotify=SoloistClient("127.0.0.1", cfg["spotify"]["ws_port"]) if cfg["spotify"]["enabled"] else None)
         ctrl.inputs = EvdevInputs(ctrl.on_input)
+        ctrl.devices = DeviceWatcher(ctrl.on_devices)
     if cfg["bluetooth"]["enabled"]:
         # the live settings (ctrl.cfg), so bluetooth.pair_window_s changes apply to the next window
         ctrl.bluetooth = (MockBluetooth(ctrl.on_bluetooth_change, lambda: ctrl.cfg) if mock

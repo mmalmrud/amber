@@ -80,7 +80,7 @@ async def test_startup_applies_config_volume_and_speaker_gates(ctrl):
 
 async def test_snapshot_matches_contract(ctrl):
     s = ctrl.snapshot()
-    assert set(s) == {"version", "now", "volume", "output", "dsp", "display", "standby", "services", "spotify", "bluetooth", "hardware"}
+    assert set(s) == {"version", "now", "volume", "output", "dsp", "display", "standby", "services", "spotify", "bluetooth", "devices", "hardware"}
     assert set(s["now"]) == {"source", "title", "artist", "album", "duration", "position", "updated_at", "playing", "cover_url"}
     assert s["volume"] == {"db": -40.0, "min_db": -80.0, "max_db": -6.0, "muted": False, "output": "speakers"}
     assert s["output"] == {"mode": "sub_off", "headphones": False, "label": "STEREO"}
