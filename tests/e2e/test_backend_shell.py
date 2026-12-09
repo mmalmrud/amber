@@ -112,7 +112,7 @@ def test_tabs_and_header_in_db(page, backend):
         assert needle in page.inner_text("#view")
         shot(page, f"tab-{name}")
     vol = http(base, "/api/state")["volume"]["db"]
-    assert f"STEREO · VOL {vol:g} dB" in page.inner_text("#status")
+    assert f"STEREO · VOL {round(vol * 2) / 2:g} dB" in page.inner_text("#status")
 
 
 def test_volume_from_encoder(page, backend):
@@ -123,7 +123,7 @@ def test_volume_from_encoder(page, backend):
     wait_for(lambda: http(base, "/api/state")["volume"]["db"] == before + 3, "volume +3")
     page.wait_for_selector("#vol.show")
     page.wait_for_function("t => document.querySelector('#vol').innerText.includes(t) && document.querySelector('#status').innerText.includes(t)",
-                           arg=f"{before + 3:g} dB")
+                           arg=f"{round((before + 3) * 2) / 2:g} dB")
     shot(page, "volume-overlay")
     tab(page, "dsp")                                          # focusable screen: encoder is grabbed by the page
     page.wait_for_timeout(700)                                # the page sends input.grab after rendering
@@ -220,7 +220,7 @@ def test_headphones(page, backend):
     page.wait_for_selector("text=HEADPHONE VOLUME")
     st = http(base, "/api/state")
     assert st["output"]["headphones"] and st["volume"]["output"] == "headphones"
-    assert f"{st['volume']['db']:g} dB" in page.inner_text("#view")
+    assert f"{round(st['volume']['db'] * 2) / 2:g} dB" in page.inner_text("#view")
     shot(page, "headphones")
     http(base, "/mock/headphones?on=0", "POST")
     page.wait_for_selector("text=MOCK TRACK ONE")                # leaves the headphone screen, back on NOW

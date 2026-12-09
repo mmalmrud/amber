@@ -500,8 +500,8 @@ class Controller:
         if percent == 100 or self.spotify is None:
             return
         v = self.volume
-        db = percent_to_db(percent, v.min_db(), v.max_db())
-        log.info("Spotify volume %d%% -> %.1f dB", percent, db)
+        db = round(percent_to_db(percent, v.min_db(), v.max_db()) * 2) / 2      # 0.5 dB grid
+        log.info("Spotify volume %d%% -> %.1f dB (forwarded to CamillaDSP)", percent, db)
         await self.activity()
         await self.set_volume(db)
         await self.spotify.send("set_volume", volume=100)

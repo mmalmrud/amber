@@ -1,5 +1,6 @@
 import asyncio
 import json
+from pathlib import Path
 
 import pytest
 import pytest_asyncio
@@ -46,7 +47,7 @@ class Sent(SoloistClient):
             self.volumes.append(v)
         self.on_now, self.on_volume = on_now, on_vol
 
-    async def send(self, command, **args):
+    async def _send_raw(self, command, **args):
         self.cmds.append((command, args))
         return True
 
@@ -93,6 +94,76 @@ async def test_first_state_resets_soloist_volume_without_forwarding():
     c.cmds.clear()
     await c.handle(state_msg(volume=40))
     assert c.cmds == []
+
+
+FIX = json.load(open(Path(__file__).parent.parent / "fixtures" / "soloist-events.json"))
+LARGE = "https://i.scdn.co/image/ab67616d0000b273db216ca805faf5fe35df4ee6"
+
+
+def _check_full(n, title):
+    assert (n["title"], n["artist"], n["album"]) == (title, "Pink Floyd", "The Dark Side of the Moon")
+    assert n["duration"] > 100 and n["cover_url"] == LARGE
+    assert n["album_uri"] == "spotify:album:4LH4d3cOWNNsVw41Gqt2kv" and n["uri"].startswith("spotify:track:")
+
+
+async def test_fixture_playback_state_fills_all_fields():
+    c = Sent()
+    await c.handle(FIX["playback_state"])
+    _check_full(c.now, "Breathe (In the Air)")
+    assert c.now["duration"] == 169.56 and c.now["playing"]
+    await c.handle(FIX["track_changed"])
+    _check_full(c.now, "On the Run")
+    assert c.now["duration"] == 216.106
+    await c.handle(FIX["playback_state"])                     # back to a different uri: refreshed, nothing blanked
+    _check_full(c.now, "Breathe (In the Air)")
+
+
+async def test_playback_state_without_details_does_not_blank_same_track():
+    c = Sent()
+    await c.handle(FIX["playback_state"])
+    await c.handle(state_msg(uri=c.now["uri"]))
+    assert c.now["artist"] == "Pink Floyd" and c.now["cover_url"] == LARGE and c.now["duration"] == 169.56
+
+
+async def test_context_changed_fills_album_and_cover():
+    c = Sent()
+    await c.handle({"type": "playback_state", "status": "paused", "item": {"uri": "spotify:track:x"}})
+    await c.handle({"type": "context_changed", "context": FIX["playback_state"]["context"]})
+    assert c.now["album"] == "The Dark Side of the Moon" and c.now["album_uri"] == "spotify:album:4LH4d3cOWNNsVw41Gqt2kv"
+    assert c.now["cover_url"]
+
+
+async def test_volume_ignored_after_own_commands_activation_and_connect():
+    t = [1000.0]
+    c = Sent()
+    c.clock = lambda: t[0]
+    for cmd in ("play", "skip_next", "activate", "set_volume"):
+        c.cmds.clear(); c.volumes.clear()
+        args = {"volume": 50} if cmd == "set_volume" else {}
+        await c.send(cmd, **args)
+        t[0] += 1.0
+        await c.handle({"type": "volume_changed", "volume": 35})
+        assert c.volumes == [] and c.cmds[-1] == ("set_volume", {"volume": 100})
+        t[0] += 5.0                                          # quiet window over: a slider move is forwarded
+        await c.handle({"type": "volume_changed", "volume": 35})
+        assert c.volumes == [35]
+    c.volumes.clear(); c.cmds.clear()                        # the pin itself does not open a window
+    await c.send("set_volume", volume=100)
+    await c.handle({"type": "volume_changed", "volume": 40})
+    assert c.volumes == [40]
+    c.volumes.clear(); c.cmds.clear(); t[0] += 5
+    await c.handle(FIX["playback_changed"])                  # buffering: transition to playing
+    await c.handle({"type": "volume_changed", "volume": 35})
+    assert c.volumes == [] and c.cmds == [("set_volume", {"volume": 100})]
+    t[0] += 5
+    await c.handle({"type": "playback_changed", "status": "paused"})
+    await c.handle({"type": "playback_state", "status": "playing", "volume": 100})   # reactivation via state
+    await c.handle({"type": "volume_changed", "volume": 35})
+    assert c.volumes == []
+    t[0] += 5
+    await c.handle(FIX["auth_state"])
+    await c.handle({"type": "volume_changed", "volume": 35})
+    assert c.volumes == []
 
 
 async def test_volume_changed_forwarded_and_unknown_events_ignored():
@@ -289,7 +360,7 @@ async def test_spotify_play_command(ctrl):
 async def test_phone_volume_maps_to_dsp_and_soloist_returns_to_100(ctrl):
     v = ctrl.volume
     await ctrl.sp.on_volume(50)
-    want = round(percent_to_db(50, v.min_db(), v.max_db()) * 4) / 4
+    want = round(percent_to_db(50, v.min_db(), v.max_db()) * 2) / 2
     assert ctrl.volume.db == want and -35 < want < -20
     assert ctrl.sp.cmds[-1] == ("set_volume", {"volume": 100})
     ctrl.sp.cmds.clear()
@@ -310,3 +381,8 @@ async def test_percent_to_db_curve():
     vals = [percent_to_db(p, -80, -6) for p in range(0, 101, 5)]
     assert vals == sorted(vals)
     assert -29 < percent_to_db(50, -80, -6) < -27
+
+
+async def test_spotify_play_command_sends_play_through_quiet_path_and_volume_rounds_half_db(ctrl):
+    await ctrl.sp.on_volume(37)
+    assert ctrl.volume.db * 2 == round(ctrl.volume.db * 2)

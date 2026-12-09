@@ -35,5 +35,5 @@ export function fmtValue(sc, v) {
   }
   return pretty(v);
 }
-// Volume is always shown in dB, e.g. "-32 dB" (quarter-dB grid: at most 2 decimals).
-export const fmtDb = db => `${Math.round(db * 100) / 100} dB`;
+// Volume is always shown in dB rounded to 0.5, e.g. "-36.5 dB".
+export const fmtDb = db => `${Math.round(db * 2) / 2} dB`;
