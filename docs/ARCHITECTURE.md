@@ -179,7 +179,10 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service is off (`bluetooth.enabled` false) or BlueZ is absent, and count as activity (wake the screen).
 | `settings.set` | `{key, value}` | origin `ui`; reply result = apply level |
 | `dsp.bypass` | `{on}` | level-matched bypass |
-| `dsp.preset` | `{name}` | |
+| `dsp.preset` | `{name}` | apply a preset (built-in or saved): bands, bass, treble |
+| `dsp.preset_save` | `{name}` | save the current bands, bass and treble as a preset (result `{name, replaced}`; the name is normalised to the stored form) and select it; see "DSP screen and apply strategy" |
+| `dsp.preset_delete` | `{name}` | delete a saved preset (result `{name}`); the current preset becomes `custom` if it was that one |
+| `dsp.clip_reset` | | zero the clip counter (ours and CamillaDSP's) |
 | `display.wake` / `display.sleep` | | |
 | `input.grab` | `{on}` | when on, encoder rotate/push go to the page as events instead of volume/play-pause |
 | `app.home` | | hide the keyboard, focus the shell window (encoder long-press does the same; also closes the sign-in window's focus) |
@@ -195,7 +198,8 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
           "updated_at":0,"playing":false,"cover_url":null},
   "volume": {"db":-30.0,"min_db":-80.0,"max_db":0.0,"muted":false,"output":"speakers"},
   "output": {"mode":"sub_off","headphones":false,"label":"STEREO"},
-  "dsp": {"bypass":false,"preset":"flat","clipped":false,"headroom_db":0.0,"state":"running"},
+  "dsp": {"bypass":false,"preset":"flat","clipped":false,"clip":{"count":0,"last_at":null},"user_presets":[],
+          "headroom_db":0.0,"state":"running"},
   "display": {"power":"on"},
   "standby": false,
   "spotify": {"signed_in":false,"display_name":null,"needs_reauth":false,"auth":"signed_out","online":null,
@@ -343,6 +347,89 @@ Public API (all methods are quiet and return False/None when BlueZ is absent; no
   Tests: `tests/backend/test_bluetooth_controller.py`, `tests/shell/test_shell_bluetooth.py`.
 - **Stacking**: `#screen` has `isolation:isolate` so its z-indexed children (tabs, volume overlay, toast, sheets) stay under `#scan`, `#bright` and `#dim` (brightness and idle dim cover the tabs too).
 - **Installer**: the WirePlumber 0.4 Lua config (`main.lua.d/51-amber.lua`) is installed on Bookworm only; on newer releases (WirePlumber 0.5 warns about the directory) the installer removes that exact file.
+
+## DSP screen and apply strategy (milestone 4)
+
+Every DSP control (bands, bass, treble, balance, bypass, preset, output mode, crossover/sub, VU) is an ordinary setting.
+`after_setting` re-renders the CamillaDSP config (`camilla_gen.render`) and `apply_dsp` sends it with `set_config`
+(pycamilladsp `config.set_active`, no file reload). Measured in `docs/spikes/outputs-spike.md` section 1: with an identical `devices:`
+section CamillaDSP 3.0.1 rebuilds the pipeline in place (5-30 ms, logs "Rebuilding pipeline", devices stay open, state stays RUNNING,
+faders survive); anything under `devices:` reopens the devices (about 1 s STARTING, about 0.1 s of silence).
+
+`apply_dsp` has three paths, chosen by comparing the freshly rendered config with the **last config we sent** (`_applied`, never with
+`config.active()`: that one is normalised and never `==`):
+
+| situation | what happens |
+|---|---|
+| rendered config equals the last one sent (e.g. a preset name change, a setting with no audio effect, the same value twice) | skipped: nothing is sent, `dsp_stats.skipped` += 1 |
+| only filters / mixers / pipeline changed (EQ, balance, bypass, crossover, sub, output mode, VU trim) | in place: one `set_config`, the levels are NOT touched (faders survive); only the VU compensation fader is re-set |
+| anything under `devices:` changed (sample rate, device, chunksize, volume limit, rate adjust...) | restart path: main mute first (wait for the fader ramp), `set_config`, then `apply_levels` re-asserts gates, volume, VU compensation and unmutes last |
+
+* **Coalescing.** `schedule_dsp` sends at most every `dsp_min_interval_s` (default 0.1 s = 10/s; leading edge immediately, the rest of a burst
+  collapses into one trailing send that reads the latest settings, so the final value always goes out). The shell's band slider sends every
+  90 ms while dragging and flushes the final value on pointer-up; encoder steps go out per detent and are coalesced by the backend.
+* **Latency.** Every `set_config` is timed and logged at debug (`set_config inplace: 12.3 ms`, or `restart`); `dsp_stats` (sent, skipped,
+  restarts, ducks, last_ms) is kept on the controller (not in the state snapshot).
+* **Rejected configs** are reported once (toast `DSP CONFIG REJECTED`), the previous config keeps running.
+
+### Clicks and what is done about them
+
+CamillaDSP applies gain changes abruptly, and a pipeline rebuild creates the filters fresh: Biquad delay lines start at zero, a Gain filter
+jumps. Sources of clicks and the choices made:
+
+| change | click risk | choice |
+|---|---|---|
+| band gain / frequency drag, bass, treble | small: the changed biquads restart from zero state (a faint tick on loud low-frequency material) | accepted: ducking on every drag step would be worse than the tick; the 10/s limit bounds it |
+| preamp (headroom) and balance (Gain filters) | a step of up to 0.1 dB (headroom) or 0.5 dB (balance) | accepted; Volume faders are the only ramped gain and Main + Aux1..3 are taken (Aux4 stays free for the outputs work) |
+| bypass on/off, preset change, output mode change | the whole EQ appears or disappears at once | **duck**: while audio is playing the main fader is muted (its 150 ms ramp), the config is sent, then the mute is released after a short settle (ramp up). Only the *mute flag* is used, never the volume, so the user's volume is untouched and the restore follows the user's current mute/standby state; the levels lock serialises it with headphone switching. Skipped when nothing plays (`_audio_until`), when muted, or in standby. Costs about 0.3 s of reduced level per toggle |
+| device-level change (rate, chunksize...) | the devices restart anyway (about 1 s, 0.1 s silence) | muted first, levels re-asserted after, unmuting last |
+
+### Headroom and clipping
+
+`camilla_gen.headroom_db` = the largest boost of the **combined** response of the 5 bands plus the bass and treble shelves over
+20 Hz..20 kHz (400 log-spaced points, at the configured sample rate), rounded up to 0.1 dB; the preamp is `-headroom`. Cuts and balance
+(attenuation only) need none. Bypass removes the EQ but keeps the preamp (level matched). Tests cover shelves alone, shelves plus bands
+and the maximum settings (`tests/backend/test_dsp_apply.py`).
+
+`state.dsp.clip = {count, last_at}`: samples CamillaDSP reports clipped (`status.clipped_samples`, polled with the other DSP status) summed since the
+backend started or the last `dsp.clip_reset`; `last_at` is the epoch second of the poll that saw the last new ones (`null` = none). A
+counter that goes backwards (CamillaDSP restarted) is taken as a fresh count. `state.dsp.clipped` (bool, 3 s hold) stays for the header
+`CLIP` chip. `dsp.clip_reset` zeroes both ours and CamillaDSP's counter. The DSP screen shows `HEADROOM x dB` and `CLIP: NONE` /
+`CLIP: n · LAST 5S AGO` with a RESET button.
+
+### Presets
+
+A preset is `{bands, bass_db, treble_db}`: **balance and the `sub` block are not part of a preset** (balance is a room/seat setting, the
+sub block belongs to the installation), and `dsp.bypass` is not either. Built-ins live in `config/defaults.json` (`dsp.presets`) and are
+never copied to `settings.json`; saved presets are stored as `dsp.presets` overrides holding only the saved ones (deep merge adds them
+after the built-ins, so the arrows go built-ins first). `state.dsp.user_presets` lists the saved names (the deletable ones).
+
+* `dsp.preset_save {name}`: the name is trimmed, runs of spaces collapse, it is uppercased; allowed: 1-16 characters of `A-Z 0-9 space . + - _`
+  (the glyphs the panel font has), starting with a letter or digit. A name equal (case-insensitively) to a built-in is refused ("is a
+  built-in preset and cannot be overwritten"); replacing one of your own is fine; at most 20 saved presets. Saves the current bands, bass and
+  treble and selects it.
+* `dsp.preset_delete {name}`: only saved presets; built-ins are refused; unknown names are an error.
+* Both stage `dsp.presets` and `dsp.preset` on a copy of the overrides, validate both (`check: presets` in the schema), then swap the copy in:
+  all or nothing, one debounced persist. `dsp.presets` stays `ui: false` (`settings.set` cannot write it).
+
+### DSP screen
+
+Top row: preset arrows, SAVE AS, DELETE, bypass; left the five bands (64 px wide bars), right bass, treble, balance, headroom/clip with RESET
+and CROSSOVER / SUB. Focus order for the encoder is that order (preset, SAVE AS, DELETE, bypass, bands 1-5, bass, treble, balance, RESET,
+crossover). Every control is drawn from the live state and settings, so another client's change shows at once (a drag in progress defers
+the redraw until pointer-up). With bypass on the bands and shelves are dimmed ("BYPASS: EQ AND SHELVES OFF"; balance still applies); in stereo
+mode CROSSOVER / SUB is dimmed with `N/A: STEREO`; DELETE is dimmed for built-ins and `custom` (tapping says why).
+SAVE AS opens a sheet at the top of the screen (so the on-screen keyboard never covers it) with a name field, filled with the next free
+`CUSTOM n` and selected; the keyboard comes up with the focus exactly as in search. Enter or SAVE sends `dsp.preset_save`; errors stay in the sheet.
+DELETE asks first (CANCEL / DELETE sheet). While a sheet is open the screen underneath is not redrawn; leaving the tab closes it.
+
+### Measurement cases (`tools/measure/run_cases.py`)
+
+`cases.json` lists the cases (flat reference, each band +-6 dB, bass/treble/balance +-6 dB, bypass level match, each built-in preset,
+sub_mono / sub_stereo on the sub pair); the runner sets them through the backend WebSocket, plays one low-level sweep sequence through the
+main chain, records the USB CODEC (`arecord -D hw:CARD=CODEC,DEV=0 -f S16_LE -r 48000 -c 2`), and compares the case (minus the flat
+reference, which cancels the analog path) with `camilla_gen.response_db`, the response computed from the same biquad coefficients
+`render()` emits. See `tools/measure/README.md` section 5. `--dry-run` prints the plan without touching anything.
 
 ## Safety and robustness notes
 
