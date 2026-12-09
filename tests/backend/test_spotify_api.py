@@ -659,7 +659,8 @@ async def test_scopes_and_needs_reauth(fake, env, env_file):
 
 
 @pytest.mark.asyncio
-async def test_player_calls_and_device_cache(fake, env, env_file):
+async def test_player_calls_and_device_cache(fake, env, env_file, monkeypatch):
+    monkeypatch.setattr(sa, "SHUFFLE_REAPPLY_DELAY", 0)
     w = make_web(fake, env)
     try:
         await sign_in(w, fake)
@@ -669,11 +670,13 @@ async def test_player_calls_and_device_cache(fake, env, env_file):
         assert fake.player_calls == [
             ("PUT", "/v1/me/player/shuffle", {"state": "false", "device_id": "dev1"}, None),
             ("PUT", "/v1/me/player/play", {"device_id": "dev1"}, {"context_uri": "spotify:playlist:pl1", "offset": {"uri": "spotify:track:t2"}}),
+            # starting a context re-applies Spotify's remembered shuffle, so shuffle is set again after play
+            ("PUT", "/v1/me/player/shuffle", {"state": "false", "device_id": "dev1"}, None),
             ("PUT", "/v1/me/player/play", {"device_id": "dev1"}, {"uris": ["spotify:track:t9"]}),
             ("POST", "/v1/me/player/queue", {"uri": "spotify:track:t5", "device_id": "dev1"}, None)]
         assert sum(1 for p, _ in fake.api_calls if p == "/v1/me/player/devices") == 1        # cached
         await w.play("Amber", context_uri="spotify:album:al1", shuffle=True)
-        assert fake.player_calls[-2][2]["state"] == "true"
+        assert fake.player_calls[-3][2]["state"] == "true" and fake.player_calls[-1][2]["state"] == "true"
     finally:
         await w.close()
 

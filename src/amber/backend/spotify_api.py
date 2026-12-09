@@ -27,6 +27,7 @@ import aiohttp
 from amber import jsonio, paths
 
 log = logging.getLogger("amber.spotify_api")
+SHUFFLE_REAPPLY_DELAY = 0.6  # seconds after PUT play before re-setting shuffle (tests patch this to 0)
 
 AUTHORIZE_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
@@ -590,6 +591,11 @@ class SpotifyWeb:
                 await self.player(device_name, "PUT", "/me/player/play", None, {**body, "offset": fallback_offset})
             else:
                 raise
+        if shuffle is not None:
+            # Verified on the device: starting a context re-applies Spotify's remembered shuffle state, so the
+            # PUT before play is not enough. Set it again once playback has started (the current track is kept).
+            await asyncio.sleep(SHUFFLE_REAPPLY_DELAY)
+            await self.player(device_name, "PUT", "/me/player/shuffle", {"state": "true" if shuffle else "false"})
 
     async def queue(self, device_name: str, uri: str) -> None:
         await self.player(device_name, "POST", "/me/player/queue", {"uri": uri})
