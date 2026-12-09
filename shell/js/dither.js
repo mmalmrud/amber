@@ -13,7 +13,21 @@ const BAYER = (() => {
 })();
 const DIM = [184, 120, 0], BRIGHT = [255, 176, 0];
 
-function placeholder() {                      // vinyl-ish pattern used when no cover
+function phonePlaceholder() {                 // Bluetooth source: AVRCP carries no cover, so a phone with radio waves
+  const c = document.createElement('canvas'); c.width = c.height = 140;
+  const g = c.getContext('2d');
+  g.fillStyle = '#222'; g.fillRect(0, 0, 140, 140);
+  g.fillStyle = '#ddd'; g.fillRect(44, 22, 52, 96);                       // handset
+  g.fillStyle = '#333'; g.fillRect(49, 32, 42, 68);                       // screen
+  g.fillStyle = '#ddd'; g.fillRect(63, 106, 14, 6);                       // button
+  g.strokeStyle = '#fff'; g.lineWidth = 4;
+  for (const r of [14, 26, 38]) { g.beginPath(); g.arc(100, 40, r, -0.9, 0.9); g.stroke(); }   // radio waves
+  g.beginPath(); g.arc(100, 40, 3, 0, 7); g.fillStyle = '#fff'; g.fill();
+  return c;
+}
+
+function placeholder(kind) {                  // vinyl-ish pattern used when no cover
+  if (kind === 'phone') return phonePlaceholder();
   const c = document.createElement('canvas'); c.width = c.height = 140;
   const g = c.getContext('2d');
   const grad = g.createLinearGradient(0, 0, 140, 140); grad.addColorStop(0, '#555'); grad.addColorStop(1, '#111');
@@ -51,7 +65,7 @@ const unloadable = url => remote(url) && offline();
 
 let timer = 0, token = 0;
 // Render url (or placeholder) into canvas. progressive=true resolves coarse -> fine.
-export function showCover(canvas, url, progressive) {
+export function showCover(canvas, url, progressive, kind) {
   clearTimeout(timer); const my = ++token;
   const steps = progressive ? [14, 28, 56, 140] : [140];
   const run = src => {
@@ -63,7 +77,7 @@ export function showCover(canvas, url, progressive) {
     };
     next();
   };
-  const ph = placeholder();
+  const ph = placeholder(kind);
   if (!url || unloadable(url)) return run(ph);
   const img = new Image();
   if (remote(url)) img.crossOrigin = 'anonymous';   // e.g. Spotify's CDN: keep the canvas readable

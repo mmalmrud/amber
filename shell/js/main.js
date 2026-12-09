@@ -12,12 +12,13 @@ import { createDsp } from './screens/dsp.js';
 import { createSys } from './screens/sys.js';
 import { createBrowse } from './screens/browse.js';
 import { createQueue } from './screens/queue.js';
+import { createBluetooth } from './screens/bluetooth.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const TABS = ['now', 'src', 'dsp', 'sys'];
 const TAB_PITCH = 136;                                  // 128 px tab + 8 px gap
-const TAB_OF = { browse: 'src', que: 'now' };           // browse/search screens live under SRC, the queue is a sub-screen of NOW
+const TAB_OF = { browse: 'src', bt: 'src', que: 'now' };   // browse/search and the Bluetooth screen live under SRC, the queue is a sub-screen of NOW
 const route = { tab: 'now', sub: null };
 const ui = { busy: false, afterBusy: null };
 
@@ -26,8 +27,8 @@ const toastEl = $('toast'); let toastT;
 const ctx = {
   cmd: (n, a) => link.cmd(n, a),
   go, route, home: () => go('now'),
-  back: () => (route.tab === 'browse' ? views.browse.back(false) : route.tab === 'que' ? views.que.back() : route.sub ? go(route.tab) : go('now')),
-  longpress: () => (route.tab === 'browse' ? views.browse.back(true) : route.tab === 'que' ? views.que.back() : go('now')),   // encoder long-press: back inside browse/queue, else home
+  back: () => (route.tab === 'browse' ? views.browse.back(false) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : route.sub ? go(route.tab) : go('now')),
+  longpress: () => (route.tab === 'browse' ? views.browse.back(true) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : go('now')),   // encoder long-press: back inside browse/queue, else home
   // toast(text[, {label, fn}]): with an action the toast has a 64 px button (e.g. VIEW QUEUE) and stays 4.5 s
   toast(text, action) { showToast(text, action, action ? 4500 : 2000); },
   // warn(text, label, key): a toast that stays until its DISMISS button is pressed (once per `key` and day; see engineWarning)
@@ -55,7 +56,7 @@ ctx.syncInput = () => input.sync();            // screens that fill their list a
 link.onopen = () => input.resend();
 store.onEvent((name, d) => { if (name === 'toast') ctx.toast(String(d.text || '')); else if (name === 'volume') showVolume(); });
 
-const views = { now: createNow(ctx), src: createSrc(ctx), dsp: createDsp(ctx, route, ui), sys: createSys(ctx, route), browse: createBrowse(ctx), que: createQueue(ctx) };
+const views = { now: createNow(ctx), src: createSrc(ctx), dsp: createDsp(ctx, route, ui), sys: createSys(ctx, route), browse: createBrowse(ctx), que: createQueue(ctx), bt: createBluetooth(ctx) };
 let lastSig = null;
 
 function render(force) {

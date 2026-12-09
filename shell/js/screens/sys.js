@@ -4,6 +4,7 @@ import { h } from '../dom.js';
 import { settingRow, segmented } from '../controls.js';
 import { subhead } from './dsp.js';
 import { AUTH_TEXT, authState } from '../banner.js';
+import { btStatus } from './bluetooth.js';
 
 const DISPLAY_KEYS = ['display.brightness', 'display.glow', 'display.scanlines', 'display.motion'];
 const col = (title, rows) => h('div', {}, h('div', { class: 'lab' }, title), h('div', { class: 'stack' }, rows));
@@ -13,6 +14,7 @@ function menu(ctx, items) {
   const entries = [
     ['ROOM CORRECTION', 'WIZARD', 'room'], ['OUTPUT MODE', s.output.label, 'output'], ['AUDIO SETTINGS', 'FORMAT · LIMITS', 'audio'],
     ['DISPLAY & IDLE', 'GLOW · TIMERS', 'display'], ['NETWORK', 'WI-FI · NAS', 'network'], ['SPOTIFY', spotifySummary(s), 'spotify'],
+    ['BLUETOOTH', store.get('bluetooth.enabled') === false ? 'OFF' : s.bluetooth?.available ? (s.bluetooth.connected ? 'CONNECTED' : 'READY') : 'NOT AVAILABLE', 'bluetooth'],
     ['POWER DOWN', '', 'poweroff'],
   ];
   const rows = entries.map(([name, sub, to]) => {
@@ -20,7 +22,7 @@ function menu(ctx, items) {
     const r = h('button', { class: 'row tall pad', onclick: go }, h('span', {}, '> ' + name), h('span', { class: 'd' }, sub));
     items.push({ el: r, kind: 'press', activate: go }); return r;
   });
-  return h('div', { class: 'stack' }, rows);
+  return h('div', { class: 'stack scroll' }, rows);          // eight rows: more than the view is high, so it scrolls (focus follows)
 }
 // ---- SPOTIFY: Web API account (browse data only; playback runs through Soloist) and the Spotify engine (the Soloist build).
 const ago = epoch => {
@@ -77,6 +79,15 @@ function spotify(ctx, items) {
     h('div', { class: 'stack' }, spotifyAccountRow(ctx, items), ...spotifyEngineRows(s),
       h('div', { class: 'note' }, 'THE ACCOUNT ONLY FEEDS BROWSING · PLAYBACK RUNS THROUGH THE ENGINE (SOLOIST, UPDATED WEEKLY, BUILDS EXPIRE AFTER 90 DAYS)')));
 }
+// ---- BLUETOOTH settings (pairing itself is SRC > BLUETOOTH). The device name is shown, not edited here: the settings rows have no text entry.
+function bluetooth(ctx, items) {
+  const rows = ['bluetooth.enabled', 'bluetooth.pair_window_s', 'bluetooth.auto_source'].map(k => settingRow(k, items)).filter(Boolean);
+  const name = h('div', { class: 'row tall pad', 'data-row': 'name' }, h('span', {}, 'DEVICE NAME'), h('span', { class: 'd' }, String(store.get('bluetooth.device_name') || 'Amber').toUpperCase()));
+  const st = h('div', { class: 'row tall pad', 'data-row': 'status' }, h('span', {}, 'STATUS'), h('span', { class: 'd' }, btStatus(store.state)));
+  return h('div', {}, subhead(ctx, items, 'SYS / BLUETOOTH'),
+    h('div', { class: 'stack' }, st, name, ...rows,
+      h('div', { class: 'note' }, 'ON/OFF NEEDS A BACKEND RESTART · AUTO SOURCE: A PHONE THAT STARTS PLAYING TAKES OVER (LAST STARTED WINS) · PAIR IN SRC > BLUETOOTH')));
+}
 function placeholder(ctx, items, title, msg) {
   return h('div', {}, subhead(ctx, items, title), h('div', { class: 'center' }, h('div', {}, msg), h('div', { class: 'd' }, 'NOT AVAILABLE YET')));
 }
@@ -116,7 +127,7 @@ function poweroff(ctx, items) {
 
 export function createSys(ctx, route) {
   return {
-    sig: () => store.state ? JSON.stringify([route.sub, store.state.output, store.state.spotify, store.state.services, store.settings.values, Object.keys(store.settings.schema).length]) : '',
+    sig: () => store.state ? JSON.stringify([route.sub, store.state.output, store.state.spotify, store.state.services, store.state.bluetooth?.available, store.state.bluetooth?.connected, store.state.bluetooth?.pairing?.active, store.settings.values, Object.keys(store.settings.schema).length]) : '',
     build(items) {
       if (!store.state) return h('div');
       switch (route.sub) {
@@ -126,6 +137,7 @@ export function createSys(ctx, route) {
         case 'audio': return audio(ctx, items);
         case 'display': return display(ctx, items);
         case 'spotify': return spotify(ctx, items);
+        case 'bluetooth': return bluetooth(ctx, items);
         case 'poweroff': return poweroff(ctx, items);
         default: return menu(ctx, items);
       }

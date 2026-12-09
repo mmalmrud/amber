@@ -34,6 +34,10 @@ const SCHEMA = {
   'display.off_after_min': E([0, 1, 5, 10, 20, 30, 60], 'Screen off after', { unit: 'min' }),
   'display.standby_after_min': E([0, 10, 30, 60, 120, 240], 'Soft standby after', { unit: 'min' }),
   'hardware.dac_present': { type: 'bool', ui: false, apply: 'restart' },
+  'bluetooth.enabled': { type: 'bool', label: 'Bluetooth audio input (A2DP sink)', ui: true, apply: 'restart' },
+  'bluetooth.device_name': { type: 'string', label: 'Bluetooth device name', ui: true, apply: 'live' },
+  'bluetooth.pair_window_s': { type: 'int', min: 30, max: 300, step: 10, unit: 's', label: 'Pairing window', ui: true, apply: 'live' },
+  'bluetooth.auto_source': { type: 'bool', label: 'Switch to Bluetooth when a phone starts playing', ui: true, apply: 'live' },
 };
 const BANDS = [60, 250, 1000, 3500, 10000].map((freq, i) => ({ freq, gain_db: [2, -1, 0, 3, -2][i], q: 1 }));
 const VALUES = {
@@ -45,6 +49,7 @@ const VALUES = {
   headphones: { volume_cap_db: -20, start_db: -45 },
   display: { brightness: 100, glow: 'medium', scanlines: 'low', motion: 'full', dim_after_min: 2, dim_level: 35, off_after_min: 10, standby_after_min: 30 },
   hardware: { dac_present: false },
+  bluetooth: { enabled: true, device_name: 'Amber', pair_window_s: 120, auto_source: true },
 };
 const LABEL = { sub_off: 'STEREO', sub_mono: '2.1 MONO SUB', sub_stereo: '2.2 STEREO SUB' };
 
@@ -142,7 +147,9 @@ export function createMock(store) {
     dsp: { bypass: false, preset: 'custom', clipped: false, headroom_db: -3, state: 'running' },
     display: { power: 'on' }, standby: false,
     spotify: spotifyState(new URLSearchParams(location.search).get('signed') !== '0'),
-    services: { camilladsp: true, mpd: true, bluetooth: false, spotify: true, spotify_paired: true }, hardware: { dac_present: false, encoder: false, headphone_detect: false },
+    bluetooth: { available: true, pairing: { active: false, until: null }, connected: false, playing: false,
+      devices: [{ addr: 'AA:BB:CC:00:11:22', name: 'Mock Phone', paired: true, connected: false, trusted: true }, { addr: 'AA:BB:CC:33:44:55', name: 'Kitchen Tablet With A Rather Long Name', paired: true, connected: false, trusted: true }] },
+    services: { camilladsp: true, mpd: true, bluetooth: true, spotify: true, spotify_paired: true }, hardware: { dac_present: false, encoder: false, headphone_detect: false },
   };
   const settings = { schema: SCHEMA, values: structuredClone(VALUES) };
   const nowS = () => Date.now() / 1000;
@@ -161,6 +168,17 @@ export function createMock(store) {
 
   const params = new URLSearchParams(location.search);
   if (params.get('source') === 'spotify') st.now.source = 'spotify';
+  // ?source=bluetooth: a phone is connected and playing (AVRCP metadata, no cover). &bt=none: nothing paired is connected, &bt=off: no adapter.
+  const btMode = params.get('bt');
+  const btSync = () => { const b = st.bluetooth; b.connected = b.devices.some(d => d.connected); st.services.bluetooth = b.available; if (!b.connected) b.playing = false; };
+  function btNow() {
+    const dev = st.bluetooth.devices.find(d => d.connected);
+    Object.assign(st.now, { source: 'bluetooth', device: dev ? dev.name : null, cover_url: null, position: 0, updated_at: nowS(),
+      ...(dev && st.bluetooth.playing ? { title: 'Mock Stream', artist: dev.name, album: 'Bluetooth', duration: 240, playing: true } : { title: '', artist: '', album: '', duration: 0, playing: false }) });
+  }
+  if (btMode === 'off') { st.bluetooth.available = false; st.bluetooth.devices = []; }
+  else if (params.get('source') === 'bluetooth' && btMode !== 'none') { st.bluetooth.devices[0].connected = true; st.bluetooth.playing = true; }
+  btSync();
   const mq = { spotify: freshSpotifyQueue(params.get('queue') === 'empty') };
   function queuePayload(src) {
     if (src === 'nas') return { source: 'nas', current: null, previous: [], upcoming: [], capabilities: CAPS.nas, note: 'NAS QUEUE ARRIVES WITH THE MPD MILESTONE' };
@@ -172,7 +190,9 @@ export function createMock(store) {
     return { source: 'spotify', current: cur, previous: [], upcoming: up, capabilities: CAPS.spotify, context: { uri: q.contextUri, name: q.contextName } };
   }
   const pushQueue = src => store.setQueue(queuePayload(src));
-  const dev = { unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [] };
+  const dev = { unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], btCalls: [] };
+  let btTimer = 0;
+  const btPairEnd = () => { clearTimeout(btTimer); st.bluetooth.pairing = { active: false, until: null }; push(); };
   const sp = (name, f) => (a = {}) => {                       // browse commands: honour sign-in, a forced failure and a fake latency
     if (!st.spotify.signed_in && !String(a.path || '').startsWith('nas:') && a.source !== 'nas') throw new Error('not signed in to Spotify');
     if (dev.fail) { const m = dev.fail; dev.fail = null; throw new Error(m); }
@@ -218,11 +238,22 @@ export function createMock(store) {
     'volume.set': a => { st.volume.db = Math.max(st.volume.min_db, Math.min(st.volume.max_db, a.db)); vol(); push(); },
     'volume.step': a => { handlers['volume.set']({ db: st.volume.db + a.steps }); },
     'volume.mute': a => { st.volume.muted = !!a.on; vol(); push(); },
-    'transport.toggle': () => { st.now.position = pos(); st.now.playing = !st.now.playing; sync(true); },
+    'transport.toggle': () => { st.now.position = pos(); st.now.playing = !st.now.playing; if (st.now.source === 'bluetooth') st.bluetooth.playing = st.now.playing; sync(true); },
     'transport.play': () => { st.now.playing = true; sync(); }, 'transport.pause': () => { st.now.playing = false; sync(); },
-    'transport.next': () => { loadTrack(ti + 1); st.now.playing = true; sync(true); },
-    'transport.prev': () => { loadTrack(ti - 1); st.now.playing = true; sync(true); },
-    'source.select': a => { st.now.source = a.source; push(); pushQueue(a.source); },
+    'transport.next': () => { if (st.now.source === 'bluetooth') return; loadTrack(ti + 1); st.now.playing = true; sync(true); },
+    'transport.prev': () => { if (st.now.source === 'bluetooth') return; loadTrack(ti - 1); st.now.playing = true; sync(true); },
+    'source.select': a => { if (a.source === 'bluetooth') btNow(); else { if (st.now.source === 'bluetooth') Object.assign(st.now, { device: undefined, title: '', artist: '', album: '', duration: 0, playing: false }); st.now.source = a.source; } push(); pushQueue(a.source); },
+    'bt.pair_start': a => {
+      if (!st.bluetooth.available) throw new Error('BLUETOOTH NOT AVAILABLE');
+      dev.btCalls.push({ cmd: 'pair_start', ...a });
+      const secs = a.seconds || settings.values.bluetooth.pair_window_s;
+      clearTimeout(btTimer); btTimer = setTimeout(btPairEnd, secs * 1000);
+      st.bluetooth.pairing = { active: true, until: nowS() + secs }; push(); return { until: st.bluetooth.pairing.until };
+    },
+    'bt.pair_cancel': () => { dev.btCalls.push({ cmd: 'pair_cancel' }); btPairEnd(); },
+    'bt.forget': a => { dev.btCalls.push({ cmd: 'forget', ...a }); const b = st.bluetooth; b.devices = b.devices.filter(d => d.addr !== a.addr); btSync(); if (st.now.source === 'bluetooth') btNow(); push(); },
+    'bt.connect': a => { dev.btCalls.push({ cmd: 'connect', ...a }); const d = st.bluetooth.devices.find(x => x.addr === a.addr); if (!d) throw new Error('COULD NOT CONNECT'); d.connected = true; btSync(); if (st.now.source === 'bluetooth') btNow(); push(); },
+    'bt.disconnect': a => { dev.btCalls.push({ cmd: 'disconnect', ...a }); const d = st.bluetooth.devices.find(x => x.addr === a.addr); if (!d) throw new Error('COULD NOT DISCONNECT'); d.connected = false; btSync(); if (st.now.source === 'bluetooth') btNow(); push(); },
     'settings.set': a => {
       setPath(a.key, a.value);
       if (a.key === 'output.mode') { st.output.mode = a.value; st.output.label = LABEL[a.value]; push(); }
@@ -253,8 +284,9 @@ export function createMock(store) {
     onopen: null,
     start() {
       loadTrack(0); st.now.position = 100; st.now.updated_at = nowS();
+      if (params.get('source') === 'bluetooth') { btNow(); st.now.position = 42; }
       store.setConnected(true); pushSettings(); push();
-      timer = setInterval(() => { if (st.now.playing && pos() >= st.now.duration) { loadTrack(ti + 1); sync(true); } }, 500);
+      timer = setInterval(() => { if (st.now.source !== 'bluetooth' && st.now.playing && pos() >= st.now.duration) { loadTrack(ti + 1); sync(true); } }, 500);
     },
     cmd(name, args = {}) {
       const f = handlers[name]; if (!f) return Promise.reject(new Error('unknown cmd ' + name));

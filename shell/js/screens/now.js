@@ -4,9 +4,13 @@ import { h, mmss, pct, fmtDb } from '../dom.js';
 import { showCover } from '../dither.js';
 import { motion } from '../fx.js';
 import { spotifyHint } from './src.js';
+import { btConnected } from './bluetooth.js';
 
 // Nothing loaded on SPOTIFY: say what is missing (engine down / not paired) or how to start.
 const hintText = s => spotifyHint(s) || 'CAST TO ' + (store.get('spotify.device_name') || 'Amber') + ' FROM THE SPOTIFY APP';
+
+// Nothing loaded on BLUETOOTH: the connected phone (it has no AVRCP player), else how to pair one.
+const btHint = s => { const c = btConnected(s); return c ? 'CONNECTED: ' + String(c.name || c.addr) : 'PAIR A PHONE: SRC > BLUETOOTH'; };
 
 export function createNow(ctx) {
   const canvas = h('canvas', { width: 276, height: 276 });
@@ -87,16 +91,18 @@ export function createNow(ctx) {
     const shown = el.isConnected;
     if (shown && !wasShown) requestAnimationFrame(() => { marquee(title, titleTxt); marquee(artist.el, artist.txt); marquee(album.el, album.txt); });
     wasShown = shown;
-    const n = s.now, hint = n.source === 'spotify' && !n.title, k = [n.title, n.artist, n.album, n.source, hint && hintText(s)].join('\u0001');
+    const n = s.now, bt = n.source === 'bluetooth', hint = !n.title && (n.source === 'spotify' || bt), hintTxt = hint ? (bt ? btHint(s) : hintText(s)) : '';
+    const k = [n.title, n.artist, n.album, n.source, hintTxt].join('\u0001');
     const animate = key !== null && motion() === 'full';
     duration = n.duration || 0;
     if (k !== key) {
       key = k; typeTitle((n.title || 'NOTHING PLAYING').toUpperCase(), animate);
-      setMq(artist, (hint ? hintText(s) : n.artist || '').toUpperCase());
+      setMq(artist, (hint ? hintTxt : n.artist || '').toUpperCase());
       setMq(album, (n.album || '').toUpperCase());
       coverUrl = undefined;                       // force a cover redraw for the new track
     }
-    if (n.cover_url !== coverUrl) { coverUrl = n.cover_url; showCover(canvas, coverUrl, animate); }
+    if (n.cover_url !== coverUrl) { coverUrl = n.cover_url; showCover(canvas, coverUrl, animate, bt ? 'phone' : undefined); }
+    el.classList.toggle('bt', bt); el.classList.toggle('nodur', !duration);        // Bluetooth: no queue, no cover, a progress bar only when AVRCP gave a duration
     srcLab.textContent = (n.source || '--').toUpperCase();
     glyph.textContent = n.playing ? '[>]' : '[||]';
     glyph.className = 'glyph ' + (n.playing ? 'pulse' : 'paused');
