@@ -264,6 +264,52 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
 - **Shell**: SRC > SPOTIFY selects the source and opens the browser; NOW shows "CAST TO <name> FROM THE SPOTIFY APP" while nothing is loaded
   (or "SPOTIFY ENGINE OFFLINE" / "PAIR: CHOOSE '<NAME>' IN A SPOTIFY APP ONCE", S5). Covers are loaded straight from Spotify's CDN with `crossOrigin=anonymous`.
 
+## Bluetooth A2DP sink (milestone B1, first half)
+
+Amber accepts phones as a source. Audio: BlueZ (bluetoothd) + WirePlumber's bluez5 monitor
+(`libspa-0.2-bluetooth`, rules in `system/home/.config/wireplumber/wireplumber.conf.d/52-amber-bluez.conf`:
+A2DP sink role only, SBC/SBC-XQ/LDAC/aptX, no HFP/HSP, no AVRCP absolute volume, `bluez_input.*` nodes
+resampled at quality 10) -> the "Amber" loopback sink -> CamillaDSP. Amber's own volume is the only volume.
+The adapter class is set by `system/etc/bluetooth/main.conf.d/50-amber.conf` (installer restarts
+`bluetooth.service` only when that file changed). `amber-backend.service` has group `bluetooth`.
+
+Control: `src/amber/backend/bluetooth.py`. `BluezBus` is a thin D-Bus interface (`DbusFastBus` = dbus-fast
+on the system bus; tests use a fake). `BluetoothService(bus, cfg, on_change)` holds the logic;
+`MockBluetooth(on_change, cfg)` has the same API for `--mock-hw` (one fake paired phone; `simulate_pair()`).
+Nothing is stored by Amber: BlueZ keeps the pairings in `/var/lib/bluetooth` (the installer never touches
+it); "connected" is derived from BlueZ at start and from its signals.
+
+Settings (all ui, `bluetooth.*`): `enabled` (restart), `device_name` (restart; the adapter Alias, default
+"Amber"), `pair_window_s` (live, 30..300, default 120), `auto_source` (live; the controller's decision to
+switch the source when a phone starts playing - the service does not read it).
+
+Public API (all methods are quiet and return False/None when BlueZ is absent; none raise):
+- `await start()`: starts the background loop (connect, set up, reconnect with backoff 2 s..60 s, re-setup
+  after bluetoothd restarts or the adapter is replugged) and waits up to 10 s for the first attempt.
+  `await stop()`: closes the window, unregisters the agent, closes the bus.
+- `snapshot()` returns exactly
+  `{"available": bool, "pairing": {"active": bool, "until": float|None}, "devices": [{"addr","name","paired","connected","trusted"}], "connected": bool, "playing": bool, "player": None | {"status","title","artist","album","duration_s","position_s","updated_at"}}`.
+  `until` and `updated_at` are wall-clock epoch seconds. `devices` are the paired ones, sorted by name; `connected` =
+  any paired device connected; `playing` = a `MediaTransport1` is `active` (audio is flowing); `player` is the
+  active AVRCP player (the playing one, else the first) or None; `status` is BlueZ's ("playing", "paused",
+  "stopped", ...); text/duration are None when unknown; `position_s` was valid at `updated_at`, extrapolate
+  while status is "playing". `connected` and `playing` can be true without a `player` (phone without AVRCP).
+- `on_change()` (no arguments, sync) is called when the snapshot changed (not for position-only refreshes);
+  the controller re-reads `snapshot()` and broadcasts.
+- `await pair_start(seconds=None)` -> `until` (or None when unavailable): default is `bluetooth.pair_window_s`.
+  Sets Pairable+Discoverable, our own timer closes it; calling again restarts the window. Closes on the first
+  successful pairing (the device is then set Trusted). `await pair_cancel()`. `until` property.
+  The agent (`/amber/agent`, NoInputNoOutput, default agent) rejects with `org.bluez.Error.Rejected` while the
+  window is closed, and always rejects PIN/passkey requests; `AuthorizeService` allows the A2DP/AVRCP UUIDs for
+  trusted devices or ones pairing now.
+- `devices()` (same list as in the snapshot); `await forget(addr)` (Adapter1.RemoveDevice), `await connect(addr)`,
+  `await disconnect(addr)`: bool.
+- `await play()/pause()/next()/prev()`: AVRCP via the active MediaPlayer1; bool (False without a player).
+- `await apply_settings()` re-applies `device_name`. `await wait_idle()` is for tests.
+
+Not done here (second half): controller integration (`source.select bluetooth`, `services.bluetooth`, auto
+source switching, play/pause/next/prev routing, WS commands for pair/forget/connect) and the shell UI.
+
 ## Safety and robustness notes
 
 - **Start muted:** `camilladsp.service` starts with `--mute -g=<audio.startup_volume_db, at most -20> --mute1 --mute2`
