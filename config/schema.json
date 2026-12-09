@@ -552,7 +552,7 @@
     "bluetooth.device_name": {
       "type": "string",
       "ui": true,
-      "apply": "restart",
+      "apply": "live",
       "label": "Bluetooth device name"
     },
     "bluetooth.pair_window_s": {

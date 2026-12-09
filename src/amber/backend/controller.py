@@ -45,6 +45,9 @@ QUEUE_CAP = 50                  # "add album/playlist to queue" adds at most thi
 RECENT_QUERIES = 8
 SPOTIFY_CONTEXT = re.compile(r"^spotify:(album|playlist):[A-Za-z0-9]{1,64}$")
 SPOTIFY_TRANSPORT = {"play": "play", "pause": "pause", "next": "skip_next", "prev": "skip_prev"}
+BT_ADDR = re.compile(r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
+BT_PAIR_MIN_S, BT_PAIR_MAX_S = 5, 600
+BT_PAUSE_CHECK_S = 2.0          # after an AVRCP pause for another source: still streaming this much later = tell the user
 
 
 def percent_to_db(percent: float, min_db: float, max_db: float) -> float:
@@ -125,6 +128,12 @@ class Controller:
         self.recent_queries: list[str] = [q for q in (saved.get("recent_queries") or []) if isinstance(q, str)][:RECENT_QUERIES]
         cp = saved.get("context_played")
         self.context_played: dict[str, float] = {u: float(t) for u, t in cp.items() if isinstance(u, str) and isinstance(t, (int, float))} if isinstance(cp, dict) else {}
+        self.bluetooth: Any = None               # BluetoothService / MockBluetooth (set by build(), or None: Bluetooth off)
+        self.bt_pause_check_s = BT_PAUSE_CHECK_S
+        self._bt_playing = False                 # last seen snapshot["playing"] (the edge false -> true is "a phone started playing")
+        self._bt_lock = asyncio.Lock()
+        self._mpd_playing = False
+        self._mpd_quiet_until = 0.0
         self.clients: set[Client] = set()
         self.writer = state_store.StateWriter(state_delay_s)
         self.dsp_state = "offline"
@@ -158,6 +167,8 @@ class Controller:
                        asyncio.create_task(self._tick_loop())]
         if self.inputs is not None:
             self._tasks.append(asyncio.create_task(self.inputs.run()))
+        if self.bluetooth is not None:
+            self._tasks.append(asyncio.create_task(self._bluetooth_start()))
         if self.spotify is not None:
             self._tasks.append(asyncio.create_task(self.spotify.run()))
             self._tasks.append(asyncio.create_task(self._forever("engine", self._engine_step, self.engine_interval_s)))
@@ -166,6 +177,11 @@ class Controller:
         for t in self._tasks:
             t.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        if self.bluetooth is not None:
+            try:
+                await self.bluetooth.stop()
+            except Exception:
+                log.exception("bluetooth stop failed")
         await self.flush_settings()
         await self.writer.flush(self._persisted())
         await self.camilla.close()
@@ -173,6 +189,13 @@ class Controller:
         if self.spotify is not None:
             await self.spotify.close()
         await self.spotify_web.close()
+
+    async def _bluetooth_start(self) -> None:
+        try:
+            await self.bluetooth.start()          # waits up to 10 s for the first BlueZ attempt: not on the startup path
+        except Exception:
+            log.exception("bluetooth start failed")
+        await self._on_bluetooth()
 
     async def _engine_step(self) -> None:
         info = await asyncio.to_thread(self._engine_probe)
@@ -265,7 +288,7 @@ class Controller:
                     "state": "idle" if self.idle.standby and self.dsp_state == "running" else self.dsp_state},
             "display": {"power": self.idle.power},
             "standby": self.idle.standby,
-            "services": {"camilladsp": bool(self.camilla.connected), "mpd": bool(self.mpd.connected), "bluetooth": False,
+            "services": {"camilladsp": bool(self.camilla.connected), "mpd": bool(self.mpd.connected), "bluetooth": self._bt_state()["available"],
                          "spotify": bool(getattr(self.spotify, "connected", False)),
                          "spotify_paired": getattr(self.spotify, "logged_in", None)},      # Soloist's auth_state; None = unknown
             "spotify": {"signed_in": self.spotify_web.signed_in, "display_name": self.spotify_web.display_name,
@@ -273,10 +296,19 @@ class Controller:
                         "auth": getattr(self.spotify_web, "auth_state", "ok" if self.spotify_web.signed_in else "signed_out"),
                         "online": getattr(self.spotify_web, "online", None),
                         "engine": {**engine_mod.with_days_left(self.engine_info), "enabled": self.spotify is not None}},
+            "bluetooth": self._bt_state(),
             "hardware": {"dac_present": bool(cfg["hardware"]["dac_present"]),
                          "encoder": bool(getattr(self.inputs, "encoder", False)),
                          "headphone_detect": bool(getattr(self.inputs, "headphone_detect", False))},
         }
+
+    def _bt_state(self) -> dict:
+        """The `bluetooth` part of the state snapshot (the AVRCP player goes to `now`, not here)."""
+        if self.bluetooth is None:
+            return {"available": False, "pairing": {"active": False, "until": None}, "devices": [], "connected": False, "playing": False}
+        s = self.bluetooth.snapshot()
+        return {"available": bool(s["available"]), "pairing": {"active": bool(s["pairing"]["active"]), "until": s["pairing"]["until"]},
+                "devices": [dict(d) for d in s["devices"]], "connected": bool(s["connected"]), "playing": bool(s["playing"])}
 
     def settings_payload(self) -> dict:
         return {"schema": self._schema, "values": self.cfg}
@@ -500,6 +532,9 @@ class Controller:
             self.changed()
 
     async def _on_mpd(self, frag: dict) -> None:
+        was, self._mpd_playing = self._mpd_playing, bool(frag.get("playing"))
+        if self.now["source"] == "bluetooth" and frag.get("playing") and not was and self.clock() >= self._mpd_quiet_until:
+            await self._select_source("nas")         # MPD was started (not just seen playing): last started wins, the phone is paused
         if self.now["source"] != "nas":
             return
         old = self.now
@@ -574,13 +609,123 @@ class Controller:
             return
         if prev == "spotify" and self.spotify is not None and self.now["playing"]:
             await self.spotify.send("pause")
+        if prev == "bluetooth":
+            await self._bt_leave()
+        if source == "bluetooth" and prev == "nas" and self.now["playing"]:
+            await self._pause_mpd()
         if source == "spotify":
             self.now = {**empty_spotify_now(), **(self.spotify.now if self.spotify is not None else {}), "source": "spotify"}
+        elif source == "bluetooth":
+            self.now = self._bt_now()
         else:
-            self.now = empty_now(source) if source != "nas" or prev == "spotify" else {**self.now, "source": "nas"}
+            self.now = empty_now(source) if source != "nas" or prev in ("spotify", "bluetooth") else {**self.now, "source": "nas"}
         self.save_state()
         self.changed()
         self.queue_changed(source)
+
+    async def _pause_mpd(self) -> None:
+        self._mpd_quiet_until = self.clock() + 3.0       # the next polls may still say "playing"
+        try:
+            await self.mpd.command("pause")
+        except Exception as e:
+            log.warning("could not pause MPD: %s", e)
+
+    # ---- Bluetooth (BlueZ A2DP sink, backend/bluetooth.py)
+    def _bt_now(self) -> dict:
+        """`now` for source bluetooth from the AVRCP player of the phone (no cover art over AVRCP)."""
+        now = {**empty_now("bluetooth"), "device": None}
+        bt = self.bluetooth
+        if bt is None:
+            return now
+        s = bt.snapshot()
+        dev = next((d for d in s["devices"] if d["connected"]), None)
+        now["device"] = dev["name"] if dev else None
+        p = s["player"]
+        now["playing"] = bool(s["playing"] or (p and p["status"] == "playing"))
+        if p:
+            now.update(title=p["title"] or "", artist=p["artist"] or "", album=p["album"] or "",
+                       duration=p["duration_s"] or 0, position=p["position_s"] or 0, updated_at=p["updated_at"] or 0)
+        return now
+
+    def on_bluetooth_change(self) -> None:
+        """BluetoothService's on_change (sync, no arguments)."""
+        try:
+            self._spawn(self._on_bluetooth())
+        except RuntimeError:                      # no running loop (sync callers in tests)
+            pass
+
+    async def _on_bluetooth(self) -> None:
+        """The Bluetooth snapshot changed. A phone starting to play takes over ("last started wins") when bluetooth.auto_source is on."""
+        if self.bluetooth is None:
+            return
+        async with self._bt_lock:
+            playing = bool(self.bluetooth.snapshot()["playing"])
+            started, self._bt_playing = playing and not self._bt_playing, playing
+            if started and self.now["source"] != "bluetooth" and (self.cfg.get("bluetooth") or {}).get("auto_source"):
+                log.info("phone started playing: switching the source to bluetooth")
+                await self._select_source("bluetooth")
+                await self.activity()
+            if self.now["source"] == "bluetooth":
+                self.now = self._bt_now()
+                await self._update_playing()
+            self.changed()
+
+    async def _bt_leave(self) -> None:
+        """Another source is taking over from Bluetooth: pause the phone over AVRCP (no disconnect) and, if the stream is still
+        flowing shortly after, say so (a phone without AVRCP control cannot be paused from here)."""
+        bt = self.bluetooth
+        if bt is None or not bt.snapshot()["playing"]:
+            return
+        try:
+            await bt.pause()
+        except Exception as e:
+            log.warning("AVRCP pause failed: %s", e)
+        self._spawn(self._bt_check_paused())
+
+    async def _bt_check_paused(self) -> None:
+        await asyncio.sleep(self.bt_pause_check_s)
+        if self.bluetooth is not None and self.now["source"] != "bluetooth" and self.bluetooth.snapshot()["playing"]:
+            self.toast("PHONE STILL PLAYING - PAUSE IT ON THE PHONE")
+
+    async def _bluetooth_transport(self, action: str) -> None:
+        bt = self.bluetooth
+        if bt is None or not bt.snapshot()["connected"]:
+            self.toast("NO PHONE CONNECTED")
+            return
+        if action == "toggle":
+            action = "pause" if self.now["playing"] else "play"
+        if not await getattr(bt, action)():
+            self.toast("PHONE HAS NO PLAYER CONTROL")
+
+    async def _bluetooth_cmd(self, cmd: str, a: dict) -> Any:
+        bt = self.bluetooth
+        if bt is None or not bt.snapshot()["available"]:
+            raise CommandError("BLUETOOTH NOT AVAILABLE")
+        action = cmd.split(".", 1)[1]
+        await self.activity()
+        if action == "pair_start":
+            seconds = a.get("seconds")
+            if seconds is not None:
+                if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not BT_PAIR_MIN_S <= seconds <= BT_PAIR_MAX_S:
+                    raise CommandError(f"seconds must be {BT_PAIR_MIN_S}..{BT_PAIR_MAX_S}")
+            until = await bt.pair_start(seconds)
+            if until is None:
+                raise CommandError("BLUETOOTH NOT AVAILABLE")
+            self.changed()
+            return {"until": until}
+        if action == "pair_cancel":
+            await bt.pair_cancel()
+            self.changed()
+            return None
+        if action in ("forget", "connect", "disconnect"):
+            addr = a.get("addr")
+            if not isinstance(addr, str) or not BT_ADDR.match(addr):
+                raise CommandError("bad Bluetooth address")
+            if not await getattr(bt, action)(addr.upper()):
+                raise CommandError(f"COULD NOT {action.upper()}")
+            self.changed()
+            return None
+        raise CommandError(f"unknown command {cmd}")
 
     def _touch_context(self, uri: Any) -> None:
         """Remember when a Spotify context (album/playlist/...) was last played; orders YOUR PLAYLISTS / SAVED ALBUMS."""
@@ -660,6 +805,9 @@ class Controller:
         if self.now["source"] == "spotify":
             await self._spotify_transport(action)
             return
+        if self.now["source"] == "bluetooth":
+            await self._bluetooth_transport(action)
+            return
         if self.now["source"] != "nas":
             log.info("transport %s for source %s: MPRIS control not implemented yet", action, self.now["source"])
             return
@@ -716,6 +864,8 @@ class Controller:
             return None
         if cmd == "transport.seek":
             position = float(a["position"])
+            if self.now["source"] == "bluetooth":
+                raise CommandError("seek is not available for Bluetooth")
             if self.now["source"] != "spotify" or self.spotify is None or not self.spotify.connected:
                 raise CommandError("seek is only available for Spotify")
             if position < 0:
@@ -732,6 +882,8 @@ class Controller:
             return await self._queue_cmd(cmd, a)
         if cmd.startswith("spotify.") and cmd != "spotify.play":
             return await self._spotify_account_cmd(cmd, a)
+        if cmd in ("bt.pair_start", "bt.pair_cancel", "bt.forget", "bt.connect", "bt.disconnect"):
+            return await self._bluetooth_cmd(cmd, a)
         if cmd == "source.select":
             if a["source"] not in SOURCES:
                 raise CommandError(f"unknown source {a['source']!r}")
@@ -1035,6 +1187,8 @@ class Controller:
         self._refresh_cfg()
         if key in ("dsp.bands", "dsp.bass_db", "dsp.treble_db"):
             self._sync_preset_name()
+        if key == "bluetooth.device_name" and self.bluetooth is not None:
+            await self.bluetooth.apply_settings()                  # the adapter alias changes live
         if key.startswith("display."):
             await self.dispatch_idle(self.idle.configure(self._idle_cfg()))
         if key in ("audio.max_volume_db", "audio.min_volume_db", "headphones.volume_cap_db"):
