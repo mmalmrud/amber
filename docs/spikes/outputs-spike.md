@@ -1,0 +1,347 @@
+# Spike: DSP updates, extra USB outputs, LINE IN (Pi 5, 2026-12-09)
+
+Scope: feasibility only. Nothing here is implemented. All experiments ran on the Pi
+(Debian 13, kernel 6.18.65+rpt-rpi-v8, CamillaDSP 3.0.1, PipeWire 1.4.2, WirePlumber 0.5.8,
+alsa-utils 1.2.14). Throwaway instances used ports 1235 to 1246 and files under /tmp; the
+main chain (port 1234) was only touched by the in-place tests (section 1) and by one short
+maintenance window (section 2.4). Final state was verified against a snapshot (section 7).
+
+Hardware found: a real USB card was attached during the spike: Behringer
+Burr-Brown/TI PCM2902, USB 08bb:2902, ALSA card id `CODEC` (index 2, not stable), port
+`usb1/1-2`, full speed (12 Mbit/s). No audio was played into the room: the user-visible
+LINE IN loopback test was NOT run (see section 6). Everything below that touched the CODEC
+used digital silence on its (unconnected) LINE OUT.
+
+## 0. Baseline and caveats
+
+- Active config before and after: `data/generated/active.yml` (md5 db7310ec...), statefile md5
+  db0292b4... (unchanged), faders main -40 dB unmuted, Aux1 0 dB, Aux2 muted, Aux3/4 0.
+- The main chain journal showed pre-existing "PB: Prepare playback after buffer underrun"
+  warnings on the HDMI test output about every 30 s from 15:55 to 16:37 (before this spike,
+  not caused by it). None appeared during or after the spike.
+- `backend` `set_config` uses `config.set_active(dict)`; the statefile `config_path` is not
+  changed by it (verified, md5 constant).
+
+## 1. In-place config updates (question 1)
+
+Answer: yes. In CamillaDSP 3.0.1 any `set_config` whose `devices:` section is identical is
+applied by rebuilding the processing pipeline in the existing processing thread. Capture and
+playback devices are NOT closed or reopened, the state stays RUNNING, and faders survive.
+
+Evidence on the MAIN instance (port 1234, backend generator `camilla_gen.render`, sampled
+every 2 ms for ALSA substream state/trigger_time of the HDMI playback and the loopback capture,
+plus CamillaDSP state, script /tmp/exp1.py):
+
+| step (generator output)                          | sysfs / state events |
+|--------------------------------------------------|----------------------|
+| identical config                                 | none                 |
+| add filter (peq1 0 -> +2 dB: new filter in pipe) | none                 |
+| parameters only (peq1 gain, freq)                | none                 |
+| bypass on / off (EQ filters leave / enter pipe)  | none                 |
+| remove filter                                    | none                 |
+| mixer + pipeline change (sub_off -> sub_mono)    | none                 |
+| **positive control: chunksize 1024 -> 2048**     | CAP trigger_time changed, state STARTING, PB PREPARED -> RUNNING in ~0.13 s, state back to RUNNING after ~1.07 s; journal: "Capture device supports rate adjust", "PB: Starting playback from Prepared state" |
+| set_file_path(/tmp file) + reload() (filter change) | none             |
+| reload() of the same file                        | none                 |
+| set_file_path(original) + reload() (restore)     | none                 |
+
+The journal over the whole run only shows the two lines of the chunksize control (twice).
+Faders after every step: main (-40, unmuted), Aux1 0, Aux2 muted, Aux3 0, Aux4 0: unchanged.
+
+Debug log of a throwaway instance with the same 8-channel pipeline (`-l debug`, silent RawFile
+capture, playback into the spare loopback direction), timings from log timestamps:
+
+- identical config: `No changes in config.` (bin.rs:228), no pipeline rebuild.
+- filter add / remove / parameter-only / bypass / mixer-pipeline change:
+  `Sent changes to pipeline` then `Rebuilding pipeline.` 5 to 30 ms after the websocket
+  command (typically 10 to 25 ms), nothing else. `set_active` itself returns in 6 to 12 ms.
+  v3.0.1 uses the same "rebuild pipeline" path for parameter-only and topology changes; there
+  is no cheaper parameter path and no behavioural difference between them.
+- `set_file_path` + `reload` takes the same path (`Config file loaded successfully, send to
+  controller`, rebuild after 6 to 8 ms). `set_active` and file reload are equivalent for in-place
+  changes. The difference is only persistence: set_file_path rewrites the statefile config_path
+  (md5 changed during the test and was restored), set_active does not.
+- chunksize change: `Exit message received, sending EndOfStream` then `Restarting with new
+  config` after 0.25 to 0.5 s: devices are reopened. Anything under `devices:` (chunksize,
+  samplerate, formats, device names, resampler, rate adjust, queuelimit) does that.
+
+Caveats: new filters are built fresh; a Biquad whose coefficients change has no crossfade, a
+Gain filter changes abruptly (use Volume faders for click-free level moves; Volume ramps). No
+audio was played so click-freeness of a rebuild was not heard. `config.active()` returns a
+normalized dict that is not `==` to the dict that was sent, so "applied" cannot be detected by
+comparing it; use `status` or accept the ~30 ms bound.
+
+Consequence for the DSP screen (milestone 4): live EQ dragging via `set_active` is fine
+(<= 30 ms, no device churn). Throttle to about 10 to 20 updates/s. Adding output channels or
+changing an output device is a `devices:` change: plan for a ~1 s gap on the main output.
+
+## 2. Extra USB cards driven by the shared main DSP (question 2)
+
+### 2.1 Facts established
+
+- `snd-aloop` on this kernel supports `timer_source` (modinfo: "Sound card name or number and
+  device/subdevice number of timer to be used. Empty string for jiffies timer"). It also
+  supports several cards (`index=10,11 id=Loopback,Loopback2 enable=1,1`), and per-card
+  `pcm_substreams`.
+- Each loopback card has two independent directions: play dev0 -> capture dev1 (the main
+  chain, PipeWire to CamillaDSP) and play dev1 -> capture dev0 (free). A second card is not
+  needed for bridge experiments, only for the timer-slaved variant.
+- CamillaDSP 3.0.1 has exactly one `playback` device (`camilladsp --help`: playback types
+  File, Stdout, Alsa; the config has a single `devices.playback`). No multi-output.
+- An aloop playback side runs from its own timer even with no capture open (the throwaway
+  main instance ran for minutes into an unread loopback). So an unplugged USB card (bridge
+  stops reading) does not by itself stall the writer.
+- WirePlumber is not involved: the repo's rule disables every `alsa_card.*`; `wpctl status`
+  still shows only the Amber sink with the CODEC attached.
+
+### 2.2 Bridge candidates (measured, USB CODEC as target, digital silence, 120 to 150 s each)
+
+Source: throwaway "main" instance (real 8-channel pipeline, 1.6% of one core) writing
+S32LE 44.1 kHz 2ch into aloop; bridge captures the other side and plays hw:CODEC (S16_LE only).
+
+| bridge | CPU (one core) | notes |
+|---|---|---|
+| (a1) 2nd CamillaDSP, 44.1k -> 44.1k, rate adjust (aloop rate shift), trim+3 ms delay+TPDF dither | 0.93% | 0 warnings. Playback buffer level 388 -> 1229 frames over ~140 s then flat (rate adjust converged). |
+| (a2) same, CODEC at 48k, AsyncSinc Balanced | 5.41% | log warns the async type is not needed (capture supports rate adjust); use Synchronous. |
+| (a3) same, CODEC at 48k, Synchronous | 1.50% | 0 warnings. Recommended for fixed 44.1 -> 48 k. |
+| (b) alsaloop `-C hw:Loopback,0,0 -P plughw:CODEC -t 60000` | 0.15% | stable: aloop capture delay 350 to 530 frames, CODEC delay ~2400 frames, no drift over 120 s. Needs `plughw` (aloop carries S32, CODEC takes S16: with plain `hw:CODEC` alsaloop fails "Sample format not available"). Conversion is truncation (no dither). RT priority failed ("Scheduler ... FAILED") without LimitRTPRIO. No per-output trim/delay/dither. |
+| (c) PipeWire adapter + pw-loopback | not measured | `pw-cli create-node adapter {api.alsa.pcm.*}` failed with properties syntax errors; not worth more time since it needs a PipeWire config fragment plus WirePlumber exceptions. Judged by paper only (section 3). |
+
+Bridge latency (estimate from ALSA `delay`): aloop capture 0.2 to 1.2k frames + chunk 1024 +
+CODEC playback 1.2 to 2.5k frames = roughly 55 to 100 ms at 44.1 kHz, converging over the first
+~2 minutes (CamillaDSP raises its target buffer). alsaloop: about 60 ms, steady. The main
+instance's own write into the aloop leg adds the same ring (4096 frames, ~90 ms) that the HDMI/DAC
+playback has, so relative to the primary the extra card lags by the bridge latency.
+
+### 2.3 How the main instance reaches both the primary and the aloop
+
+`timer_source` accepts a card name (`timer_source=,hw:vc4hdmi0.0.0` for the 2nd card; the
+value is "[hw:]card[.dev[.sub]]", dots because commas separate card entries) and the module
+loaded without error. Maintenance-window test (main chain stopped, ALSA `multi` of
+`hdmi:CARD=vc4hdmi0,DEV=0` (2ch) + `hw:Loopback2,1,0` (2ch) as a 4-channel S16LE playback of
+a throwaway main instance with a mixer 2 -> 4, Gain -3 dB + 5 ms Delay on the extra pair, plus
+bridge (a1) to the CODEC):
+
+- A (Loopback2 on the default jiffies timer): the main instance died within 70 ms,
+  "PB: giving up after 100 write attempts". Un-slaved `multi` does not work.
+- B (`timer_source=,hw:vc4hdmi0.0.0`): ran 96 s with a flat main playback buffer (4096) and
+  HDMI and loopback ring delays in lockstep (3.0 to 3.9k frames); main 1.21% CPU, bridge 0.63%;
+  the bridge's playback buffer level grew 490 -> 739 as its rate adjust settled (the
+  card was not drifting away from the timer in that time). Then at 22:31:16 the multi write
+  failed (same "giving up after 100 write attempts"), and the bridge reported "Capture device
+  is stalled". Cause NOT determined (candidates: HDMI sink event, slave-link behaviour of
+  `multi` when a slave xruns, unpaced RawFile source). Only one B run was done.
+- Conclusion: timer_source slaving is necessary and accepted by the kernel, and worked for
+  96 s, but `multi` is not proven stable. The DAC8x (real primary clock, S32LE) has to confirm it.
+
+### 2.4 Not done / skipped
+
+- No real audio reached the CODEC (silence only). Whether the USB card's analog output is
+  clean, how it drifts over hours and how a 48k-only card sounds were not tested.
+- B was not repeated; (c) was not instantiated; per-output delay was only configured, not
+  verified acoustically.
+
+### 2.5 Comparison with "one CamillaDSP per extra card from the monitor, pre-DSP"
+
+Rejected as the user suggested: it duplicates EQ, headroom, volume, limiter and gating and
+needs them kept in sync. The shared-main design keeps one config; its costs are the extra
+channels in the main pipeline (cheap: measured +0.0 to 0.3% CPU) and the multi/timer risk.
+
+## 3. LINE IN from a USB capture (question 3), on paper
+
+The CODEC capture side (from /proc/asound/card2/stream0): S16_LE only, 2ch (and mono), ASYNC
+endpoint (the card has its own clock), rates 48k, 44.1k, 32k, 22.05k, 16k, 11.025k, 8k. There
+is no capture gain control (amixer shows only the playback PCM volume, -20 dB at 84%). A
+USB HID interface exists (KEY_MUTE/VOLUMEUP/VOLUMEDOWN, no KEY_PLAYPAUSE, so
+`inputs._scan` ignores it).
+
+Recommended: PipeWire source plus pw-loopback into the existing Amber sink; not alsaloop.
+Reason: the Amber aloop playback side has ONE substream that PipeWire owns. Another writer
+would need `pcm_substreams=2` and a second aloop pair into CamillaDSP, which means a second
+capture. A PipeWire source needs no kernel change, mixes with other players (so the backend
+can pause them), and PipeWire resamples the ASYNC capture to the graph rate (44100) with its
+own rate matching.
+
+WirePlumber 0.5.8: `~/.config/wireplumber/wireplumber.conf.d/51-amber.conf` has one rule
+`device.name = "~alsa_card.*"` -> `device.disabled = true`. Rules in `monitor.alsa.rules` are
+all applied in file order and later `update-props` override earlier ones, so add a file
+`53-amber-linein.conf` (sorts after 51) with a card-specific enable plus the node tweaks:
+
+```
+monitor.alsa.rules = [
+  { matches = [ { device.name = "~alsa_card.usb-Burr-Brown_from_TI_USB_Audio_CODEC.*" } ]
+    actions = { update-props = { device.disabled = false } } }
+  # input only: never make the card an output or the default sink
+  { matches = [ { node.name = "~alsa_output.usb-Burr-Brown_from_TI_USB_Audio_CODEC.*" } ]
+    actions = { update-props = { node.disabled = true } } }
+]
+```
+
+The match is by card name (USB cards are `alsa_card.usb-*`, HDMI `alsa_card.platform-*`, the DAC8x
+a `platform-*`/`soc-*` name), so HDMI and the future DAC8x stay disabled. The rule is
+generated by the backend from the saved device list (matching VID:PID plus port, section 4).
+`api.alsa.path` style per-card rules would also work. Then a user unit started by the
+backend only while LINE IN is the active source:
+`pw-loopback --capture-props='node.target=<alsa_input node> node.passive=true' --playback-props='node.target=amber_loopback media.role=Music'`
+(or `module-loopback` loaded the same way). WirePlumber must be restarted when the rule
+changes. NOT tested: needs a WirePlumber restart and a real signal; the pw-cli attempt in
+2.2 shows the manual route is fragile. Latency expectation: PipeWire quantum 1024 at 44.1k plus
+the aloop ring: ~100 ms; fine for line-in listening, not for video.
+
+## 4. Device identity and hot-plug (question 4)
+
+Measured on the CODEC:
+
+- `/proc/asound/card2/usbid` = `08bb:2902`; sysfs `idVendor`, `idProduct`, `manufacturer`,
+  `product`, `bcdDevice`, `busnum`, `devpath` (=2), `speed` (=12); `serial` is EMPTY
+  (iSerial 0 in the descriptor). udev `ID_SERIAL=Burr-Brown_from_TI_USB_Audio_CODEC` is just
+  vendor+model, not a serial. `ID_PATH=platform-xhci-hcd.0-usb-0:2:1.0` is the physical port.
+- Card id/name `CODEC` is derived from the product string (`/proc/asound/card2/id`); a second
+  identical card would become `CODEC_1`. Card index 2 depends on enumeration order; address
+  by name: `hw:CARD=CODEC,DEV=0` (CamillaDSP accepted `hw:CODEC`).
+- Stable identity key: `usb:<VID>:<PID>:<serial>` when a serial exists, else
+  `usb:<VID>:<PID>@<ID_PATH or sysfs port path 1-2>`. Without a serial, two identical cards
+  are only distinguishable by port; moving a card to another port looks like a new device (the
+  UI should offer "reassign"). With a serial, port moves are harmless.
+- Capabilities (rates, formats, channels, endpoint sync type) parse from
+  `/proc/asound/cardN/stream0` (playback and capture sections, one block per altset); keep
+  the union of rates per format. Open by probing `aplay --dump-hw-params` only if stream0 is
+  empty. Both worked as user `mikael`.
+- Permissions: `mikael` is in audio, input, bluetooth, so reading `/proc/asound`,
+  `/sys/class/sound`, sysfs USB attributes and `/dev/snd/*` (root:audio, ACL) all worked, and
+  `udevadm info` works. The backend unit has `SupplementaryGroups=audio input bluetooth`.
+- Hot-plug: `pyudev` is NOT in the venv (`include-system-site-packages = false`); apt has
+  python3-pyudev 0.24.3 (pure python over libudev) and pip would also work. Two stdlib routes
+  were verified as `mikael`: `udevadm monitor --udev --subsystem-match=sound` (subprocess,
+  line parsing) and a raw `AF_NETLINK`/`NETLINK_KOBJECT_UEVENT` socket bound to group 2
+  (udev events) without root. Recommendation: add pyudev to deps/requirements.txt for hot-plug
+  events, and ALSO rescan `/proc/asound/cards` every few seconds (like `inputs._scan`) as a
+  fallback so a missed event never leaves a stale list.
+
+## 5. Recommended architecture
+
+One main CamillaDSP instance renders every logical output. Extra USB cards leave through
+timer-slaved loopback legs and thin resampling bridges. LINE IN is a PipeWire source into Amber.
+
+```
+ players (Chromium, mpv, MPD, Bluetooth, Soloist) --> PipeWire sink "Amber" (aloop hw:Loopback,0)
+ LINE IN: USB capture (alsa_input, WirePlumber rule 53) --> pw-loopback --> same sink
+                                                                      |
+                                              hw:Loopback,1 (capture, S32LE, 44.1k)
+                                                                      v
+   MAIN CamillaDSP (:1234)  preamp, EQ, Volume fader, limiter, per-output trim/delay/gate
+        mixer: 2 -> 8 (DAC8x) + 2 per extra card (ch 8,9; 10,11; ...)
+        playback: ALSA `multi` PCM  (4 slaves max with 2 extra cards)
+            slave a: DAC8x (or hdmi test output)       8ch S32LE  <- the clock master
+            slave b: hw:Loopback2,1,N  (2 ch per card, S32LE)  <- Loopback2 has timer_source=<primary card>
+                                         |  (substream N per extra card)
+                                         v
+   bridge N  (CamillaDSP :124N or alsaloop)   capture hw:Loopback2,0,N
+        rate adjust (aloop shift), Synchronous resampler only if the card cannot do 44.1k
+        S32 -> card format (S16_LE for the CODEC) with TPDF dither
+        playback hw:CARD=<id>,DEV=0
+```
+
+Modules: `snd-aloop index=10,11 id=Loopback,Loopback2 enable=1,1 pcm_substreams=1,<extra cards>
+timer_source=,hw:<primary card name>.0.0`. The primary card name is a build-time constant
+(`sndrpihifiberry` for the DAC8x), so the options file in `system/etc/modprobe.d/` can carry it;
+without the DAC (test output) it is `vc4hdmi0`. The multi PCM is defined in a generated
+`/etc/alsa/conf.d/` file or passed through the CamillaDSP unit's `ALSA_CONFIG_PATH`.
+
+Per-device rate and format:
+
+- Main runs at the fixed project rate (44.1k by default). Every aloop leg carries main rate,
+  S32LE. Cards that support the main rate: bridge a1 (0.9% CPU, rate adjust only).
+- Card supports only 48k (or only a rate unrelated to the main rate): the bridge adds a
+  `Synchronous` resampler (1.5% CPU for 44.1 -> 48; do not use AsyncSinc, 5.4%). Pick
+  the card rate from stream0: prefer the main rate, else the lowest listed rate above it,
+  else the highest listed.
+- Card supports only S16_LE (the CODEC): bridge plays S16LE with Dither Flat/TPDF 16 bit.
+  24-bit cards: S24_3LE/S32LE with no dither.
+- Mono-only or odd channel counts: bridge channel mapping in its own mixer.
+
+Per-output trim, delay, mute inside the MAIN config (no extra instances):
+
+- In `camilla_gen.render`, each logical output pair gets a step
+  `Filter channels [ch...] names [out_<id>_trim, out_<id>_delay, out_<id>_mute, ...]`:
+  `Gain` (trim, with its `mute` parameter for the mute), `Delay` (ms). These are
+  filter parameter changes, applied in place in 10 to 30 ms (section 1), no device reopen.
+- Gain filter changes are abrupt (no ramp): per-output mute can click. Faders are limited
+  (Main + Aux1..4, Aux1..3 are used by the repo). Use Aux4 as a shared ramped "extra outputs
+  gate" and plain Gain.mute for per-output mute; or mute with a short pre-fade: set the
+  volume to the floor via the gate, then set mute.
+- Compensate for bridge latency: the extra card lags the primary by the bridge latency
+  (about 60 to 100 ms). Add that as a Delay on the PRIMARY channels (adds latency to
+  everything, so keep it as small as the largest extra latency, and expose it as the "room
+  sync" delay with a measured value per bridge type: alsaloop about 60 ms, stable; CamillaDSP
+  bridge 55 to 100 ms, converging in 2 minutes).
+- Adding or removing an output (a card appears) changes channel count in `devices.playback`,
+  so it is a ~1 s gap on the main output. Pre-provision channels for the configured cards
+  and keep the multi PCM always present: a missing card then only affects its bridge.
+
+Failure modes:
+
+- Card unplugged mid-play: the bridge's playback fails, the bridge process stops reading the
+  loopback. The aloop playback side runs from its timer regardless (measured: the main
+  stand-in ran for minutes with no reader), so the main output and the other cards continue.
+  Backend: watch hot-plug, mark the output "disconnected", run bridge units with
+  `Restart=on-failure` and a udev/ pyudev-triggered restart when the card returns.
+  NOT verified with a real unplug.
+- Card supports only 48k: handled by the Synchronous resampler variant, see above.
+- Primary card (DAC8x) disappears or its multi slave errors: the whole main output stops.
+  Observed once in test B (cause unknown). The backend must treat "main playback error" as
+  fatal for the chain, restart camilladsp and report it.
+- `multi` not stable: fallback architecture (no code change in the backend model): main
+  plays ONLY into a fabric loopback with all channels, and one output CamillaDSP per
+  device (including the DAC8x) bridges from it with rate adjust. Costs about one more
+  buffer of latency (60 to 100 ms) on the DAC path and one more process, but removes `multi`
+  and `timer_source`. Choose it if the DAC8x run shows the multi errors again.
+- LINE IN card unplugged: the pw-loopback source goes away; the backend returns to the
+  previous source.
+
+## 6. Needs a real USB card or the DAC8x to verify
+
+1. `multi` + `timer_source` against the DAC8x as primary: at least 30 min with real
+   program material, count xruns, watch bridge buffer level drift, repeat test B.
+2. Hot unplug/replug of the CODEC while playing (bridge restart time, main unaffected).
+3. Acoustic checks: bridge output through the CODEC LINE OUT, delay trim alignment against
+   the primary, click-freeness of Gain/Delay updates and of mute.
+4. A card that only does 48k and a 24-bit card (the CODEC is 16-bit/44.1k/48k only).
+5. LINE IN end to end (WirePlumber rule, pw-loopback, latency, level, ASYNC clock behaviour).
+   This was NOT run in this spike: the tone playback needed for the analog loop (Pi panel
+   headphone out -> CODEC LINE IN) was refused by the permission system, so capture
+   through the real loop is untested. The capture hardware facts in section 3 are from stream0.
+6. Re-measure CPU with real 8ch material (the stand-in main is 1.6% on silence).
+
+## 7. Restoring the Pi (proof)
+
+Snapshot before (`/tmp/spike/snap-before.txt`) vs after the maintenance window (same script):
+snd-aloop `index=10 id=Loopback pcm_substreams=1 timer_source=(null)` identical (also in
+`/etc/modprobe.d/amber-aloop.conf`, unchanged); cards 0,1,2(CODEC),10 identical; camilladsp,
+amber-backend, bluetooth, pipewire, wireplumber, pipewire-pulse, amber-soloist, mpd active;
+statefile md5 and active.yml md5 identical; CamillaDSP state RUNNING, file_path
+`data/generated/active.yml`, `config.active()` equal to the baseline, faders identical
+(main -40, Aux2 muted); `wpctl` shows only Amber; backend volume -40 dB speakers. Only
+difference: the backend's `spotify.online` flag was `None` just after the restart (it
+flapped between null and true before the spike too). Backend journal: no warnings; camilladsp
+journal after restart: three info lines. Throwaway /tmp files were removed.
+
+## 8. Notes for `tools/measure` (new on-Pi rig)
+
+The panel analog out -> Behringer LINE IN loop replaces recording on the Windows PC.
+
+- Record on the Pi with the card ID, never the index:
+  `arecord -D hw:CARD=CODEC,DEV=0 -f S16_LE -r 48000 -c 2 -t wav rec.wav`
+  (indexes shift with hot-plug; 44100 also works; capture is 16 bit only, so the noise
+  floor / dynamic range measured is limited to about 90 dB, unlike the 24-bit PC rig).
+  `README` step 3 and `analyze.py` must accept 16-bit input and 48k or 44.1k.
+- The card must be open for the whole sweep: start arecord first, then play with the
+  existing generator, stop arecord after the tail of silence. The CODEC capture is ASYNC (its own
+  clock), the Pi's HDMI playback runs from the HDMI clock: a tiny ppm offset exists, fine for
+  a sweep but include it when comparing absolute frequency; the inter-channel delay
+  measurement is unaffected.
+- No capture gain control exists: pick the generator level so the loop does not clip; check
+  the peak in `analyze.py` output (the panel's output level at -40 dB main volume is unknown;
+  verify once with a quiet tone).
+- Do not let the measurement stop the main chain: arecord is read-only on the CODEC; the
+  CODEC has no PipeWire node (WirePlumber keeps it disabled) so there is no conflict.
