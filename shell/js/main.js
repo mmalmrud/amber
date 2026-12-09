@@ -28,7 +28,7 @@ const ctx = {
   cmd: (n, a) => link.cmd(n, a),
   go, route, home: () => go('now'),
   back: () => (route.tab === 'browse' ? views.browse.back(false) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : route.sub ? go(route.tab) : go('now')),
-  longpress: () => (route.tab === 'browse' ? views.browse.back(true) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : go('now')),   // encoder long-press: back inside browse/queue, else home
+  longpress: () => (route.tab === 'browse' ? views.browse.back(true) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : route.tab === 'src' && route.sub ? go('src') : go('now')),   // encoder long-press: back inside browse/queue/SRC settings, else home
   // toast(text[, {label, fn}]): with an action the toast has a 64 px button (e.g. VIEW QUEUE) and stays 4.5 s
   toast(text, action) { showToast(text, action, action ? 4500 : 2000); },
   // warn(text, label, key): a toast that stays until its DISMISS button is pressed (once per `key` and day; see engineWarning)
@@ -56,7 +56,7 @@ ctx.syncInput = () => input.sync();            // screens that fill their list a
 link.onopen = () => input.resend();
 store.onEvent((name, d) => { if (name === 'toast') ctx.toast(String(d.text || '')); else if (name === 'volume') showVolume(); });
 
-const views = { now: createNow(ctx), src: createSrc(ctx), dsp: createDsp(ctx, route, ui), sys: createSys(ctx, route), browse: createBrowse(ctx), que: createQueue(ctx), bt: createBluetooth(ctx) };
+const views = { now: createNow(ctx), src: createSrc(ctx, route), dsp: createDsp(ctx, route, ui), sys: createSys(ctx, route), browse: createBrowse(ctx), que: createQueue(ctx), bt: createBluetooth(ctx) };
 let lastSig = null;
 
 function render(force) {

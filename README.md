@@ -54,7 +54,7 @@ SRC > SPOTIFY opens the browser at your library: recently played, playlists, sav
 row to open it, BACK (or an encoder long-press) goes up one level and from the top to SRC/home; the encoder rotates a highlight and push
 opens. Tap a track, or long-press any album/playlist/artist, for the action sheet; album, playlist and artist pages have PLAY and SHUFFLE.
 SEARCH (top right) searches Spotify by tracks, albums, artists and playlists (MORE loads ten more of a group); the last 8 searches are
-kept. The NAS entry is greyed ("NAS NOT CONFIGURED") until NAS browsing is built.
+kept. The NAS entry is greyed ("NAS NOT CONFIGURED") until NAS browsing is built. NAS, SPOTIFY and BLUETOOTH have an EDIT button at the right of their SRC row for the source's settings.
 
 Each source keeps its own queue; there is no mixed queue. For Spotify the queue is Spotify's own Connect queue, shared with your phone:
 
@@ -87,7 +87,7 @@ Browsing and library data come from the Spotify Web API (Authorization Code with
 1. In your Spotify developer app (<https://developer.spotify.com/dashboard>) add the redirect URI `http://127.0.0.1:8080/spotify/callback`.
 2. On the Pi create `~/amber/data/secrets/spotify.env` (mode 600, gitignored) with
    `SPOTIFY_CLIENT_ID=<your client id>` and `SPOTIFY_REDIRECT_URI=http://127.0.0.1:8080/spotify/callback`; restart `amber-backend`.
-3. SYS > SPOTIFY > SIGN IN (or the SIGN IN button of a browse banner) opens the Spotify login on the panel; log in and accept. The window closes and the shell returns.
+3. SRC > SPOTIFY > EDIT > SIGN IN (or the SIGN IN button of a browse banner) opens the Spotify login on the panel; log in and accept. The window closes and the shell returns.
    Tokens are stored in `data/secrets/spotify-token.json` (mode 600). SIGN OUT deletes that file.
 4. Check which endpoints your Development Mode app may use: `cd ~/amber && PYTHONPATH=src .venv/bin/python -m amber.backend.spotify_api --probe`.
 
@@ -102,11 +102,11 @@ Screenshot for debugging: `ssh pi bash ~/amber/tools/screenshot.sh`, then `scp p
 
 | what | where you see it |
 |---|---|
-| Spotify account: not signed in, session expired, new permission needed, token refresh failed | SYS > SPOTIFY (account row), a banner with a SIGN IN button on the browse and queue screens |
+| Spotify account: not signed in, session expired, new permission needed, token refresh failed | SRC > SPOTIFY > EDIT (account row), a banner with a SIGN IN button on the browse and queue screens |
 | Soloist not running / not paired | NOW and SRC: "SPOTIFY ENGINE OFFLINE" or "PAIR: CHOOSE 'AMBER' IN A SPOTIFY APP ONCE" |
 | no network | browse: "NETWORK DOWN" with a retry row; covers show the placeholder pattern |
 | CamillaDSP down | header: "DSP OFFLINE" (instead of the output and volume) |
-| Soloist build close to expiry or update check failed | SYS > SPOTIFY: version, days left, last update check; a warning toast with DISMISS when fewer than 14 days are left or the last check failed (comes back the next day) |
+| Soloist build close to expiry or update check failed | SRC > SPOTIFY > EDIT: version, days left, last update check; a warning toast with DISMISS when fewer than 14 days are left or the last check failed (comes back the next day) |
 
 ## Develop (no Pi needed)
 

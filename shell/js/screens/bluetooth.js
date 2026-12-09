@@ -4,6 +4,8 @@
 import { store } from '../store.js';
 import { h, mmss } from '../dom.js';
 import { focus } from '../focus.js';
+import { settingRow } from '../controls.js';
+import { subhead } from './dsp.js';
 
 export const btName = () => String(store.get('bluetooth.device_name') || 'Amber').toUpperCase();
 export const btConnected = s => (s?.bluetooth?.devices || []).find(d => d.connected) || null;
@@ -98,4 +100,14 @@ export function createBluetooth(ctx) {
     focus.set(items); focus.setIndex(s.idx); ctx.syncInput?.();
   }
   return api;
+}
+
+// ---- BLUETOOTH settings (SRC > BLUETOOTH > EDIT; pairing itself is SRC > BLUETOOTH). The device name is shown, not edited here: the settings rows have no text entry.
+export function bluetoothSettings(ctx, items, title = 'SRC / BLUETOOTH SETTINGS') {
+  const rows = ['bluetooth.enabled', 'bluetooth.pair_window_s', 'bluetooth.auto_source'].map(k => settingRow(k, items)).filter(Boolean);
+  const name = h('div', { class: 'row tall pad', 'data-row': 'name' }, h('span', {}, 'DEVICE NAME'), h('span', { class: 'd' }, String(store.get('bluetooth.device_name') || 'Amber').toUpperCase()));
+  const st = h('div', { class: 'row tall pad', 'data-row': 'status' }, h('span', {}, 'STATUS'), h('span', { class: 'd' }, btStatus(store.state)));
+  return h('div', {}, subhead(ctx, items, title),
+    h('div', { class: 'stack' }, st, name, ...rows,
+      h('div', { class: 'note' }, 'ON/OFF NEEDS A BACKEND RESTART · AUTO SOURCE: A PHONE THAT STARTS PLAYING TAKES OVER (LAST STARTED WINS) · PAIR IN SRC > BLUETOOTH')));
 }

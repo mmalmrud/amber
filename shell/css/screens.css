@@ -35,9 +35,16 @@
 .volbox{min-width:104px;text-align:center;font-size:28px;white-space:nowrap}
 
 /* SRC */
-.src .row{height:96px;font-size:36px;padding:0 24px;margin-bottom:12px}
+.src .srow{display:flex;align-items:center;height:96px;border:2px solid var(--b);margin-bottom:12px}     /* the row border; .on (the active source) fills it amber */
+.src .row{flex:1;min-width:0;height:92px;width:auto;border:0;background:transparent;color:inherit;font-size:36px;padding:0 24px}
+.src .row.d{color:var(--d)}
+.src .row.focus{box-shadow:inset 0 0 0 2px var(--a)}
+.src .srow.on .row.focus{box-shadow:inset 0 0 0 2px #000}
 .src .row small{font-size:26px;color:var(--d)}
-.src .row.on small{color:#000}
+.src .srow.on small{color:#000}
+.src .edit{flex:none;width:96px;height:64px;margin-right:14px;padding:0;font-size:24px;border:2px solid var(--b);background:transparent;color:var(--d)}
+.src .srow.on .edit{border-color:#000;color:#000}
+.src .srow.on .edit.focus{box-shadow:0 0 0 1px #000;border-color:#000!important}      /* .focus is !important: needs it to stay black on amber */
 .src .row.warn small{color:var(--a)}
 
 /* DSP */

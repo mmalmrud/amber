@@ -1,5 +1,5 @@
-"""Error and empty states in mock mode (S5): Spotify account banners (browse, queue, SYS), engine offline / not paired hints, DSP OFFLINE,
-network down (retry row, covers fall back to the placeholder), the Spotify engine row in SYS and the dismissable expiry warning."""
+"""Error and empty states in mock mode (S5): Spotify account banners (browse, queue, SRC settings), engine offline / not paired hints, DSP OFFLINE,
+network down (retry row, covers fall back to the placeholder), the Spotify engine row in SRC / SPOTIFY SETTINGS and the dismissable expiry warning."""
 import functools
 import http.server
 import threading
@@ -107,10 +107,10 @@ def test_queue_banner_when_the_account_needs_attention(browser, server):
     pg.context.close()
 
 
-def test_sys_spotify_screen_shows_account_and_engine(page):
-    go_tab(page, "sys")
-    assert "SPOTIFY" in page.inner_text("#view") and "ENGINE 63 DAYS" in page.inner_text("#view")
-    page.get_by_text("SPOTIFY").first.click()
+def test_src_spotify_settings_show_account_and_engine(page):
+    go_tab(page, "src")
+    page.click(".srow:has-text('SPOTIFY') .edit")
+    assert "SRC / SPOTIFY SETTINGS" in page.inner_text(".subhead")
     page.wait_for_selector("[data-row=engine]")
     eng = page.locator("[data-row=engine]").inner_text()
     assert eng.startswith("SPOTIFY ENGINE") and "0.9.0 (20261101)" in eng and "63 DAYS LEFT" in eng

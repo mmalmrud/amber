@@ -338,7 +338,7 @@ Public API (all methods are quiet and return False/None when BlueZ is absent; no
   tap again cancels), a status line (`NOT AVAILABLE` / `PAIRING — VISIBLE AS AMBER 1:43` / `CONNECTED: <name>` / `NO PHONE CONNECTED`), one row per paired device (64 px; tap = connect or
   disconnect, a FORGET button opens a confirm sheet). Encoder: rotate/push over BACK, PAIR, rows and FORGET; long-press closes the sheet, else back to SRC. NOW with source `bluetooth`:
   title/artist/album from AVRCP, a phone glyph instead of a cover (`dither.js` `showCover(..., 'phone')`), QUEUE hidden, the progress bar only when a duration is known, "CONNECTED: <name>"
-  or "PAIR A PHONE: SRC > BLUETOOTH" while nothing is loaded. SYS > BLUETOOTH: enabled, pairing window, auto source (the device name is shown, not edited: the settings rows have no text entry).
+  or "PAIR A PHONE: SRC > BLUETOOTH" while nothing is loaded. SRC > BLUETOOTH > EDIT (SRC / BLUETOOTH SETTINGS, `bluetoothSettings` in `screens/bluetooth.js`): enabled, pairing window, auto source (the device name is shown, not edited: the settings rows have no text entry).
   Mock: `?mock=1&source=bluetooth` (phone connected and playing), `&bt=none` (nothing connected), `&bt=off` (no adapter); calls land in `window.amberMock.dev.btCalls`.
   Tests: `tests/backend/test_bluetooth_controller.py`, `tests/shell/test_shell_bluetooth.py`.
 - **Stacking**: `#screen` has `isolation:isolate` so its z-indexed children (tabs, volume overlay, toast, sheets) stay under `#scan`, `#bright` and `#dim` (brightness and idle dim cover the tabs too).
@@ -368,7 +368,7 @@ Public API (all methods are quiet and return False/None when BlueZ is absent; no
   No client secret. `data/secrets/spotify.env` holds `SPOTIFY_CLIENT_ID` and `SPOTIFY_REDIRECT_URI`
   (`http://127.0.0.1:8080/spotify/callback`, registered in the developer app). Scopes: user-library-read, playlist-read-private,
   playlist-read-collaborative, user-read-recently-played, user-follow-read, user-read-playback-state.
-- **Sign-in**: SYS > SPOTIFY > SIGN IN (or `spotify.login`) closes any stale window and opens a Chromium `--app` window for
+- **Sign-in**: SRC > SPOTIFY > EDIT > SIGN IN (or `spotify.login`) closes any stale window and opens a Chromium `--app` window for
   `http://127.0.0.1:8080/spotify/login` (`apps.spotify_login`, app_id `chrome-127.0.0.1__spotify_login-*`; `apps.shell.app_id`
   was tightened to `^chrome-127\.0\.0\.1__-` so the two are never confused). `/spotify/login` makes verifier + state (memory only,
   10 min, one-shot) and 302s to accounts.spotify.com; `/spotify/callback` validates state, exchanges the code, stores tokens,
@@ -394,7 +394,11 @@ Public API (all methods are quiet and return False/None when BlueZ is absent; no
   will use the MPD queue. There is no mixed queue. The action sheet only offers what the source supports (`CAPS` in
   `shell/js/screens/browse.js`): Spotify has PLAY NOW, PLAY NEXT, ADD TO QUEUE, PLAY FROM HERE (tracks inside an album/playlist) and,
   for albums/playlists/artists, SHUFFLE. Remove and reorder do not exist for Spotify (no API) and are hidden; NAS will set `edit: true`.
-- **Shell.** `SRC > SPOTIFY` selects the source and opens `spotify:home`; the NAS row is greyed ("NAS NOT CONFIGURED"). Header: BACK
+- **Shell.** `SRC > SPOTIFY` selects the source and opens `spotify:home`; the NAS row is greyed ("NAS NOT CONFIGURED").
+  SRC rows: a `.srow` container (carries the row border, amber when active) holds the source button and, for NAS, SPOTIFY and BLUETOOTH, a 96x64 EDIT
+  button at the right edge (YOUTUBE has none). EDIT opens `ctx.go('src', id)`: SRC / SPOTIFY SETTINGS, SRC / BLUETOOTH SETTINGS or SRC / NAS SETTINGS
+  (a placeholder); BACK, Backspace and encoder long-press return to the SRC list. Encoder focus order: row, its EDIT, next row. SYS has six rows
+  (no SPOTIFY / BLUETOOTH). Header: BACK
   (64 px high), breadcrumb (`SPOTIFY › PLAYLISTS › CHILL`), SEARCH. Rows are 72 px: 56 px dithered cover (lazy, `IntersectionObserver`,
   `ditherCover` in `dither.js`), name, dim subtitle, chevron (browsable) or duration (track). Home shows 5 rows per section and a
   SEE ALL row; infinite scroll requests `next_offset` near the end. Album/playlist/artist pages start with a detail header (cover,
@@ -470,7 +474,7 @@ Public API (all methods are quiet and return False/None when BlueZ is absent; no
 
 ## Error and empty states (milestone S5)
 
-- Shell: `shell/js/banner.js` (account banner: SIGN IN button, texts for `signed_out | expired | reauth | refresh_failed`), the SYS > SPOTIFY screen (account row,
+- Shell: `shell/js/banner.js` (account banner: SIGN IN button, texts for `signed_out | expired | reauth | refresh_failed`), the SRC / SPOTIFY SETTINGS screen (`screens/spotify_settings.js`, SRC > SPOTIFY > EDIT: account row,
   SPOTIFY ENGINE row with version and days left, LAST UPDATE CHECK, CONNECTION), NOW/SRC hints, header `DSP OFFLINE` (replaces the output/volume text; `NO LINK`
   also hides that stale text so the status line always fits next to the four tabs), browse "NETWORK DOWN" (+ retry row) for `unreachable|timeout|no link` errors,
   covers: `dither.js` skips remote cover requests while `navigator.onLine` is false or `spotify.online` is false and falls back to the placeholder pattern on any

@@ -1,4 +1,4 @@
-"""BLUETOOTH screen, NOW with the Bluetooth source, SYS > BLUETOOTH and the #screen stacking context (mock mode)."""
+"""BLUETOOTH screen, NOW with the Bluetooth source, SRC > BLUETOOTH > EDIT and the #screen stacking context (mock mode)."""
 import functools
 import http.server
 import threading
@@ -121,9 +121,10 @@ def test_not_available(browser, server):
     pg.close()
 
 
-def test_sys_bluetooth_settings(page):
-    page.click("[data-tab=sys]")
-    page.get_by_text("BLUETOOTH").first.click()
+def test_src_bluetooth_settings(page):
+    page.click("[data-tab=src]")
+    page.click(".srow:has-text('BLUETOOTH') .edit")
+    assert "SRC / BLUETOOTH SETTINGS" in page.inner_text(".subhead")
     text = page.inner_text("#view")
     assert "DEVICE NAME" in text and "AMBER" in text and "PAIRING WINDOW" in text and "2 MIN" in text
     page.get_by_text("SWITCH TO BLUETOOTH WHEN A PHONE STARTS PLAYING").click()

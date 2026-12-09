@@ -981,7 +981,7 @@ def _main() -> None:
         api = SpotifyWeb()
         try:
             if not api.signed_in:
-                print("not signed in (SYS > SPOTIFY ACCOUNT > SIGN IN)")
+                print("not signed in (SRC > SPOTIFY > EDIT > SIGN IN)")
                 return 1
             for name, status in (await api.probe()).items():
                 print(f"{name:18} {status}")
