@@ -542,6 +542,34 @@
       "min": 1,
       "max": 65535,
       "label": "Soloist websocket port on 127.0.0.1 (rendered into the unit)"
+    },
+    "bluetooth.enabled": {
+      "type": "bool",
+      "ui": true,
+      "apply": "restart",
+      "label": "Bluetooth audio input (A2DP sink)"
+    },
+    "bluetooth.device_name": {
+      "type": "string",
+      "ui": true,
+      "apply": "restart",
+      "label": "Bluetooth device name"
+    },
+    "bluetooth.pair_window_s": {
+      "type": "int",
+      "ui": true,
+      "apply": "live",
+      "min": 30,
+      "max": 300,
+      "step": 10,
+      "unit": "s",
+      "label": "Pairing window"
+    },
+    "bluetooth.auto_source": {
+      "type": "bool",
+      "ui": true,
+      "apply": "live",
+      "label": "Switch to Bluetooth when a phone starts playing"
     }
   }
 }

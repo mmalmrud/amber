@@ -292,5 +292,11 @@
     "enabled": true,
     "device_name": "Amber",
     "ws_port": 9090
+  },
+  "bluetooth": {
+    "enabled": true,
+    "device_name": "Amber",
+    "pair_window_s": 120,
+    "auto_source": true
   }
 }

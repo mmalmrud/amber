@@ -47,6 +47,8 @@ def action_for(rel: str, ctx: Context):
         ctx.reboot_needed = True
     elif rel.startswith("etc/systemd/journald.conf.d/"):
         ctx.restart.add("systemd-journald.service")
+    elif rel.startswith("etc/bluetooth/"):
+        ctx.restart.add("bluetooth.service")          # only when this file changed (bluetoothd reads it at start)
     elif rel.startswith("etc/dconf/db/"):
         ctx.dconf_update = True
     elif rel.startswith("home/.config/systemd/user/"):

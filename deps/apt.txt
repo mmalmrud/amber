@@ -40,3 +40,5 @@ wireplumber
 mpd
 mpv
 bluez
+# Bluetooth audio input: the PipeWire/WirePlumber bluez5 plugin (A2DP sink)
+libspa-0.2-bluetooth

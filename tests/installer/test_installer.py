@@ -420,3 +420,41 @@ def test_dconf_update_failure_warns(env, capsys):
     env.runner.fail.add("dconf")
     rc, out = run(env.make(), capsys)
     assert rc == 0
+
+
+# ---- Bluetooth audio input
+def test_bluetooth_packages_files_and_group(env, capsys):
+    entries = apt.parse((REAL_REPO / "deps/apt.txt").read_text())
+    assert ["libspa-0.2-bluetooth"] in entries
+    run(env.make(), capsys)
+    wp = (env.root / "home/pi/.config/wireplumber/wireplumber.conf.d/52-amber-bluez.conf").read_text()
+    for needle in ("a2dp_sink", "sbc_xq", "ldac", "aptx_hd", "bluez5.enable-sbc-xq = true",
+                   "bluez5.enable-msbc = false", "bluez5.enable-hw-volume = false",
+                   'bluez5.hfphsp-backend = "none"', "~bluez_input.*", "resample.quality"):
+        assert needle in wp
+    assert "Class = 0x240414" in (env.root / "etc/bluetooth/main.conf.d/50-amber.conf").read_text()
+    unit = (env.root / "etc/systemd/system/amber-backend.service").read_text()
+    assert "SupplementaryGroups=audio input bluetooth" in unit
+
+
+def test_bluetooth_service_restarted_only_when_its_config_changed(env, capsys):
+    run(env.make(), capsys)
+    mark = len(env.runner.log)
+    run(env.make(), capsys)
+    assert [c for c in env.runner.log[mark:] if "bluetooth.service" in c] == []
+    (env.root / "etc/bluetooth/main.conf.d/50-amber.conf").write_text("stale")
+    mark = len(env.runner.log)
+    run(env.make(), capsys)
+    restarts = [c[-1] for c in env.runner.log[mark:] if c[:2] == ["systemctl", "restart"]]
+    assert restarts == ["bluetooth.service"]
+
+
+def test_installer_never_touches_bluetooth_pairings(env, capsys):
+    pairings = env.root / "var/lib/bluetooth/98:FE:54:88:40:70/AA:BB:CC:DD:EE:FF"
+    pairings.mkdir(parents=True)
+    (pairings / "info").write_text("[LinkKey]\nKey=secret\n")
+    run(env.make(), capsys)
+    assert (pairings / "info").read_text() == "[LinkKey]\nKey=secret\n"
+    assert [p.name for p in (env.root / "var/lib/bluetooth").rglob("*") if p.is_file()] == ["info"]
+    assert not any("/var/lib/bluetooth" in " ".join(c) for c in env.runner.log)
+    assert not (REAL_REPO / "system/var").exists()          # nothing in the repo maps onto /var/lib/bluetooth

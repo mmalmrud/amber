@@ -10,7 +10,7 @@ Environment=PYTHONPATH={{AMBER_ROOT}}/src AMBER_ROOT={{AMBER_ROOT}} XDG_RUNTIME_
 ExecStart={{AMBER_ROOT}}/.venv/bin/python -m amber.backend
 Restart=on-failure
 RestartSec=2
-SupplementaryGroups=audio input
+SupplementaryGroups=audio input bluetooth
 
 [Install]
 WantedBy=multi-user.target
