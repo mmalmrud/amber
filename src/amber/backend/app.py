@@ -32,6 +32,11 @@ async def api_settings(request: web.Request) -> web.Response:
     return web.json_response(request.app[CTRL].settings_payload())
 
 
+async def api_dsp_stats(request: web.Request) -> web.Response:
+    """Counters of the DSP apply strategy (sent / skipped / restarts / ducks / last set_config ms), for verification."""
+    return web.json_response(request.app[CTRL].dsp_stats)
+
+
 PAGE_CSS = ("body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#000;"
             "color:#ffb000;font:28px/1.4 monospace;text-align:center}small{display:block;color:#a06a00;font-size:18px;margin-top:12px}")
 
@@ -139,6 +144,7 @@ def create_app(ctrl: Controller, *, mock: bool = False, allowed_origins: tuple =
     app.router.add_get("/", index)
     app.router.add_get("/api/state", api_state)
     app.router.add_get("/api/settings", api_settings)
+    app.router.add_get("/api/dsp-stats", api_dsp_stats)
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/spotify/login", spotify_login)
     app.router.add_get("/spotify/callback", spotify_callback)

@@ -86,6 +86,8 @@ async def test_http_endpoints_and_static(shell):
         assert state["volume"]["db"] == -40.0 and state["output"]["mode"] == "sub_off"
         s = await (await client.get("/api/settings")).json()
         assert s["schema"]["schema_version"] == 2 and s["values"]["display"]["glow"] == "medium"
+        st = await (await client.get("/api/dsp-stats")).json()
+        assert set(st) == {"sent", "skipped", "restarts", "ducks", "last_ms"}
         assert (await client.get("/cal")).status == 404
         assert (await client.post("/cal")).status == 404
     finally:

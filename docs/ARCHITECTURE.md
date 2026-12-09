@@ -135,6 +135,7 @@ for numbers, `label` for display. `data/settings.json` = `{"schema_version": N, 
 - `GET /` and static files: `shell/`.
 - `GET /api/state` -> state snapshot (same as WS `state.data`).
 - `GET /api/settings` -> `{"schema": ..., "values": <effective>}`.
+- `GET /api/dsp-stats` -> `{sent, skipped, restarts, ducks, last_ms}`: counters of the DSP apply strategy since backend start (verification aid).
 - `GET /ws` websocket, JSON messages.
 - `GET/POST /cal` only while a calibration-upload window is open (milestone 5; stub now).
 
@@ -369,7 +370,7 @@ faders survive); anything under `devices:` reopens the devices (about 1 s STARTI
   collapses into one trailing send that reads the latest settings, so the final value always goes out). The shell's band slider sends every
   90 ms while dragging and flushes the final value on pointer-up; encoder steps go out per detent and are coalesced by the backend.
 * **Latency.** Every `set_config` is timed and logged at debug (`set_config inplace: 12.3 ms`, or `restart`); `dsp_stats` (sent, skipped,
-  restarts, ducks, last_ms) is kept on the controller (not in the state snapshot).
+  restarts, ducks, last_ms) is kept on the controller (not in the state snapshot; `GET /api/dsp-stats`).
 * **Rejected configs** are reported once (toast `DSP CONFIG REJECTED`), the previous config keeps running.
 
 ### Clicks and what is done about them
