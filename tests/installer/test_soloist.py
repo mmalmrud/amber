@@ -226,13 +226,19 @@ def test_retired_wireplumber_lua_config_is_removed(env):
     old.parent.mkdir(parents=True)
     old.write_text("-- old\n")
     other.write_text("-- not ours\n")
-    ctx = env.make(check=True)
+    ctx = env.make(check=True, codename="trixie")
     assert any("51-amber.lua" in c for c in system_files.run(ctx)) and old.exists()    # --check changes nothing
-    ctx = env.make()
+    ctx = env.make(codename="trixie")
     system_files.run(ctx)
     assert not old.exists() and other.exists()                                         # exactly that file
     assert "wireplumber.service" in ctx.user_restart
-    assert not any("51-amber" in c for c in system_files.run(env.make()))              # convergent
+    assert not any("51-amber" in c for c in system_files.run(env.make(codename="trixie")))   # convergent, and not written again
+    assert not old.exists()
+
+
+def test_wireplumber_lua_config_is_installed_on_bookworm(env):
+    system_files.run(env.make(codename="bookworm"))
+    assert (env.root / "home/pi/.config/wireplumber/main.lua.d/51-amber.lua").is_file()
 
 
 def test_write_state_keeps_soloist_section(env):

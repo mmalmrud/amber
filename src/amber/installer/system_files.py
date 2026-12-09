@@ -12,9 +12,16 @@ SPECIAL = ("boot-config.block", "boot-overlays")   # handled by boot_config.py
 HOME_DIRS = ["music", ".config/mpd/playlists"]
 # our own user units (system/home/.config/systemd/user): enabled by symlink, as `systemctl --user enable` would
 OWN_USER_UNITS = {"amber-soloist.service": "default.target.wants", "amber-soloist-update.timer": "timers.target.wants"}
-# files an earlier version of this installer put in the login user's home that nothing reads any more (WirePlumber 0.5 warns about
-# the old Lua config dir); removed when present. Exact paths only, relative to the home directory.
-RETIRED_HOME_FILES = [".config/wireplumber/main.lua.d/51-amber.lua"]
+# WirePlumber 0.4 (Bookworm) reads Lua config from main.lua.d; 0.5 (Trixie) reads only wireplumber.conf.d and warns about the Lua dir.
+# So the Lua files are installed on Bookworm (and when the release is unknown) and removed everywhere else (exact paths, home-relative).
+LUA_DIR = "home/.config/wireplumber/main.lua.d/"
+OLD_WIREPLUMBER_LUA = [".config/wireplumber/main.lua.d/51-amber.lua"]
+
+
+def wireplumber_is_old(ctx: Context) -> bool:
+    return ctx.codename in ("", "bookworm")
+
+
 GLOBAL_USER_UNITS = ["mpd.service", "pipewire.socket", "pipewire-pulse.socket",
                      "wireplumber.service"]
 
@@ -113,6 +120,8 @@ def run(ctx: Context) -> list[str]:
         rel = src.relative_to(base).as_posix()
         if rel.split("/")[0] in SPECIAL:
             continue
+        if rel.startswith(LUA_DIR) and not wireplumber_is_old(ctx):
+            continue
         text = ctx.render(src.read_text(), extra)
         if rel.startswith("home/.bash_profile.d/"):
             if write_profile_block(ctx, text):
@@ -141,17 +150,16 @@ def run(ctx: Context) -> list[str]:
 
 
 def retire_files(ctx: Context) -> list[str]:
-    """Remove the files we once installed and no longer ship (RETIRED_HOME_FILES); convergent: nothing to do once they are gone."""
+    """Remove the WirePlumber 0.4 Lua config where WirePlumber is 0.5 or newer; convergent: nothing to do once it is gone."""
     changes = []
-    for rel in RETIRED_HOME_FILES:
+    for rel in ([] if wireplumber_is_old(ctx) else OLD_WIREPLUMBER_LUA):
         f = ctx.target(ctx.home / rel)
         if not (f.is_file() or f.is_symlink()):
             continue
         changes.append(f"remove retired ~/{rel}")
         if not ctx.check:
             f.unlink()
-            if rel.startswith(".config/wireplumber/"):
-                ctx.user_restart.update({"pipewire.service", "wireplumber.service"})
+            ctx.user_restart.update({"pipewire.service", "wireplumber.service"})
     return changes
 
 
