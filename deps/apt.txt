@@ -14,7 +14,12 @@ rpi-eeprom
 # display: compositor and kiosk browser
 sway
 wlr-randr
-wvkbd
+squeekboard
+libglib2.0-bin
+dconf-gsettings-backend
+dconf-service
+# squeekboard draws its key icons from the icon theme (without it keys show the word "icon")
+adwaita-icon-theme
 grim
 chromium|chromium-browser
 # GL drivers and a fallback font (packages are installed without Recommends)

@@ -36,6 +36,7 @@ class FakeRunner:
         self.eeprom_applied: list[dict] = []
         self.eeprom_next: dict | None = None
         self.fail: set[str] = set()
+        self.root: Path | None = None           # fake / (set by the env fixture)
 
     def reboot(self, root: Path, boot_id: str):
         if self.eeprom_next:
@@ -96,6 +97,10 @@ class FakeRunner:
         if name == "cmp":                         # cmp -s A B
             a, b = Path(cmd[-2]), Path(cmd[-1])
             return Result(0 if b.exists() and open(a, 'rb').read() == open(b, 'rb').read() else 1)
+        if name == "dconf" and cmd[1:] == ["update"]:   # compiles /etc/dconf/db/local.d into /etc/dconf/db/local
+            if self.root is not None:
+                (self.root / "etc/dconf/db/local").write_bytes(b"GVDB")
+            return Result(0)
         if name == "dtc":
             out = Path(cmd[cmd.index("-o") + 1])
             out.write_bytes(b"DTB:" + Path(cmd[-1]).read_bytes())
@@ -194,6 +199,7 @@ def env(tmp_path, monkeypatch):
 
     data = tmp_path / "data"
     runner = FakeRunner()
+    runner.root = root
     settings = FakeSettings(data)
     fetches = []
 

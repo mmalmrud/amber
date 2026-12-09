@@ -1,4 +1,4 @@
-"""Window matching, sway command building, OSK signals, and the extension endpoints."""
+"""Window matching, sway command building, OSK D-Bus calls, and the extension endpoints."""
 import json
 import signal
 
@@ -41,11 +41,40 @@ def test_focus_commands():
                                           "[con_id=11] focus"]
 
 
-def test_osk_signals():
-    assert wm.osk_signal("hide") == signal.SIGUSR1 and wm.osk_signal("show") == signal.SIGUSR2
-    assert wm.osk_signal("toggle") == signal.SIGRTMIN
+def test_osk_args_and_parse_visible():
+    assert wm.osk_args("show")[-3:] == ["SetVisible", "b", "true"]
+    assert wm.osk_args("hide")[-3:] == ["SetVisible", "b", "false"]
+    assert "sm.puri.OSK0" in wm.osk_args("show") and "--user" in wm.osk_args("show")
     with pytest.raises(ValueError):
-        wm.osk_signal("explode")
+        wm.osk_args("explode")
+    assert wm.parse_visible("b true\n") is True and wm.parse_visible("b false") is False
+    assert wm.parse_visible("") is None and wm.parse_visible("s x") is None
+
+
+@pytest.mark.asyncio
+async def test_osk_uses_busctl_and_toggle_reads_visible(monkeypatch):
+    calls, state = [], {"visible": False, "rc": 0}
+
+    async def fake(*args):
+        calls.append(args)
+        if "get-property" in args:
+            return state["rc"], f"b {'true' if state['visible'] else 'false'}\n", ""
+        return state["rc"], "", ""
+    monkeypatch.setattr(wm, "_busctl", fake)
+    assert await wm.osk("show") and calls[-1][-3:] == ("SetVisible", "b", "true")
+    assert await wm.osk("toggle") and calls[-1][-1] == "true"          # hidden -> show
+    state["visible"] = True
+    assert await wm.osk("toggle") and calls[-1][-1] == "false"         # visible -> hide
+    n = len(calls)
+    state["rc"] = 1
+    assert await wm.osk("hide") is False
+    assert await wm.osk("toggle") is False and len(calls) == n + 2     # failed read: no SetVisible
+
+
+def test_session_bus_env(monkeypatch):
+    monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS", raising=False)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+    assert wm.session_bus_env()["DBUS_SESSION_BUS_ADDRESS"] == "unix:path=/run/user/1000/bus"
 
 
 @pytest.mark.asyncio

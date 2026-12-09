@@ -1,6 +1,6 @@
-"""Window management through sway IPC (`swaymsg`) and the on-screen keyboard (wvkbd) by signal.
+"""Window management through sway IPC (`swaymsg`) and the on-screen keyboard (squeekboard) over D-Bus.
 
-Pure helpers (find_windows, focus_commands, osk_signal) are unit-tested; Sway/Osk do the subprocess work.
+Pure helpers (find_windows, focus_commands, osk_args, parse_visible) are unit-tested; Sway/Osk do the subprocess work.
 Shell and app windows live on different workspaces: sway fullscreen is never used (it hides the layer-shell
 keyboard); one tiled window per workspace fills the output, and focusing a window also switches to its workspace.
 """
@@ -12,22 +12,28 @@ import json
 import logging
 import os
 import re
-import signal
 from pathlib import Path
 from typing import Any
 
 log = logging.getLogger("amber.wm")
 
 SHELL_WS, APP_WS = "1", "2"
-# wvkbd: SIGUSR1 hide, SIGUSR2 show, SIGRTMIN toggle
-OSK_SIGNALS = {"hide": int(signal.SIGUSR1), "show": int(signal.SIGUSR2), "toggle": int(signal.SIGRTMIN)}
+# squeekboard: sm.puri.OSK0 on the session bus (SetVisible b, property Visible)
+OSK_ARGS = ["--user", "--timeout=3"]
+OSK_TARGET = ["sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0"]
 
 
-def osk_signal(action: str) -> int:
-    try:
-        return OSK_SIGNALS[action]
-    except KeyError:
-        raise ValueError(f"unknown osk action {action!r}") from None
+def osk_args(action: str) -> list[str]:
+    """busctl arguments for show/hide (toggle needs the current state first: see osk())."""
+    if action not in ("show", "hide"):
+        raise ValueError(f"unknown osk action {action!r}")
+    return [*OSK_ARGS, "call", *OSK_TARGET, "SetVisible", "b", "true" if action == "show" else "false"]
+
+
+def parse_visible(out: str) -> bool | None:
+    """`busctl get-property` prints `b true` / `b false`."""
+    parts = out.split()
+    return {"true": True, "false": False}.get(parts[-1]) if len(parts) == 2 and parts[0] == "b" else None
 
 
 def find_windows(tree: dict, pattern: str) -> list[dict]:
@@ -51,7 +57,7 @@ def app_ids(tree: dict) -> list[str]:
 
 
 def focus_commands(con_id: int, workspace: str) -> list[str]:
-    """sway commands that put a window on its workspace and focus it (no sway fullscreen: it hides wvkbd)."""
+    """sway commands that put a window on its workspace and focus it (no sway fullscreen: it hides the keyboard)."""
     return [f"[con_id={con_id}] move container to workspace {workspace}", f"[con_id={con_id}] focus"]
 
 
@@ -123,16 +129,38 @@ class Sway:
         return False
 
 
-async def osk(action: str, process: str = "wvkbd-mobintl") -> bool:
-    """Signal the running keyboard. False if no such process (pkill exit 1)."""
-    sig = osk_signal(action)
-    proc = await asyncio.create_subprocess_exec("pkill", f"-{sig}", "-x", process,
-                                                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
-    _, err = await proc.communicate()
-    if proc.returncode != 0:
-        log.warning("osk %s: pkill -%d -x %s exit %s %s", action, sig, process, proc.returncode, err.decode().strip())
+def session_bus_env() -> dict[str, str]:
+    env = dict(os.environ)
+    rt = env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path={rt}/bus")
+    return env
+
+
+async def _busctl(*args: str) -> tuple[int, str, str]:
+    proc = await asyncio.create_subprocess_exec("busctl", *args, env=session_bus_env(),
+                                                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), 5.0)
+    except asyncio.TimeoutError:
+        proc.kill()
+        return 1, "", "busctl timed out"
+    return proc.returncode, out.decode(), err.decode().strip()
+
+
+async def osk(action: str) -> bool:
+    """Show/hide/toggle squeekboard. False if the call failed (not running, no session bus)."""
+    if action == "toggle":
+        rc, out, err = await _busctl(*OSK_ARGS, "get-property", *OSK_TARGET, "Visible")
+        vis = parse_visible(out) if rc == 0 else None
+        if vis is None:
+            log.warning("osk toggle: cannot read Visible (exit %s) %s", rc, err)
+            return False
+        action = "hide" if vis else "show"
+    rc, _, err = await _busctl(*osk_args(action))
+    if rc != 0:
+        log.warning("osk %s: busctl exit %s %s", action, rc, err)
         return False
-    log.info("osk %s (signal %d)", action, sig)
+    log.info("osk %s", action)
     return True
 
 
@@ -161,7 +189,7 @@ class Desktop:
         return ok
 
     async def osk(self, action: str) -> bool:
-        return await osk(action, self.cfg()["apps"]["osk"]["process"])
+        return await osk(action)
 
 
 class MockDesktop:
@@ -178,6 +206,7 @@ class MockDesktop:
         return True
 
     async def osk(self, action: str) -> bool:
-        osk_signal(action)
+        if action not in ("show", "hide", "toggle"):
+            raise ValueError(f"unknown osk action {action!r}")
         self.calls.append(("osk", action))
         return True

@@ -40,6 +40,7 @@ class Context:
     requirements_changed: bool = False                # install.sh reinstalled the Python requirements
     settings_migrated: bool = False
     units_changed: bool = False
+    dconf_update: bool = False                        # /etc/dconf/db changed: run `dconf update`
     codename: str = ""
     warnings: list = field(default_factory=list)
     note: str = ""                     # suffix for this step's "ok" line, e.g. "(pending reboot)"

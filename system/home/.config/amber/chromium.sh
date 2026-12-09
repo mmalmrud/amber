@@ -10,6 +10,7 @@ SYS=$(ls -dm /usr/share/chromium/extensions/* 2>/dev/null | tr -d '\n ')
 LOAD="$EXT${SYS:+,$SYS}"
 echo "amber chromium.sh: --load-extension=$LOAD args: $*" >&2
 exec "$CHROMIUM" --ozone-platform=wayland \
+    --enable-wayland-ime --wayland-text-input-version=3 \
     --user-data-dir={{AMBER_ROOT}}/data/chromium-profile \
     --disk-cache-dir=/tmp/amber-chromium-cache \
     --load-extension="$LOAD" \

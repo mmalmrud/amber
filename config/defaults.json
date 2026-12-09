@@ -284,9 +284,6 @@
     "shell": {
       "app_id": "^chrome-127\\.0\\.0\\.1__"
     },
-    "osk": {
-      "process": "wvkbd-mobintl"
-    },
     "spotify": {
       "url": "https://open.spotify.com/",
       "app_id": "^chrome-open\\.spotify\\.com__",

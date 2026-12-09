@@ -165,7 +165,7 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `input.grab` | `{on}` | when on, encoder rotate/push go to the page as events instead of volume/play-pause |
 | `app.launch` | `{app}` | `spotify` / `youtube`: focus the app's Chromium window or start it (see Apps below) |
 | `app.home` | | hide the keyboard, focus the shell window (encoder long-press does the same) |
-| `osk.show` / `osk.hide` / `osk.toggle` | | on-screen keyboard (wvkbd) |
+| `osk.show` / `osk.hide` / `osk.toggle` | | on-screen keyboard (squeekboard) |
 | `system.poweroff` | `{confirm:true}` | mute, stop, `systemctl poweroff` |
 
 ### State snapshot
@@ -206,11 +206,19 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
   Chromium names `--app` windows `chrome-<host>__<path>-<profile>`, e.g. `chrome-open.spotify.com__-Default`, shell
   `chrome-127.0.0.1__-Default`). Found: move to workspace 2, focus. Not found: `swaymsg exec chromium.sh
   --app=<url>`, poll up to 15 s, then the same. `app.home` focuses the shell (workspace 1). Sway fullscreen is not used
-  (it hides the wvkbd layer-shell keyboard); one tiled borderless window per workspace fills the output, and
+  (it hides the layer-shell keyboard); one tiled borderless window per workspace fills the output, and
   shell and apps stay on separate workspaces. SWAYSOCK is found in `/run/user/<uid>/sway-ipc.*.sock`.
   Every lookup logs the matching windows and all app_ids (`journalctl -u amber-backend`).
-- Keyboard: `wvkbd-mobintl --hidden` is started by the sway config; the backend signals it with `pkill -x`:
-  SIGUSR2 show, SIGUSR1 hide, SIGRTMIN toggle. The shell header has a KBD button.
+- Keyboard: `squeekboard` is started by the sway config. Chromium runs with `--enable-wayland-ime
+  --wayland-text-input-version=3` (`chromium.sh`), so a focused text field shows the keyboard by itself and blur hides
+  it. `osk.show|hide|toggle` call `busctl --user call sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 SetVisible b true|false`
+  (toggle reads the `Visible` property first), with `XDG_RUNTIME_DIR` / `DBUS_SESSION_BUS_ADDRESS` of the login user;
+  `app.home` hides it. The Spotify extension only adds KBD (toggle) and HOME buttons. Layout: Swedish, set by the
+  system-wide dconf default `/etc/dconf/db/local.d/00-amber-osk` (profile `/etc/dconf/profile/user`; the installer
+  runs `dconf update`): `org.gnome.desktop.input-sources sources [('xkb','se')]` and
+  `org.gnome.desktop.a11y.applications screen-keyboard-enabled true`. Change it as the login user (in the sway
+  session) with `gsettings set org.gnome.desktop.input-sources sources "[('xkb','us')]"` and restart squeekboard.
+  Look: `~/.config/gtk-3.0/gtk.css` (black, amber keys, monospace). `adwaita-icon-theme` supplies its key icons.
 - `POST /api/cmd {cmd,args}` accepts only `osk.show|hide|toggle` and `app.home`; `GET /api/apps/spotify` returns the
   extension's settings (`filter`, `zoom`, `zoom_mode`, `osk_on_focus`). Both require no `Origin` (local tools) or
   `chrome-extension://<apps.extension_id>` or the Spotify origins. The id is stable because `manifest.json` has a fixed `key`.

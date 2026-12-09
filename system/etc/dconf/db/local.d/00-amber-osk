@@ -1,0 +1,7 @@
+# Squeekboard: Swedish layout, enabled. Change the layout with
+#   gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'us')]"
+[org/gnome/desktop/input-sources]
+sources=[('xkb', 'se')]
+
+[org/gnome/desktop/a11y/applications]
+screen-keyboard-enabled=true

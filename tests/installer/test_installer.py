@@ -398,3 +398,25 @@ def test_kernel8_without_initramfs8_ok_when_auto_initramfs_is_off(env, capsys):
     cfg.write_text(TRIXIE_CONFIG.replace("auto_initramfs=1", "#auto_initramfs=1"))
     run(env.make(), capsys)
     assert "kernel=kernel8.img" in cfg.read_text()
+
+
+def test_dconf_defaults_written_compiled_once_and_osk_deps(env, capsys):
+    rc, _ = run(env.make(), capsys)
+    assert rc == 0
+    key = (env.root / "etc/dconf/db/local.d/00-amber-osk").read_text()
+    assert "sources=[('xkb', 'se')]" in key and "screen-keyboard-enabled=true" in key
+    assert "system-db:local" in (env.root / "etc/dconf/profile/user").read_text()
+    assert env.runner.log.count(["dconf", "update"]) == 1
+    run(env.make(), capsys)
+    assert env.runner.log.count(["dconf", "update"]) == 1          # unchanged: not compiled again
+    (env.root / "etc/dconf/db/local.d/00-amber-osk").write_text("# edited\n")
+    run(env.make(), capsys)
+    assert env.runner.log.count(["dconf", "update"]) == 2          # changed: recompiled
+    deps = (REAL_REPO / "deps/apt.txt").read_text().split()
+    assert "squeekboard" in deps and "wvkbd" not in deps and "dconf-gsettings-backend" in deps
+
+
+def test_dconf_update_failure_warns(env, capsys):
+    env.runner.fail.add("dconf")
+    rc, out = run(env.make(), capsys)
+    assert rc == 0

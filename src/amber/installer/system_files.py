@@ -44,6 +44,8 @@ def action_for(rel: str, ctx: Context):
         ctx.reboot_needed = True
     elif rel.startswith("etc/systemd/journald.conf.d/"):
         ctx.restart.add("systemd-journald.service")
+    elif rel.startswith("etc/dconf/db/"):
+        ctx.dconf_update = True
     elif rel.startswith("home/.config/mpd/"):
         ctx.user_restart.add("mpd.service")
     elif rel.startswith(("home/.config/pipewire/", "home/.config/wireplumber/")):
@@ -89,8 +91,26 @@ def run(ctx: Context) -> list[str]:
         if ctx.ensure_dir(ctx.home / d):
             changes.append(f"mkdir ~/{d}")
 
+    changes += dconf(ctx)
     changes += units(ctx)
     return changes
+
+
+def dconf(ctx: Context) -> list[str]:
+    """Compile /etc/dconf/db/local.d into the binary db when it changed or was never compiled.
+    System-wide defaults need no running session, so squeekboard's layout applies at the next login."""
+    if not ctx.live or not (ctx.repo / "system/etc/dconf/db/local.d").is_dir():
+        return []
+    compiled = ctx.target("/etc/dconf/db/local").exists()
+    if not (ctx.dconf_update or not compiled):
+        return []
+    if not ctx.check:
+        r = ctx.runner.run(["dconf", "update"], sudo=True)
+        if r.rc != 0:
+            ctx.warn(f"dconf update failed (on-screen keyboard layout not applied): {r.err.strip()}")
+            return []
+        ctx.dconf_update = False
+    return ["dconf update"]
 
 
 def write_profile_block(ctx: Context, body: str) -> bool:

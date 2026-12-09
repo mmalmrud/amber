@@ -1,0 +1,26 @@
+/* Amber look for squeekboard (read by GTK3 for every GTK3 app; the selectors only match squeekboard's widgets).
+   UNVERIFIED on the Pi: squeekboard 1.43 node names sq_view / sq_button and classes altline, special, wide,
+   action, latched, locked. If the keyboard stays light, check the squeekboard data/style.css of the installed version. */
+sq_view, sq_view * { background-color: #000000; }
+sq_view { background-image: none; }
+sq_button {
+    background-color: #1a1200;
+    background-image: none;
+    color: #FFB000;
+    border: 1px solid #5C3D00;
+    border-radius: 0;
+    box-shadow: none;
+    text-shadow: none;
+    font-family: "DejaVu Sans Mono";
+    font-weight: bold;
+    -gtk-icon-style: symbolic;
+}
+sq_button label, sq_button image { color: #FFB000; }
+sq_button.altline, sq_button.special, sq_button.wide, sq_button.action {
+    background-color: #100b00;
+    color: #CC8C00;
+}
+sq_button.altline label, sq_button.special label, sq_button.wide label, sq_button.action label,
+sq_button.special image, sq_button.wide image, sq_button.action image { color: #CC8C00; }
+sq_button.latched, sq_button.locked { background-color: #5C3D00; color: #FFB000; }
+sq_button:active, sq_button:checked, sq_button.latched:active { background-color: #5C3D00; color: #FFB000; }
