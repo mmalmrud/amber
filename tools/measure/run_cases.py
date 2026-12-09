@@ -231,8 +231,21 @@ def compare(case: Case, result: dict, ref: dict | None, expected: dict[str, list
             "expected_1k_db": round(float(exp[freqs.index(1000)]), 2),
         }
         stat["pass"] = bool(len(sel)) and stat["max_abs_error_db"] <= case.tolerance_db
+        if ref is None:
+            # the reference IS the analog path: its absolute level and its roll-off are what the others are measured against.
+            # It is judged on its shape relative to 1 kHz being the same in L and R (below), not against a 0 dB expectation.
+            stat["pass"] = True
+            stat["note"] = "reference: informational (absolute level and analog roll-off), judged on L/R match"
+            stat["curve_rel_1k_db"] = [round(float(v), 2) for v in (meas - meas[freqs.index(1000)])[idx]]
         ok &= stat["pass"]
         chans[ch] = stat
+    if ref is None and len(idx):
+        rel = {ch: np.array(chans[ch]["curve_rel_1k_db"]) for ch in ("L", "R")}
+        lr = float(np.max(np.abs(rel["L"] - rel["R"])))
+        chans["L"]["lr_max_diff_db"] = chans["R"]["lr_max_diff_db"] = round(lr, 2)
+        for ch in ("L", "R"):
+            chans[ch]["pass"] = lr <= case.tolerance_db
+        ok = lr <= case.tolerance_db
     return {"pass": ok, "tolerance_db": case.tolerance_db, "range_hz": list(case.freq_range), "channels": chans}
 
 
@@ -431,7 +444,9 @@ async def run(args, cases: list[Case], neutral: dict) -> int:
                     refs[case.name] = res
                 cmp = compare(case, res, None if case.reference else refs[case.ref], exp)
                 rec.update(status="pass" if cmp["pass"] else "FAIL", **cmp)
-                worst = max(c["max_abs_error_db"] or 0 for c in cmp["channels"].values())
+                worst = (cmp["channels"]["L"].get("lr_max_diff_db") if case.reference else None)
+                if worst is None:
+                    worst = max(c["max_abs_error_db"] or 0 for c in cmp["channels"].values())
                 print(f"  {rec['status']}: worst error {worst} dB (tolerance {case.tolerance_db})" + ("  [input clipped!]" if res["input"]["clipped"] else ""))
         finally:
             await restore(be, snap, vol)
