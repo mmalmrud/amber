@@ -159,8 +159,8 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `volume.set` | `{db}` | set current output volume, clamped to max/cap |
 | `volume.step` | `{steps}` | +/- steps of `audio.volume_step_db` |
 | `volume.mute` | `{on}` | |
-| `transport.toggle` / `.play` / `.pause` / `.next` / `.prev` | | current source (MPD, or Soloist when the source is `spotify`) |
-| `transport.seek` | `{position}` (s) | Spotify only |
+| `transport.toggle` / `.play` / `.pause` / `.next` / `.prev` | | current source (MPD; Soloist when the source is `spotify`; AVRCP to the phone when it is `bluetooth`) |
+| `transport.seek` | `{position}` (s) | Spotify only (Bluetooth: error "seek is not available for Bluetooth") |
 | `spotify.play` | `{uri}` | `spotify:track|album|playlist|episode:<id>` via Soloist; selects source `spotify` (for browse screens) |
 | `spotify.auth_status` / `spotify.login` / `spotify.logout` | | Web API account: `{signed_in, display_name, scopes, unavailable, endpoints}`; login opens the sign-in window on the panel; logout deletes the token file |
 | `browse.open` | `{path, offset?}` | shared browser page `{title, items, next_offset, sections?, header?, unavailable?}`, see Browse below |
@@ -171,7 +171,12 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `queue.jump` / `queue.remove` | `{index or id, source?}` | by position in `upcoming` or by item id; "not supported for Spotify" where the capability is false |
 | `queue.move` | `{from, to, source?}` | indexes in `upcoming` |
 | `queue.clear` | `{source?}` | |
-| `source.select` | `{source}` | `nas` / `spotify` / `bluetooth` / `youtube` |
+| `source.select` | `{source}` | `nas` / `spotify` / `bluetooth` / `youtube`; leaving `spotify` pauses Soloist, leaving `bluetooth` pauses the phone over AVRCP (see "Bluetooth source") |
+| `bt.pair_start` | `{seconds?}` (5..600, default `bluetooth.pair_window_s`) | open the pairing window (Discoverable + Pairable); result `{until}` (epoch s); again = restart the window |
+| `bt.pair_cancel` | | close the window |
+| `bt.forget` / `bt.connect` / `bt.disconnect` | `{addr}` (MAC) | unpair / connect / disconnect a paired device; error `COULD NOT <ACTION>` when BlueZ refuses or the device is unknown |
+
+All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service is off (`bluetooth.enabled` false) or BlueZ is absent, and count as activity (wake the screen).
 | `settings.set` | `{key, value}` | origin `ui`; reply result = apply level |
 | `dsp.bypass` | `{on}` | level-matched bypass |
 | `dsp.preset` | `{name}` | |
@@ -197,9 +202,15 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
               "engine":{"enabled":true,"installed":true,"version":"0.9.0","build_date":"20261101","expires":0,"days_left":63,
                         "checked":0,"check_ok":true,"restart_pending":false,"warn":null}},
   "services": {"camilladsp":true,"mpd":false,"bluetooth":false,"spotify":false,"spotify_paired":null},
+  "bluetooth": {"available":false,"pairing":{"active":false,"until":null},
+                "devices":[{"addr":"AA:BB:CC:00:11:22","name":"Phone","paired":true,"connected":false,"trusted":true}],
+                "connected":false,"playing":false},
   "hardware": {"dac_present":false,"encoder":false,"headphone_detect":false}
 }
 ```
+`services.bluetooth` = `bluetooth.available` (BlueZ reachable). `bluetooth` (B1) is the service snapshot without the AVRCP player: `pairing.until` is epoch s (the shell
+computes the countdown), `devices` are the paired ones, `playing` = a phone is streaming. While the source is `bluetooth`, `now` carries the AVRCP data:
+`title/artist/album`, `duration`, `position` valid at `updated_at` (epoch s, like Spotify), `cover_url: null`, `playing`, plus `device` (name of the connected phone, `null` without one).
 Error states (S5): `services.spotify` = Soloist's websocket is connected, `services.spotify_paired` = Soloist's `auth_state.logged_in` (`null`
 unknown), `services.camilladsp` false = "DSP OFFLINE". `spotify.auth` = `ok | signed_out | expired` (Spotify revoked the refresh token) `| reauth`
 (token lacks the player scopes) `| refresh_failed` (the token endpoint refused a refresh: not offline, not revoked); `spotify.online` = the last Web API request
@@ -279,7 +290,7 @@ on the system bus; tests use a fake). `BluetoothService(bus, cfg, on_change)` ho
 Nothing is stored by Amber: BlueZ keeps the pairings in `/var/lib/bluetooth` (the installer never touches
 it); "connected" is derived from BlueZ at start and from its signals.
 
-Settings (all ui, `bluetooth.*`): `enabled` (restart), `device_name` (restart; the adapter Alias, default
+Settings (all ui, `bluetooth.*`): `enabled` (restart), `device_name` (live, via `apply_settings`; the adapter Alias, default
 "Amber"), `pair_window_s` (live, 30..300, default 120), `auto_source` (live; the controller's decision to
 switch the source when a phone starts playing - the service does not read it).
 
@@ -307,8 +318,31 @@ Public API (all methods are quiet and return False/None when BlueZ is absent; no
 - `await play()/pause()/next()/prev()`: AVRCP via the active MediaPlayer1; bool (False without a player).
 - `await apply_settings()` re-applies `device_name`. `await wait_idle()` is for tests.
 
-Not done here (second half): controller integration (`source.select bluetooth`, `services.bluetooth`, auto
-source switching, play/pause/next/prev routing, WS commands for pair/forget/connect) and the shell UI.
+### Bluetooth source (second half: controller and shell)
+
+- **Wiring**: `build()` creates `BluetoothService(DbusFastBus(), lambda: ctrl.cfg, ctrl.on_bluetooth_change)` when `bluetooth.enabled` (`MockBluetooth` under `--mock-hw`) and sets `ctrl.bluetooth`;
+  `Controller.start()` starts it in a background task, `stop()` stops it. `bluetooth.device_name` is applied live (`apply_settings`), `enabled` needs a restart.
+- **Source rules, "last started wins"** (`controller._on_bluetooth`, `_select_source`, `_on_spotify`, `_on_mpd`):
+  - A phone starts streaming (`bluetooth.playing` false to true) and `bluetooth.auto_source` is on: Soloist is paused (when it is the playing source), MPD is paused, the source becomes
+    `bluetooth`, `now` is filled from the AVRCP player and `activity()` wakes the screen / leaves soft standby (the idle machine sees `now.playing`). With `auto_source` off a phone never
+    preempts (select the source by hand in SRC > BLUETOOTH; the audio itself is mixed by PipeWire whatever the source says).
+  - Spotify starts (Soloist playback, browse/queue actions, the "play here" takeover through `ensure_active`) or MPD starts while the source is `bluetooth`: everything goes through
+    `_select_source`, which sends AVRCP `pause` to the phone (no disconnect) and selects the new source. If the transport is still active `bt_pause_check_s` (2 s) later, the toast
+    `PHONE STILL PLAYING - PAUSE IT ON THE PHONE` is sent (phones without AVRCP control cannot be paused from here). MPD starting is recognised as a not-playing to playing change (a
+    3 s quiet window follows our own MPD pause, so MPD's last poll does not flip the source back).
+  - Selecting `bluetooth` by hand pauses MPD when it was playing; the phone is not asked to play. Leaving `bluetooth` clears `now` (no stale phone metadata under another source).
+  - Phone disconnects or stops: the source stays `bluetooth` with an empty `now` (the shell shows "CONNECTED: <name>" or the pairing hint).
+- **Transport**: `transport.*` with source `bluetooth` goes to AVRCP (`play/pause/next/prev`; `toggle` follows `now.playing`); no phone: toast `NO PHONE CONNECTED`, no player:
+  `PHONE HAS NO PLAYER CONTROL`. The queue of `bluetooth` stays "NO QUEUE FOR THIS SOURCE".
+- **Shell**: `screens/bluetooth.js` (route `bt`, a sub-screen of SRC; SRC > BLUETOOTH selects the source and opens it): header with BACK and PAIR (shows `CANCEL m:ss` while the window is open,
+  tap again cancels), a status line (`NOT AVAILABLE` / `PAIRING — VISIBLE AS AMBER 1:43` / `CONNECTED: <name>` / `NO PHONE CONNECTED`), one row per paired device (64 px; tap = connect or
+  disconnect, a FORGET button opens a confirm sheet). Encoder: rotate/push over BACK, PAIR, rows and FORGET; long-press closes the sheet, else back to SRC. NOW with source `bluetooth`:
+  title/artist/album from AVRCP, a phone glyph instead of a cover (`dither.js` `showCover(..., 'phone')`), QUEUE hidden, the progress bar only when a duration is known, "CONNECTED: <name>"
+  or "PAIR A PHONE: SRC > BLUETOOTH" while nothing is loaded. SYS > BLUETOOTH: enabled, pairing window, auto source (the device name is shown, not edited: the settings rows have no text entry).
+  Mock: `?mock=1&source=bluetooth` (phone connected and playing), `&bt=none` (nothing connected), `&bt=off` (no adapter); calls land in `window.amberMock.dev.btCalls`.
+  Tests: `tests/backend/test_bluetooth_controller.py`, `tests/shell/test_shell_bluetooth.py`.
+- **Stacking**: `#screen` has `isolation:isolate` so its z-indexed children (tabs, volume overlay, toast, sheets) stay under `#scan`, `#bright` and `#dim` (brightness and idle dim cover the tabs too).
+- **Installer**: the WirePlumber 0.4 Lua config (`main.lua.d/51-amber.lua`) is installed on Bookworm only; on newer releases (WirePlumber 0.5 warns about the directory) the installer removes that exact file.
 
 ## Safety and robustness notes
 

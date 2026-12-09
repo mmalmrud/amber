@@ -218,7 +218,7 @@ def test_nas_queue_is_the_stub(browser, server):
 
 def test_source_without_queue(page):
     page.click("[data-tab=src]")
-    page.get_by_text("BLUETOOTH").first.click()
+    page.get_by_text("YOUTUBE").first.click()
     page.wait_for_timeout(300)
     open_queue(page)
     assert "NO QUEUE FOR THIS SOURCE" in page.locator(".qempty").inner_text() and page.locator(".qbrowse").count() == 0
