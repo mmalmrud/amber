@@ -47,7 +47,7 @@ class FakeRunner:
 
     def mutating(self, since: int = 0) -> list[list[str]]:
         return [c for c in self.log[since:]
-                if c[0] in ("apt-get", "usermod", "modprobe") or c[0] == "install"
+                if c[0] in ("apt-get", "usermod", "modprobe", "mv") or c[0] == "install"
                 or (c[0] == "systemctl" and any(m in c for m in self.MUTATING))
                 or (c[0] == "rpi-eeprom-config" and "--apply" in c)]
 
@@ -91,6 +91,8 @@ class FakeRunner:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dst)
             dst.chmod(int(cmd[cmd.index("-m") + 1], 8))
+        if name == "mv":                          # mv -f SRC DST
+            Path(cmd[-2]).replace(cmd[-1])
         if name == "cmp":                         # cmp -s A B
             a, b = Path(cmd[-2]), Path(cmd[-1])
             return Result(0 if b.exists() and open(a, 'rb').read() == open(b, 'rb').read() else 1)
@@ -184,6 +186,7 @@ def env(tmp_path, monkeypatch):
     (root / "proc/device-tree/model").write_bytes(b"Raspberry Pi 5 Model B Rev 1.0\0")
     (root / "boot/firmware/overlays").mkdir(parents=True)
     (root / "boot/firmware/kernel8.img").write_bytes(b"k")
+    (root / "boot/firmware/initramfs8").write_bytes(b"i")
     (root / "boot/firmware/config.txt").write_text(TRIXIE_CONFIG)
     (root / "home/pi").mkdir(parents=True)
     (root / "proc/sys/kernel/random").mkdir(parents=True)

@@ -45,6 +45,7 @@ def make_context(args) -> Context:
         live=not args.root, check=args.check, yes=args.yes,
         interactive=sys.stdin.isatty() and sys.stdout.isatty() and not args.yes,
         answers=answers, user=user, uid=uid, home=Path(home),
+        requirements_changed=os.environ.get("AMBER_REQUIREMENTS_CHANGED") == "1",   # set by install.sh
     )
 
 

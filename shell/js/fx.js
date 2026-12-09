@@ -14,6 +14,7 @@ export function applySettings() {
   let m = store.get('display.motion') ?? 'full';
   if (reducedPref.matches && m === 'full') m = 'reduced';
   root.dataset.motion = m;
+  root.dataset.glow = g;
   let b = store.get('display.brightness') ?? 100; if (b <= 1) b *= 100;
   let dl = store.get('display.dim_level') ?? 35; if (dl <= 1) dl *= 100;
   const st = $('app').style;

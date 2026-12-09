@@ -8,6 +8,7 @@ Headphone switching, in short (all through CamillaDSP faders, no config reload; 
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
 import subprocess
@@ -28,6 +29,8 @@ APPS = ("spotify", "youtube")
 AUDIO_ACTIVE_DB = -70.0       # capture RMS above this counts as "something is playing"
 AUDIO_HOLD_S = 5.0
 CLIP_HOLD_S = 3.0
+LOOP_BACKOFF_MAX_S = 10.0     # a failing background loop retries after 1, 2, 4 ... this many seconds
+POWEROFF_STEP_TIMEOUT_S = 3.0
 DSP_KEYS = ("dsp.", "sub.", "output.", "vu.", "audio.", "room_correction.")
 
 
@@ -52,15 +55,20 @@ def _git_rev() -> str:
 
 class Controller:
     def __init__(self, camilla, mpd, *, clock: Callable[[], float] = time.monotonic, ramp_s: float = 0.45,
-                 throttle_s: float = 0.1, dsp_debounce_s: float = 0.15, state_delay_s: float = 1.0,
+                 throttle_s: float = 0.1, dsp_min_interval_s: float = 0.2, state_delay_s: float = 1.0,
+                 persist_delay_s: float = 1.0, poweroff_step_timeout_s: float = POWEROFF_STEP_TIMEOUT_S,
                  poweroff: Callable[[], Any] | None = None, version: str | None = None):
         self.camilla, self.mpd = camilla, mpd
         self.inputs: Any = None
         self.clock = clock
-        self.ramp_s, self.throttle_s, self.dsp_debounce_s = ramp_s, throttle_s, dsp_debounce_s
+        self.ramp_s, self.throttle_s, self.dsp_min_interval_s = ramp_s, throttle_s, dsp_min_interval_s
+        self.persist_delay_s, self.poweroff_step_timeout_s = persist_delay_s, poweroff_step_timeout_s
         self._poweroff = poweroff or self._systemctl_poweroff
         self.version = version or _git_rev()
-        self.cfg = settings.effective()
+        # settings live in memory; settings.json and the generated YAML are written debounced (flush_settings)
+        self._defaults, self._schema = settings.load_defaults(), settings.load_schema()
+        self._user = settings.load_user()
+        self.cfg = settings.deep_merge(self._defaults, self._user)
         saved = state_store.load()
         self.volume = VolumeModel(lambda: self.cfg, speakers_db=None, headphones_db=saved["headphones_db"])
         self.idle = IdleMachine(self._idle_cfg(), clock)
@@ -75,6 +83,13 @@ class Controller:
         self._clip_until = 0.0
         self._audio_until = 0.0
         self._applied: dict | None = None
+        self._rejected: dict | None = None      # last config CamillaDSP refused (reported once)
+        self._dsp_lock = asyncio.Lock()
+        self._last_dsp = -1e9
+        self._settings_dirty = False
+        self._persist_handle: asyncio.TimerHandle | None = None
+        self._persist_lock = asyncio.Lock()
+        self._last_snapshot: dict | None = None
         self._levels_lock = asyncio.Lock()
         self._dirty = False
         self._flush_handle: asyncio.TimerHandle | None = None
@@ -99,6 +114,7 @@ class Controller:
         for t in self._tasks:
             t.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        await self.flush_settings()
         await self.writer.flush(self._persisted())
         await self.camilla.close()
         await self.mpd.close()
@@ -106,7 +122,12 @@ class Controller:
     def _spawn(self, coro) -> None:
         t = asyncio.get_running_loop().create_task(coro)
         self._bg.add(t)
-        t.add_done_callback(self._bg.discard)
+        t.add_done_callback(self._bg_done)
+
+    def _bg_done(self, t: asyncio.Task) -> None:
+        self._bg.discard(t)
+        if not t.cancelled() and t.exception() is not None:
+            log.error("background task failed", exc_info=t.exception())
 
     # ------------------------------------------------------------ snapshot / broadcast
     def _idle_cfg(self) -> IdleConfig:
@@ -133,7 +154,7 @@ class Controller:
         }
 
     def settings_payload(self) -> dict:
-        return {"schema": settings.load_schema(), "values": self.cfg}
+        return {"schema": self._schema, "values": self.cfg}
 
     def changed(self) -> None:
         """State changed: send a snapshot to clients, at most every `throttle_s`."""
@@ -147,8 +168,12 @@ class Controller:
         self._flush_handle = None
         if self._dirty:
             self._dirty = False
+            snap = self.snapshot()
+            if snap == self._last_snapshot:          # polls call changed() every second; send only real changes
+                return
+            self._last_snapshot = snap
             self._last_send = asyncio.get_running_loop().time()
-            self._spawn(self._send_all({"type": "state", "data": self.snapshot()}))
+            self._spawn(self._send_all({"type": "state", "data": snap}))
 
     async def _send_all(self, msg: dict) -> None:
         text = json.dumps(msg)
@@ -176,13 +201,22 @@ class Controller:
 
     # ------------------------------------------------------------ DSP / levels
     async def apply_dsp(self, force: bool = False) -> None:
-        """Render the active config and load it into CamillaDSP if it changed; then re-assert levels."""
-        rendered = camilla_gen.render(self.cfg, self.cfg["output"]["mode"])
-        if force or rendered != self._applied:
-            if await self.camilla.set_config(rendered):
-                self._applied = rendered
-        await asyncio.to_thread(self._write_generated)
-        await self.apply_levels()
+        """Render the active config and load it into CamillaDSP if it changed; after a (re)load, re-assert levels.
+        A config CamillaDSP rejects is reported once and the previous one keeps running (no reconnect)."""
+        async with self._dsp_lock:
+            rendered = camilla_gen.render(self.cfg, self.cfg["output"]["mode"])
+            reloaded = False
+            if force or rendered != self._applied:
+                if await self.camilla.set_config(rendered):
+                    self._applied, self._rejected, reloaded = rendered, None, True
+                elif self.camilla.connected and getattr(self.camilla, "config_error", None):
+                    if rendered != self._rejected:
+                        self._rejected = rendered
+                        log.error("CamillaDSP rejected the new config (%s); keeping the previous one",
+                                  self.camilla.config_error)
+                        self.toast("DSP CONFIG REJECTED")
+            if force or reloaded:
+                await self.apply_levels()
         self.changed()
 
     def _write_generated(self) -> None:
@@ -192,24 +226,53 @@ class Controller:
             log.error("could not write generated configs: %s", e)
 
     def schedule_dsp(self) -> None:
-        if self._dsp_handle:
-            self._dsp_handle.cancel()
-        loop = asyncio.get_running_loop()
-        self._dsp_handle = loop.call_later(self.dsp_debounce_s, lambda: self._spawn(self._dsp_now()))
+        """Reload CamillaDSP soon, at most every `dsp_min_interval_s`; changes in between coalesce (latest wins)."""
+        if self._dsp_handle is None:
+            loop = asyncio.get_running_loop()
+            wait = max(0.0, self._last_dsp + self.dsp_min_interval_s - loop.time())
+            self._dsp_handle = loop.call_later(wait, lambda: self._spawn(self._dsp_now()))
 
     async def _dsp_now(self) -> None:
         self._dsp_handle = None
+        self._last_dsp = asyncio.get_running_loop().time()
         await self.apply_dsp()
+
+    # ---- debounced persistence of settings.json and the generated YAML (off the event loop)
+    def _settings_changed(self) -> None:
+        self._settings_dirty = True
+        if self._persist_handle:
+            self._persist_handle.cancel()
+        self._persist_handle = asyncio.get_running_loop().call_later(
+            self.persist_delay_s, lambda: self._spawn(self.flush_settings()))
+
+    def _persist_blocking(self, user: dict, cfg: dict) -> None:
+        settings.write_user(user)
+        camilla_gen.write_all(cfg)
+
+    async def flush_settings(self) -> None:
+        if self._persist_handle:
+            self._persist_handle.cancel()
+            self._persist_handle = None
+        async with self._persist_lock:
+            if not self._settings_dirty:
+                return
+            self._settings_dirty = False
+            try:
+                await asyncio.to_thread(self._persist_blocking, copy.deepcopy(self._user), self.cfg)
+            except OSError as e:
+                self._settings_dirty = True
+                log.error("could not save settings: %s", e)
 
     async def apply_levels(self) -> None:
         """Push main volume, mute and the speaker/headphone gates for the current state."""
         v, standby = self.volume, self.idle.standby
         async with self._levels_lock:
+            # CamillaDSP starts muted (unit flags): gates and volume first, unmute last
+            await self.camilla.set_fader(AUX1, mute=v.headphones or standby)
+            await self.camilla.set_fader(AUX2, mute=not v.headphones or standby)
             await self.camilla.set_main_volume(v.db)
             await self._set_vu_comp()
             await self.camilla.set_main_mute(v.muted or standby)
-            await self.camilla.set_fader(AUX1, mute=v.headphones or standby)
-            await self.camilla.set_fader(AUX2, mute=not v.headphones or standby)
 
     async def _set_vu_comp(self) -> None:
         if self.cfg["vu"]["tap"] == "pre":
@@ -278,20 +341,37 @@ class Controller:
         await self.dispatch_idle(self.idle.set_playing(playing))
 
     # ------------------------------------------------------------ background loops
-    async def _tick_loop(self) -> None:
+    async def _forever(self, name: str, step, delay: float = 1.0) -> None:
+        """Run `step` every `delay` s for ever. An exception is logged and retried with a growing backoff
+        so one bad poll never silently ends a loop."""
+        backoff = delay
         while True:
-            await asyncio.sleep(1)
-            await self.tick()
+            try:
+                await step()
+                backoff = delay
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("%s loop failed; retrying in %.0f s", name, backoff)
+                backoff = min(backoff * 2, LOOP_BACKOFF_MAX_S)
+                await asyncio.sleep(backoff / 2)
+                continue
+            await asyncio.sleep(delay)
+
+    async def _tick_loop(self) -> None:
+        await asyncio.sleep(1)
+        await self._forever("tick", self.tick)
 
     async def _mpd_loop(self) -> None:
-        while True:
-            frag = await self.mpd.poll()
-            if frag is not None:
-                await self._on_mpd(frag)
-            elif self.now["playing"]:
-                self.now["playing"] = False
-                self.changed()
-            await asyncio.sleep(1)
+        await self._forever("mpd", self._mpd_step)
+
+    async def _mpd_step(self) -> None:
+        frag = await self.mpd.poll()
+        if frag is not None:
+            await self._on_mpd(frag)
+        elif self.now["playing"]:
+            self.now["playing"] = False
+            self.changed()
 
     async def _on_mpd(self, frag: dict) -> None:
         if self.now["source"] != "nas":
@@ -307,13 +387,14 @@ class Controller:
         await self._update_playing()
 
     async def _camilla_loop(self) -> None:
-        while True:
-            if await self.camilla.ensure_connected():
-                await asyncio.to_thread(self._write_generated)
-                await self.camilla.ensure_active_config(paths.GENERATED / "active.yml")
-                await self.apply_dsp(force=True)
-            await self.poll_camilla()
-            await asyncio.sleep(1)
+        await self._forever("camilla", self._camilla_step)
+
+    async def _camilla_step(self) -> None:
+        if await self.camilla.ensure_connected():
+            await asyncio.to_thread(self._write_generated)
+            await self.camilla.ensure_active_config(paths.GENERATED / "active.yml")
+            await self.apply_dsp(force=True)
+        await self.poll_camilla()
 
     async def poll_camilla(self) -> None:
         if not self.camilla.connected:
@@ -441,17 +522,27 @@ class Controller:
             return None
         raise CommandError(f"unknown command {cmd}")
 
+    async def _bounded(self, what: str, coro) -> None:
+        """Poweroff steps are best effort: a failure or a hang must not stop the power-off."""
+        try:
+            await asyncio.wait_for(coro, self.poweroff_step_timeout_s)
+        except Exception as e:                      # includes TimeoutError
+            log.warning("poweroff: %s failed (%r)", what, e)
+
     async def poweroff(self) -> None:
         log.warning("poweroff requested")
-        await self.camilla.set_main_mute(True)
-        await self.mpd.command("pause")
-        await self.writer.flush(self._persisted())
-        self.toast("POWERING OFF")
-        await self._poweroff()
+        try:
+            await self._bounded("mute", self.camilla.set_main_mute(True))
+            await self._bounded("pause", self.mpd.command("pause"))
+            await self._bounded("save state", self.writer.flush(self._persisted()))
+            await self._bounded("save settings", self.flush_settings())
+            self.toast("POWERING OFF")
+        finally:
+            await self._poweroff()
 
     # ------------------------------------------------------------ settings
     async def set_setting(self, key: str, value: Any) -> str:
-        level = settings.set_value(key, value, origin="ui")
+        level = settings.stage_value(self._user, key, value, origin="ui")
         await self.after_setting(key)
         return level
 
@@ -460,12 +551,16 @@ class Controller:
         if name not in presets:
             raise CommandError(f"unknown preset {name!r}")
         p = presets[name]
-        settings.set_value("dsp.bands", p["bands"])
-        settings.set_value("dsp.bass_db", p["bass_db"])
-        settings.set_value("dsp.treble_db", p["treble_db"])
-        settings.set_value("dsp.preset", name)
+        staged = copy.deepcopy(self._user)             # all or nothing, one persist for the whole preset
+        for key, value in (("dsp.bands", p["bands"]), ("dsp.bass_db", p["bass_db"]),
+                           ("dsp.treble_db", p["treble_db"]), ("dsp.preset", name)):
+            settings.stage_value(staged, key, value)
+        self._user = staged
         await self.after_setting("dsp.preset")
         return "live"
+
+    def _refresh_cfg(self) -> None:
+        self.cfg = settings.deep_merge(self._defaults, self._user)
 
     def _sync_preset_name(self) -> None:
         """Editing bands/shelves by hand makes the preset 'custom' (or a preset it now equals)."""
@@ -473,13 +568,13 @@ class Controller:
         current = {"bands": d["bands"], "bass_db": d["bass_db"], "treble_db": d["treble_db"]}
         name = next((n for n, p in d["presets"].items() if p == current), "custom")
         if name != d["preset"]:
-            settings.set_value("dsp.preset", name, origin="cli")
+            settings.stage_value(self._user, "dsp.preset", name, origin="cli")
+            self._refresh_cfg()
 
     async def after_setting(self, key: str) -> None:
-        self.cfg = settings.effective()
+        self._refresh_cfg()
         if key in ("dsp.bands", "dsp.bass_db", "dsp.treble_db"):
             self._sync_preset_name()
-            self.cfg = settings.effective()
         if key.startswith("display."):
             await self.dispatch_idle(self.idle.configure(self._idle_cfg()))
         if key in ("audio.max_volume_db", "audio.min_volume_db", "headphones.volume_cap_db"):
@@ -488,5 +583,6 @@ class Controller:
             self.save_state()
         if key.startswith(DSP_KEYS):
             self.schedule_dsp()
+        self._settings_changed()
         await self._send_all({"type": "settings", "data": self.settings_payload()})
         self.changed()

@@ -138,7 +138,8 @@ def test_dsp_edits_round_trip(page, backend):
     tab(page, "dsp")
     page.get_by_text("PRESET:").locator("..").locator("button").last.click()
     wait_for(lambda: http(base, "/api/state")["dsp"]["preset"] == "warm", "preset warm")
-    assert saved(data)["dsp"]["preset"] == "warm" and saved(data)["dsp"]["bass_db"] == 3
+    wait_for(lambda: saved(data).get("dsp", {}).get("preset") == "warm" and saved(data)["dsp"]["bass_db"] == 3,
+             "preset saved (settings.json is written ~1 s after the last change)")
     row(page, "dsp.bass_db").locator("button.arr").last.click()
     wait_for(lambda: saved(data)["dsp"]["bass_db"] == 3.5, "bass 3.5")
     wait_for(lambda: http(base, "/api/state")["dsp"]["preset"] == "custom", "preset custom")
@@ -150,7 +151,7 @@ def test_dsp_edits_round_trip(page, backend):
     shot(page, "dsp-edited")
     page.get_by_text("DSP ON").click()
     wait_for(lambda: http(base, "/api/state")["dsp"]["bypass"], "bypass on")
-    assert saved(data)["dsp"]["bypass"] is True
+    wait_for(lambda: saved(data).get("dsp", {}).get("bypass") is True, "bypass saved")
     page.get_by_text("DSP BYPASS").click()
     wait_for(lambda: not http(base, "/api/state")["dsp"]["bypass"], "bypass off")
 

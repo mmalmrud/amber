@@ -49,7 +49,7 @@ class FakeWS:
 @pytest_asyncio.fixture
 async def ctrl(env):
     clock = Clock()
-    c = Controller(RecordingCamilla(), MockMpd(), clock=clock, ramp_s=0, throttle_s=0, dsp_debounce_s=0,
+    c = Controller(RecordingCamilla(), MockMpd(), clock=clock, ramp_s=0, throttle_s=0, dsp_min_interval_s=0,
                    state_delay_s=0.01, version="test")
     c.test_clock = clock
     c.client = Client(FakeWS())
@@ -74,6 +74,7 @@ async def test_startup_applies_config_volume_and_speaker_gates(ctrl):
     assert cam.config["devices"]["playback"]["channels"] == 8
     assert cam.main_db == -40.0 and cam.main_mute is False
     assert cam.faders[AUX1]["mute"] is False and cam.faders[AUX2]["mute"] is True
+    ctrl._write_generated()                     # start() does this; the fixture skips start()
     assert (paths.GENERATED / "active.yml").exists()
 
 
@@ -106,14 +107,14 @@ async def test_headphone_unplug_restores_speakers(ctrl):
     cam = ctrl.camilla
     await ctrl.set_volume(-33)
     await ctrl.on_input("headphones", True)
-    await ctrl.set_volume(-30, step=False)
+    await ctrl.set_volume(-40, step=False)
     cam.log.clear()
     await ctrl.on_input("headphones", False)
     log = [e for e in cam.log if e[0] in ("main", "fader")]
     assert log == [("fader", AUX2, None, True), ("main", -33.0), ("fader", AUX1, None, False)]
     assert ctrl.volume.db == -33.0
     await ctrl.on_input("headphones", True)             # remembered headphone level comes back
-    assert ctrl.volume.db == -30.0
+    assert ctrl.volume.db == -40.0
 
 
 async def test_headphone_already_in_at_boot_is_a_noop_repeat(ctrl):
@@ -132,7 +133,7 @@ async def test_volume_commands_clamp_and_unmute(ctrl):
     assert not ctrl.camilla.main_mute and ctrl.camilla.main_db == -9.0
     assert (await events(ctrl, "volume"))[-1]["data"]["db"] == -9.0
     await ctrl.on_input("headphones", True)
-    assert await ctrl.handle_cmd(None, "volume.set", {"db": -5}) == {"db": -20.0}   # headphone cap
+    assert await ctrl.handle_cmd(None, "volume.set", {"db": -5}) == {"db": -39.0}   # headphones: one jump rises <= 6 dB from the -45 start level
 
 
 async def test_encoder_and_push_default_to_volume_and_playpause(ctrl):
@@ -242,6 +243,7 @@ async def test_output_mode_change_reloads_config(ctrl):
     n = ctrl.camilla.configs_set
     await ctrl.handle_cmd(None, "settings.set", {"key": "output.mode", "value": "sub_stereo"})
     await settle()
+    await ctrl.flush_settings()
     assert ctrl.camilla.configs_set == n + 1
     assert "sub_lp" in ctrl.camilla.config["filters"]
     assert ctrl.snapshot()["output"] == {"mode": "sub_stereo", "headphones": False, "label": "2.2 STEREO SUB"}
@@ -337,13 +339,13 @@ async def test_poweroff_needs_confirm(env):
 async def test_state_persists_and_restores(env):
     c = Controller(RecordingCamilla(), MockMpd(), state_delay_s=0.01)
     await c.on_input("headphones", True)
-    await c.set_volume(-28)
+    await c.set_volume(-42)
     await c.handle_cmd(None, "source.select", {"source": "bluetooth"})
     await asyncio.sleep(0.1)
     saved = state.load()
-    assert saved["headphones_db"] == -28.0 and saved["source"] == "bluetooth"
+    assert saved["headphones_db"] == -42.0 and saved["source"] == "bluetooth"
     c2 = Controller(RecordingCamilla(), MockMpd())
-    assert c2.volume.headphones_db == -28.0 and c2.now["source"] == "bluetooth"
+    assert c2.volume.headphones_db == -42.0 and c2.now["source"] == "bluetooth"
     assert c2.volume.speakers_db == -40.0                         # speakers always start at the startup volume
 
 

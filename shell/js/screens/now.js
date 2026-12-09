@@ -64,7 +64,15 @@ export function createNow(ctx) {
     fill.style.clipPath = `inset(0 ${100 - (duration ? pct(p, 0, duration) : 0)}% 0 0)`;
     if (c !== lastClock) { lastClock = c; tl.textContent = mmss(p); td.textContent = duration ? mmss(duration) : '--:--'; }
   }
-  setInterval(() => { if (el.isConnected && document.body.dataset.power !== 'off') tick(); }, 200);
+  // 200 ms only when the display is fully on with full motion; 1 Hz when dim or motion is reduced/off (the clock
+  // only changes once a second); stopped when off or hidden. update() restarts it after any state/settings change.
+  let timer = 0;
+  function schedule() {
+    clearTimeout(timer); timer = 0;
+    const power = document.body.dataset.power || 'on';
+    if (power === 'off' || !el.isConnected) return;
+    timer = setTimeout(() => { tick(); schedule(); }, power === 'on' && motion() === 'full' ? 200 : 1000);
+  }
 
   let wasShown = false;
   function update() {
@@ -88,6 +96,7 @@ export function createNow(ctx) {
     const v = s.volume;
     volTxt.textContent = v.muted ? 'MUTE' : fmtDb(v.db);
     tick();
+    schedule();
   }
   return { sig: () => 'now', build: () => el, update };
 }

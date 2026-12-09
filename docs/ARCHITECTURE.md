@@ -190,3 +190,20 @@ for `dim`, and plays the power-on sweep on `on` after `off`. The idle timers liv
 Plain HTML/CSS/ES modules, no build step, no CDN (the Pi may be offline): fonts are vendored in
 `shell/fonts/`. 960x544 fixed canvas. `?mock=1` runs against an in-page fake backend so the UI
 can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
+
+## Safety and robustness notes
+
+- **Start muted:** `camilladsp.service` starts with `--mute -g=<audio.startup_volume_db, at most -20> --mute1 --mute2`
+  whatever the statefile remembers (the installer fills in the gain and re-renders the unit when the setting
+  changes). The backend asserts gates, volume and VU compensation after every (re)connect and unmutes last.
+- **Headphone limits:** schema maxima: `audio.startup_volume_db` and `headphones.start_db` <= -20 dB,
+  `headphones.volume_cap_db` <= -10 dB (also enforced in `VolumeModel` for older settings.json files). With
+  headphones in, one `volume.set`/`volume.step` raises the level by at most 6 dB; larger jumps clamp.
+- **Settings writes are debounced:** `settings.set` changes the in-memory settings and CamillaDSP at once
+  (config reloads coalesce to <= 5/s); `settings.json` (with a `.bak` of the last good write, used if the main file
+  is corrupt) and `data/generated/*.yml` are written ~1 s after the last change, off the event loop, and on
+  shutdown/poweroff. The backend owns `settings.json` while it runs; the installer restarts it after changes.
+- **WebSocket Origin:** `/ws` refuses an `Origin` header other than `http://127.0.0.1:<port>` / `http://localhost:<port>`
+  (no header is fine: local tools). The backend binds to 127.0.0.1 by default.
+- **TODO (milestone 5):** `/cal` must get its own LAN listener (separate aiohttp site/app, only open during the upload
+  window, no `/ws`, no `/api`). Do not bind the main app to the LAN to make it work.

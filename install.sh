@@ -43,6 +43,7 @@ if [ "$want" != "$have" ]; then
     echo "bootstrap: installing Python requirements"
     .venv/bin/pip install --quiet --disable-pip-version-check -r deps/requirements.txt
     echo "$want" > .venv/.requirements.sha256
+    export AMBER_REQUIREMENTS_CHANGED=1     # the installer restarts the backend so it loads them
 fi
 
 exec .venv/bin/python -m amber.installer "$@"

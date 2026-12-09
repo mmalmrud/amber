@@ -112,3 +112,21 @@ def test_missing_required(env, monkeypatch, tmp_path):
     assert missing[0]["prompt"] == "Name?" and missing[1]["choices"] == ["x", "y"] and missing[1]["default"] == "x"
     settings.set_value("a.name", "amber", origin="cli")
     assert [m["key"] for m in settings.missing_required()] == ["a.kind"]
+
+
+def test_settings_json_keeps_bak_and_falls_back_to_it_when_corrupt(env, caplog):
+    settings.set_value("display.glow", "high")
+    bak = paths.SETTINGS.with_name("settings.json.bak")
+    assert json.loads(bak.read_text()) == json.loads(paths.SETTINGS.read_text())
+    paths.SETTINGS.write_text('{"schema_version": 1, "values": {"display": {"glow"')     # torn write
+    assert settings.effective()["display"]["glow"] == "high"
+    assert "corrupt" in caplog.text
+    settings.set_value("display.scanlines", "off")                                       # next write repairs it
+    assert json.loads(paths.SETTINGS.read_text())["values"]["display"] == {"glow": "high", "scanlines": "off"}
+
+
+def test_corrupt_settings_without_bak_still_raises(env):
+    paths.SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+    paths.SETTINGS.write_text("{nope")
+    with pytest.raises(ValueError):
+        settings.effective()

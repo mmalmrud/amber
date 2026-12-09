@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import logging
 import math
 import re
 import time
@@ -17,6 +18,9 @@ from typing import Any, Callable
 
 from amber import paths
 from amber.jsonio import atomic_write_bytes, atomic_write_json, read_json
+
+
+log = logging.getLogger("amber.settings")
 
 
 class SettingsError(Exception):
@@ -42,8 +46,23 @@ def load_schema() -> dict:
     return read_json(paths.SCHEMA, {"schema_version": 1, "keys": {}})
 
 
+def backup_path() -> Path:
+    return paths.SETTINGS.with_name(paths.SETTINGS.name + ".bak")
+
+
 def _user_doc() -> dict:
-    return read_json(paths.SETTINGS, None) or {}
+    """settings.json; if it is corrupt, the .bak copy written by the last successful write."""
+    try:
+        return read_json(paths.SETTINGS, None) or {}
+    except ValueError as e:
+        try:
+            doc = read_json(backup_path(), None)
+        except ValueError:
+            doc = None
+        if doc is None:                          # no usable backup either
+            raise
+        log.warning("%s is corrupt (%s); using %s", paths.SETTINGS.name, e, backup_path().name)
+        return doc
 
 
 def load_user() -> dict:
@@ -194,11 +213,19 @@ def _remove(user: dict, key: str) -> None:
 
 def _write_user(values: dict, version: int | None = None) -> None:
     ver = version if version is not None else load_schema()["schema_version"]
-    atomic_write_json(paths.SETTINGS, {"schema_version": ver, "values": values})
+    doc = {"schema_version": ver, "values": values}
+    atomic_write_json(paths.SETTINGS, doc)
+    atomic_write_json(backup_path(), doc)       # last known good copy, see _user_doc
 
 
-def set_value(key: str, value: Any, *, origin: str = "ui") -> str:
-    """Validate and store an override. Returns the apply level (live|restart|reboot)."""
+def write_user(values: dict) -> None:
+    """Persist a whole overrides tree (for callers that stage changes with `stage_value`)."""
+    _write_user(values, user_version())
+
+
+def stage_value(user: dict, key: str, value: Any, *, origin: str = "ui") -> str:
+    """Validate and apply an override to the in-memory overrides tree `user` (nothing is written).
+    Returns the apply level (live|restart|reboot)."""
     spec = load_schema()["keys"].get(key)
     if spec is None:
         raise SettingsError(f"unknown setting: {key}")
@@ -207,7 +234,6 @@ def set_value(key: str, value: Any, *, origin: str = "ui") -> str:
     err = _check_value(key, spec, value)
     if err:
         raise SettingsError(f"{key}: {err}")
-    user = load_user()
     try:
         default = _dig(load_defaults(), key)
     except KeyError:
@@ -216,8 +242,15 @@ def set_value(key: str, value: Any, *, origin: str = "ui") -> str:
         _remove(user, key)
     else:
         _store(user, key, value)
-    _write_user(user, user_version())
     return spec.get("apply", "live")
+
+
+def set_value(key: str, value: Any, *, origin: str = "ui") -> str:
+    """Validate, store and write one override. Returns the apply level (live|restart|reboot)."""
+    user = load_user()
+    level = stage_value(user, key, value, origin=origin)
+    write_user(user)
+    return level
 
 
 def missing_required() -> list[dict]:

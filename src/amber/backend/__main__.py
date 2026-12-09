@@ -39,7 +39,8 @@ def main() -> None:
     args = ap.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    web.run_app(create_app(build(args.mock_hw), mock=args.mock_hw), host=args.host, port=args.port, print=None)
+    origins = tuple(f"http://{h}:{args.port}" for h in ("127.0.0.1", "localhost"))
+    web.run_app(create_app(build(args.mock_hw), mock=args.mock_hw, allowed_origins=origins), host=args.host, port=args.port, print=None)
 
 
 if __name__ == "__main__":

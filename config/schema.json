@@ -222,7 +222,7 @@
       "ui": true,
       "apply": "restart",
       "min": -80,
-      "max": 0,
+      "max": -20,
       "step": 1,
       "unit": "dB",
       "label": "Start volume"
@@ -251,7 +251,7 @@
       "ui": true,
       "apply": "live",
       "min": -60,
-      "max": 0,
+      "max": -10,
       "step": 1,
       "unit": "dB",
       "label": "Headphone volume cap"
@@ -261,7 +261,7 @@
       "ui": true,
       "apply": "live",
       "min": -80,
-      "max": 0,
+      "max": -20,
       "step": 1,
       "unit": "dB",
       "label": "Headphone start level"

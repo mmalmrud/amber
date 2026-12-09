@@ -53,23 +53,39 @@ def render_block(template: str, settings: dict, kernel8: bool = True) -> str:
     return "\n".join(out) + "\n"
 
 
+def auto_initramfs_on(config_text: str) -> bool:
+    return any(l.split("#", 1)[0].replace(" ", "") == "auto_initramfs=1" for l in config_text.splitlines())
+
+
+def kernel8_usable(ctx: Context, config_text: str) -> bool:
+    """kernel=kernel8.img is only safe if the image exists and, with auto_initramfs, so does initramfs8
+    (otherwise the Pi boots the 4K kernel without its initramfs)."""
+    boot = ctx.target("/boot/firmware")
+    if not boot.exists():
+        return True                                   # not a Pi image (dev machine / tests with no boot dir)
+    if not (boot / "kernel8.img").exists():
+        ctx.warn("/boot/firmware/kernel8.img not found: 4K-page kernel not selected (Widevine will not work)")
+        return False
+    if auto_initramfs_on(config_text) and not (boot / "initramfs8").exists():
+        ctx.warn("/boot/firmware/initramfs8 not found (auto_initramfs is on): 4K-page kernel not selected")
+        return False
+    return True
+
+
 def run(ctx: Context) -> list[str]:
     changes = []
     settings = settings_step.effective(ctx)
     template = (ctx.repo / "system" / "boot-config.block").read_text()
-    kernel8 = ctx.target("/boot/firmware/kernel8.img").exists() or not ctx.target("/boot/firmware").exists()
-    if not kernel8:
-        ctx.warn("/boot/firmware/kernel8.img not found: 4K-page kernel not selected (Widevine will not work)")
-    block = render_block(template, settings, kernel8)
+    cfg = ctx.target(CONFIG)
+    old = cfg.read_text() if cfg.exists() else ""
+    block = render_block(template, settings, kernel8_usable(ctx, old))
 
     # overlay for the headphone-detect switch (compiled from system/boot-overlays/*.dts)
     changes += overlays(ctx)
 
-    cfg = ctx.target(CONFIG)
     if not cfg.exists():
         ctx.warn(f"{CONFIG} not found, boot config skipped")
         return changes
-    old = cfg.read_text()
     new = replace_block(old, block)
     if new != old:
         backup = ctx.data / "backups" / "config.txt.pre-amber"
@@ -77,7 +93,7 @@ def run(ctx: Context) -> list[str]:
             if not backup.exists():
                 backup.parent.mkdir(parents=True, exist_ok=True)
                 backup.write_text(old)
-            ctx.write_file(CONFIG, new)
+            ctx.write_file(CONFIG, new, atomic=True)
             ctx.reboot_needed = True
         changes.append("config.txt block")
 

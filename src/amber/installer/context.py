@@ -37,6 +37,8 @@ class Context:
     restart: set = field(default_factory=set)         # system units to restart
     user_restart: set = field(default_factory=set)    # user units to restart
     reboot_needed: bool = False
+    requirements_changed: bool = False                # install.sh reinstalled the Python requirements
+    settings_migrated: bool = False
     units_changed: bool = False
     codename: str = ""
     warnings: list = field(default_factory=list)
@@ -67,9 +69,11 @@ class Context:
 
     # ---- files -------------------------------------------------------------
     def write_file(self, logical: str | Path, content: str | bytes, *,
-                   mode: int | None = None, root: bool = True) -> bool:
+                   mode: int | None = None, root: bool = True, atomic: bool = False) -> bool:
         """Write only when content differs. Returns True if it differs (and, unless
-        checking, has now been written). root=True files go through sudo when live."""
+        checking, has now been written). root=True files go through sudo when live;
+        atomic=True installs them as <name>.new and then moves that over the file, so a
+        crash never leaves a half-written file (for config.txt)."""
         data = content.encode() if isinstance(content, str) else content
         path = self.target(logical)
         try:
@@ -91,11 +95,14 @@ class Context:
         if root and self.live:
             with tempfile.NamedTemporaryFile(delete=False) as tf:
                 tf.write(data)
+            dest = path.with_name(path.name + ".new") if atomic else path
             try:
                 r = self.runner.run(["install", "-D", "-m", f"{mode:o}", "-o", "root",
-                                     "-g", "root", tf.name, str(path)], sudo=True)
+                                     "-g", "root", tf.name, str(dest)], sudo=True)
             finally:
                 os.unlink(tf.name)
+            if r.rc == 0 and atomic:
+                r = self.runner.run(["mv", "-f", str(dest), str(path)], sudo=True)
             if r.rc != 0:
                 raise StepError(f"cannot write {logical}: {r.err.strip()}")
         else:

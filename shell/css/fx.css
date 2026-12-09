@@ -19,3 +19,8 @@ html[data-motion=reduced] *,html[data-motion=off] *{animation:none!important}
 html[data-motion=off] *{transition:none!important}
 html[data-motion=reduced] #vol{transform:none}
 html[data-motion=reduced] #tabhl{transition:none}
+
+/* Cheap when nobody is looking: no infinite animations while dim/off (#screen keeps its power-on/off sweep),
+   and the glow (one inherited text-shadow on #app) is dropped when it is off or the display is not fully on. */
+body:not([data-power=on]) *:not(#screen){animation:none!important}
+html[data-glow=off] #app,body:not([data-power=on]) #app{text-shadow:none}

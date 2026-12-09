@@ -4,6 +4,11 @@ from __future__ import annotations
 from typing import Callable
 
 
+STARTUP_CEILING_DB = -20.0   # hard limits that hold even if settings.json predates the schema maxima
+HEADPHONE_CEILING_DB = -10.0
+HEADPHONE_MAX_RISE_DB = 6.0  # one set/step command can raise the headphone level by at most this
+
+
 def _round(db: float) -> float:
     return round(float(db) * 4) / 4   # quarter-dB grid
 
@@ -14,8 +19,10 @@ class VolumeModel:
     def __init__(self, cfg: Callable[[], dict], speakers_db: float | None = None, headphones_db: float | None = None):
         self.cfg = cfg
         c = cfg()
-        self.speakers_db = _round(c["audio"]["startup_volume_db"] if speakers_db is None else speakers_db)
-        self.headphones_db = _round(c["headphones"]["start_db"] if headphones_db is None else headphones_db)
+        self.speakers_db = _round(min(c["audio"]["startup_volume_db"], STARTUP_CEILING_DB)
+                                  if speakers_db is None else speakers_db)
+        self.headphones_db = _round(min(c["headphones"]["start_db"], STARTUP_CEILING_DB)
+                                    if headphones_db is None else headphones_db)
         self.headphones = False
         self.muted = False
         self._hp_seen = False       # first plug-in after boot starts at the low start level
@@ -34,7 +41,7 @@ class VolumeModel:
         hp = self.headphones if headphones is None else headphones
         c = self.cfg()
         top = c["audio"]["max_volume_db"]
-        return min(top, c["headphones"]["volume_cap_db"]) if hp else top
+        return min(top, c["headphones"]["volume_cap_db"], HEADPHONE_CEILING_DB) if hp else top
 
     def _clamp(self, db: float, headphones: bool) -> float:
         return max(self.min_db(), min(self.max_db(headphones), _round(db)))
@@ -47,6 +54,7 @@ class VolumeModel:
     def set_db(self, db: float) -> float:
         value = self._clamp(db, self.headphones)
         if self.headphones:
+            value = min(value, _round(self.headphones_db + HEADPHONE_MAX_RISE_DB))   # big jumps clamp
             self.headphones_db = value
         else:
             self.speakers_db = value
@@ -65,7 +73,7 @@ class VolumeModel:
         self.headphones = plugged
         if plugged and not self._hp_seen:
             self._hp_seen = True
-            self.headphones_db = min(self.headphones_db, self.cfg()["headphones"]["start_db"])
+            self.headphones_db = min(self.headphones_db, self.cfg()["headphones"]["start_db"], STARTUP_CEILING_DB)
         self.reclamp()
         return self.db
 

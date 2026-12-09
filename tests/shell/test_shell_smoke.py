@@ -62,3 +62,20 @@ def test_headphones_screen_and_poweroff_wake_swallow(page):
     page.wait_for_timeout(600)
     assert page.evaluate("document.body.dataset.power") == "on"
     assert page.errors == []
+
+
+def test_infinite_animations_and_glow_stop_when_display_is_not_fully_on(page):
+    anim = "getComputedStyle(document.querySelector('#st-link')).animationName"
+    page.evaluate("document.getElementById('st-link').hidden = false")
+    assert page.evaluate(anim) == "blink"
+    glow = "getComputedStyle(document.getElementById('app')).textShadow"
+    assert page.evaluate(glow) != "none"
+    page.evaluate("document.body.dataset.power = 'dim'")
+    assert page.evaluate(anim) == "none" and page.evaluate(glow) == "none"
+    page.evaluate("document.body.dataset.power = 'on'")
+    assert page.evaluate(anim) == "blink"
+    page.evaluate("document.documentElement.dataset.motion = 'reduced'")
+    assert page.evaluate(anim) == "none"
+    page.evaluate("document.documentElement.dataset.motion = 'full'; document.documentElement.dataset.glow = 'off'")
+    assert page.evaluate(glow) == "none"
+    assert page.errors == []

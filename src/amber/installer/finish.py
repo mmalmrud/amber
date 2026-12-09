@@ -35,8 +35,22 @@ def git_rev(ctx: Context) -> str:
     return r.out.strip() if r.rc == 0 and r.out.strip() else "unknown"
 
 
+def backend_restart_reasons(ctx: Context) -> list[str]:
+    """Why the running backend (which imported the old code and settings) must be restarted."""
+    reasons = []
+    if read_state(ctx).get("rev") != git_rev(ctx):
+        reasons.append("new version")
+    if ctx.requirements_changed:
+        reasons.append("requirements reinstalled")
+    if ctx.settings_migrated:
+        reasons.append("settings migrated")
+    return reasons
+
+
 def restart(ctx: Context) -> list[str]:
     """Restart marked units. Returns descriptions (what happened, or would happen)."""
+    if not (ctx.check or not ctx.live) and backend_restart_reasons(ctx):
+        ctx.restart.add("amber-backend.service")      # camilladsp restarts only when its own files changed
     system = sorted(ctx.restart, key=lambda u: (u == "amber-backend.service", u))
     user = sorted(ctx.user_restart)
     if ctx.check or not ctx.live:

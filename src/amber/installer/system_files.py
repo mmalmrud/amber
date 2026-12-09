@@ -17,6 +17,10 @@ def replace_block(text: str, body: str) -> str:
     """Replace the amber block in text (or append it), leaving everything else alone."""
     block = f"{BEGIN}\n{body.rstrip()}\n{END}\n"
     lines = text.splitlines(keepends=True)
+    begins = [n for n, l in enumerate(lines) if l.strip() == BEGIN]
+    if begins and not any(n > begins[0] and l.strip() == END for n, l in enumerate(lines)):
+        raise StepError(f"found '{BEGIN}' without '{END}': the file was edited by hand; "
+                        f"fix it (remove the stray '{BEGIN}' line or add '{END}') and re-run")
     try:
         i = next(n for n, l in enumerate(lines) if l.strip() == BEGIN)
         j = next(n for n, l in enumerate(lines) if n > i and l.strip() == END)
@@ -46,11 +50,20 @@ def action_for(rel: str, ctx: Context):
         ctx.user_restart.update({"pipewire.service", "wireplumber.service"})
 
 
+STARTUP_GAIN_CEILING_DB = -20.0     # the schema maximum of audio.startup_volume_db
+
+
+def startup_gain_db(audio: dict) -> str:
+    """audio.startup_volume_db for camilladsp.service's -g, never above the safe ceiling."""
+    return str(min(float(audio.get("startup_volume_db", -40.0)), STARTUP_GAIN_CEILING_DB))
+
+
 def run(ctx: Context) -> list[str]:
     changes = []
     base = ctx.repo / "system"
-    rate = settings_step.effective(ctx).get("audio", {}).get("sample_rate", 48000)
-    extra = {"AMBER_SAMPLE_RATE": str(rate)}
+    audio = settings_step.effective(ctx).get("audio", {})
+    extra = {"AMBER_SAMPLE_RATE": str(audio.get("sample_rate", 48000)),
+             "AMBER_STARTUP_GAIN_DB": startup_gain_db(audio)}
 
     for src in sorted(p for p in base.rglob("*") if p.is_file()):
         rel = src.relative_to(base).as_posix()

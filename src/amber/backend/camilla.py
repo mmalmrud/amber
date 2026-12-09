@@ -14,6 +14,11 @@ try:                                   # optional: lets the backend start withou
 except ImportError:                    # pragma: no cover
     _cdsp = None
 
+# CamillaDSP answering "Error" (bad config, bad argument) is not a lost connection
+_REJECTED: tuple = (_cdsp.CamillaError,) if _cdsp else ()
+CALL_TIMEOUT_S = 2.0                   # a stuck websocket must not hold the lock (poweroff needs it)
+CONFIG_TIMEOUT_S = 5.0                 # loading a config takes longer than a volume change
+
 log = logging.getLogger("amber.camilla")
 
 MAIN, AUX1, AUX2, AUX3 = 0, 1, 2, 3
@@ -26,18 +31,27 @@ class CamillaClient:
         self._client = _cdsp.CamillaClient(host, port) if _cdsp else None
         self._lock = asyncio.Lock()
         self._warned = False
+        self.config_error: str | None = None   # why CamillaDSP rejected the last set_config, if it did
 
-    async def _call(self, fn, *args, default=None):
-        """Run a blocking pycamilladsp call; on failure drop the connection and return default."""
+    async def _call(self, fn, *args, default=None, timeout: float = CALL_TIMEOUT_S, raise_rejected: bool = False):
+        """Run a blocking pycamilladsp call. A rejected request (CamillaError) keeps the connection and
+        returns default (or raises if raise_rejected); a lost or stuck connection is dropped, returns default."""
         if not self.connected or self._client is None:
             return default
         async with self._lock:
             try:
-                return await asyncio.to_thread(fn, *args)
-            except Exception as e:    # websocket closed, CamillaDSP restarted, bad request...
-                log.warning("CamillaDSP call failed (%s); will reconnect", e)
-                self.connected = False
+                return await asyncio.wait_for(asyncio.to_thread(fn, *args), timeout)
+            except _REJECTED as e:
+                if raise_rejected:
+                    raise
+                log.warning("CamillaDSP rejected a request (%s)", e)
                 return default
+            except asyncio.TimeoutError:
+                log.warning("CamillaDSP call timed out after %.0f s; will reconnect", timeout)
+            except Exception as e:    # websocket closed, CamillaDSP restarted...
+                log.warning("CamillaDSP call failed (%s); will reconnect", e)
+            self.connected = False
+            return default
 
     async def ensure_connected(self) -> bool:
         """Try to connect if not connected. Returns True only on a fresh (re)connect."""
@@ -48,7 +62,7 @@ class CamillaClient:
             return False
         async with self._lock:
             try:
-                await asyncio.to_thread(self._client.connect)
+                await asyncio.wait_for(asyncio.to_thread(self._client.connect), CALL_TIMEOUT_S)
             except Exception as e:
                 if not self._warned:
                     log.info("CamillaDSP not reachable at %s:%s (%s); will keep trying", self.host, self.port, e)
@@ -60,7 +74,15 @@ class CamillaClient:
         return True
 
     async def set_config(self, cfg: dict) -> bool:
-        ok = await self._call(self._client.config.set_active, cfg, default=False)
+        """True if CamillaDSP now runs `cfg`. False if it rejected it (connection kept, `config_error`
+        says why; the previous config keeps running) or the connection is gone (`connected` is False)."""
+        self.config_error = None
+        try:
+            ok = await self._call(self._client.config.set_active, cfg, default=False,
+                                  timeout=CONFIG_TIMEOUT_S, raise_rejected=True)
+        except _REJECTED as e:
+            self.config_error = str(e) or "rejected"
+            return False
         return ok is not False
 
     def _load_file_if_inactive(self, path: str) -> bool:
@@ -106,7 +128,7 @@ class CamillaClient:
         if self._client is not None and self.connected:
             self.connected = False
             try:
-                await asyncio.to_thread(self._client.disconnect)
+                await asyncio.wait_for(asyncio.to_thread(self._client.disconnect), CALL_TIMEOUT_S)
             except Exception:
                 pass
 
@@ -117,6 +139,7 @@ class MockCamilla:
     def __init__(self):
         self.connected = True
         self.config: dict | None = None
+        self.config_error: str | None = None
         self.configs_set = 0
         self.main_db = -99.0
         self.main_mute = False
@@ -124,6 +147,7 @@ class MockCamilla:
         self.clipped = 0
         self.rms_db = -120.0
         self.proc_state = "running"
+        self.reject_configs = False
 
     async def ensure_connected(self) -> bool:
         return False
@@ -133,6 +157,10 @@ class MockCamilla:
         return self.loaded_path is not None
 
     async def set_config(self, cfg: dict) -> bool:
+        if self.reject_configs:
+            self.config_error = "mock rejection"
+            return False
+        self.config_error = None
         self.config = cfg
         self.configs_set += 1
         return True

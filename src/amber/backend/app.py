@@ -11,6 +11,8 @@ from amber.backend.controller import Client, CommandError, Controller
 
 log = logging.getLogger("amber.app")
 CTRL = web.AppKey("controller", Controller)
+ORIGINS = web.AppKey("allowed_origins", tuple)
+LOCAL_ORIGINS = ("http://127.0.0.1:8080", "http://localhost:8080")
 
 
 @web.middleware
@@ -42,6 +44,10 @@ async def index(request: web.Request) -> web.StreamResponse:
 
 async def ws_handler(request: web.Request) -> web.WebSocketResponse:
     ctrl = request.app[CTRL]
+    origin = request.headers.get("Origin")
+    if origin is not None and origin not in request.app[ORIGINS]:   # a web page on another site must not drive the amp
+        log.warning("rejected websocket from origin %r", origin)
+        return web.Response(status=403, text="origin not allowed")
     ws = web.WebSocketResponse(heartbeat=20)
     await ws.prepare(request)
     client = Client(ws)
@@ -100,9 +106,10 @@ async def mock_input(request: web.Request) -> web.Response:
     return web.json_response(ctrl.snapshot())
 
 
-def create_app(ctrl: Controller, *, mock: bool = False) -> web.Application:
+def create_app(ctrl: Controller, *, mock: bool = False, allowed_origins: tuple = LOCAL_ORIGINS) -> web.Application:
     app = web.Application(middlewares=[no_cache])
     app[CTRL] = ctrl
+    app[ORIGINS] = tuple(allowed_origins)
     app.router.add_get("/", index)
     app.router.add_get("/api/state", api_state)
     app.router.add_get("/api/settings", api_settings)

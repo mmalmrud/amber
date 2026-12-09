@@ -80,6 +80,7 @@ def run(ctx: Context) -> list[str]:
             s.migrate(ask=ctx.ask, answers=ctx.answers or None)
         else:
             s.migrate(answers=ctx.answers or None)
+        ctx.settings_migrated = True
         changes.append("migrated settings")
 
     for item in s.missing_required():

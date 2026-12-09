@@ -24,7 +24,7 @@ def shell(env, monkeypatch):
 
 
 async def make_client(mock=True):
-    ctrl = Controller(MockCamilla(), MockMpd(), throttle_s=0.01, dsp_debounce_s=0.01, state_delay_s=0.01, version="t")
+    ctrl = Controller(MockCamilla(), MockMpd(), throttle_s=0.01, dsp_min_interval_s=0.01, state_delay_s=0.01, version="t")
     client = TestClient(TestServer(create_app(ctrl, mock=mock)))
     await client.start_server()
     return ctrl, client
@@ -177,3 +177,20 @@ async def test_startup_and_cleanup_hooks_run_loops(shell):
     assert len(ctrl._tasks) >= 3
     await client.close()
     assert all(t.done() for t in ctrl._tasks)
+
+
+async def test_ws_rejects_foreign_origin_but_allows_local_and_missing(shell):
+    import aiohttp
+    ctrl, client = await make_client()
+    try:
+        for bad in ("http://evil.example", "http://127.0.0.1:9999", "null"):
+            with pytest.raises(aiohttp.WSServerHandshakeError) as e:
+                await client.ws_connect("/ws", headers={"Origin": bad})
+            assert e.value.status == 403
+        for good in ("http://127.0.0.1:8080", "http://localhost:8080"):
+            ws = await client.ws_connect("/ws", headers={"Origin": good})
+            await ws.close()
+        ws = await client.ws_connect("/ws")                   # no Origin: local tools and tests
+        await ws.close()
+    finally:
+        await client.close()

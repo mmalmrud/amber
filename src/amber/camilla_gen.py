@@ -24,6 +24,8 @@ the backend does not need it at runtime but it is handy as a safe fallback and f
 from __future__ import annotations
 
 import cmath
+import functools
+import json
 import math
 from pathlib import Path
 from typing import Any
@@ -97,9 +99,17 @@ def eq_peak_gain_db(cfg: dict, fs: float = 48000.0) -> float:
     return peak
 
 
+@functools.lru_cache(maxsize=64)
+def _headroom_cached(sample_rate: int, eq_json: str) -> float:
+    return math.ceil(eq_peak_gain_db({"dsp": json.loads(eq_json)}, sample_rate) * 10 - 1e-9) / 10
+
+
 def headroom_db(cfg: dict) -> float:
-    """Auto headroom: the preamp drops by the largest EQ boost (rounded up to 0.1 dB)."""
-    return math.ceil(eq_peak_gain_db(cfg, cfg["audio"]["sample_rate"]) * 10 - 1e-9) / 10
+    """Auto headroom: the preamp drops by the largest EQ boost (rounded up to 0.1 dB).
+    Cached per EQ config: the snapshot asks for it on every state broadcast."""
+    d = cfg["dsp"]
+    eq = {"bands": d["bands"], "bass_db": d["bass_db"], "treble_db": d["treble_db"]}
+    return _headroom_cached(cfg["audio"]["sample_rate"], json.dumps(eq, sort_keys=True))
 
 
 def vu_trim_db(cfg: dict) -> float:

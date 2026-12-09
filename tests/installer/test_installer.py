@@ -311,3 +311,90 @@ def test_camilladsp_unit_waits_for_config_and_restarts():
     text = (REAL_REPO / "system/etc/systemd/system/camilladsp.service").read_text()
     exec_line = next(l for l in text.splitlines() if l.startswith("ExecStart="))
     assert " -w " in exec_line and "Restart=always" in text and "RestartSec=2" in text
+
+
+# ---- audio safety at start (camilladsp.service)
+def test_camilladsp_unit_starts_muted_at_startup_gain(env, capsys):
+    text = (REAL_REPO / "system/etc/systemd/system/camilladsp.service").read_text()
+    exec_line = next(l for l in text.splitlines() if l.startswith("ExecStart="))
+    for flag in (" --mute ", " --mute1 ", " --mute2 ", " -g={{AMBER_STARTUP_GAIN_DB}} "):
+        assert flag in exec_line
+    run(env.make(), capsys)
+    unit = env.root / "etc/systemd/system/camilladsp.service"
+    assert " -g=-40.0 " in unit.read_text() and "{{" not in unit.read_text()
+
+
+def test_startup_gain_follows_settings_and_restarts_camilladsp(env, capsys, monkeypatch):
+    run(env.make(), capsys)
+    audio = {"sample_rate": 48000, "startup_volume_db": -32.5}
+    monkeypatch.setattr(env.settings, "effective", lambda: {"audio": audio, "hardware": {}})
+    mark = len(env.runner.log)
+    run(env.make(), capsys)
+    assert " -g=-32.5 " in (env.root / "etc/systemd/system/camilladsp.service").read_text()
+    assert [c[-1] for c in env.runner.log[mark:] if c[:2] == ["systemctl", "restart"]] == ["camilladsp.service"]
+    assert system_files.startup_gain_db({"startup_volume_db": -5}) == "-20.0"     # never above the schema maximum
+
+
+# ---- backend restarts
+def restarts_since(env, mark):
+    return [c[-1] for c in env.runner.log[mark:] if c[:2] == ["systemctl", "restart"]]
+
+
+def test_backend_restarted_when_rev_requirements_or_settings_change(env, capsys):
+    run(env.make(), capsys)
+    state = env.data / "install-state.json"
+    mark = len(env.runner.log)
+    run(env.make(), capsys)
+    assert restarts_since(env, mark) == []                                   # nothing changed: no restart
+
+    old = json.loads(state.read_text())
+    state.write_text(json.dumps({**old, "rev": "older"}))                    # git pull moved the rev
+    mark = len(env.runner.log)
+    run(env.make(), capsys)
+    assert restarts_since(env, mark) == ["amber-backend.service"]
+
+    mark = len(env.runner.log)
+    run(env.make(requirements_changed=True), capsys)
+    assert restarts_since(env, mark) == ["amber-backend.service"]
+
+    env.settings.migrated = False                                            # migration pending -> runs now
+    mark = len(env.runner.log)
+    run(env.make(), capsys)
+    assert restarts_since(env, mark) == ["amber-backend.service"]
+
+
+# ---- config.txt safety
+def test_begin_without_end_fails_and_leaves_config_alone(env, capsys):
+    cfg = env.root / "boot/firmware/config.txt"
+    broken = TRIXIE_CONFIG + "# BEGIN amber\nkernel=kernel8.img\n"
+    cfg.write_text(broken)
+    rc, out = run(env.make(), capsys)
+    assert rc == 1 and "without '# END amber'" in out
+    assert cfg.read_text() == broken and broken.count("# BEGIN amber") == 1
+    with pytest.raises(StepError):
+        system_files.replace_block(broken, "x")
+
+
+def test_config_txt_written_via_new_file_and_mv(env, capsys):
+    mark = len(env.runner.log)
+    run(env.make(), capsys)
+    cfg = "/boot/firmware/config.txt"
+    cmds = [c for c in env.runner.log[mark:] if c[0] in ("install", "mv") and cfg in c[-1] + c[-2]]
+    assert [c[0] for c in cmds] == ["install", "mv"]
+    assert cmds[0][-1].endswith("config.txt.new") and cmds[1][-2].endswith("config.txt.new")
+    assert cmds[1][-1].endswith("config.txt") and not (env.root / "boot/firmware/config.txt.new").exists()
+
+
+def test_kernel8_needs_initramfs8_when_auto_initramfs_is_on(env, capsys):
+    (env.root / "boot/firmware/initramfs8").unlink()
+    rc, out = run(env.make(), capsys)
+    assert rc == 0 and "initramfs8 not found" in out
+    assert "kernel=" not in (env.root / "boot/firmware/config.txt").read_text()
+
+
+def test_kernel8_without_initramfs8_ok_when_auto_initramfs_is_off(env, capsys):
+    (env.root / "boot/firmware/initramfs8").unlink()
+    cfg = env.root / "boot/firmware/config.txt"
+    cfg.write_text(TRIXIE_CONFIG.replace("auto_initramfs=1", "#auto_initramfs=1"))
+    run(env.make(), capsys)
+    assert "kernel=kernel8.img" in cfg.read_text()

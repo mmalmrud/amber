@@ -63,3 +63,28 @@ async def test_mock_loads_active_config_only_without_one():
     assert await m.ensure_active_config("/x/active.yml") is True and m.loaded_path == "/x/active.yml"
     await m.set_config({"devices": {}})
     assert await m.ensure_active_config("/x/active.yml") is False
+
+
+@pytest.mark.skipif(not EXE, reason="camilladsp binary not found")
+async def test_unit_flags_start_muted_and_bad_config_keeps_connection(tmp_path):
+    from amber.backend.camilla import AUX1, AUX2
+    statefile = tmp_path / "state.yml"
+    statefile.write_text("config_path: ~\nmute: [false, false, false, false, false]\nvolume: [-5.0, 0.0, 0.0, 0.0, 0.0]\n")
+    port = free_port()
+    proc = subprocess.Popen([EXE, "-w", "--mute", "-g=-40.0", "--mute1", "--mute2", "-p", str(port), "-a", "127.0.0.1",
+                             "-s", str(statefile)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        client = CamillaClient(port=port)
+        for _ in range(50):
+            if await client.ensure_connected():
+                break
+            await asyncio.sleep(0.1)
+        vol = client._client.volume
+        assert vol.main_volume() == -40.0 and vol.main_mute() is True       # whatever the statefile says
+        assert vol.mute(AUX1) is True and vol.mute(AUX2) is True
+        assert await client.set_config({"devices": {"samplerate": "nonsense"}}) is False
+        assert client.connected and client.config_error                      # rejected, not a lost connection
+        assert await client.state() == "idle"
+    finally:
+        proc.terminate()
+        proc.wait(5)

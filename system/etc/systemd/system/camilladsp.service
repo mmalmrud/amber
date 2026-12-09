@@ -8,7 +8,9 @@ User={{AMBER_USER}}
 SupplementaryGroups=audio
 # the loopback must exist before CamillaDSP opens it ("+" runs this as root)
 ExecStartPre=+/sbin/modprobe snd-aloop
-ExecStart=/usr/local/bin/camilladsp -w -p 1234 -a 127.0.0.1 -s {{AMBER_ROOT}}/data/camilladsp-statefile.yml
+# Always start muted at a safe gain, whatever the statefile remembers (`-g=` because a bare -40 reads as a flag).
+# The backend asserts the gate/volume state, then unmutes. Aux1 = speaker gate, Aux2 = headphone gate.
+ExecStart=/usr/local/bin/camilladsp -w --mute -g={{AMBER_STARTUP_GAIN_DB}} --mute1 --mute2 -p 1234 -a 127.0.0.1 -s {{AMBER_ROOT}}/data/camilladsp-statefile.yml
 Restart=always
 RestartSec=2
 Nice=-10
