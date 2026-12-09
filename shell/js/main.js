@@ -15,9 +15,9 @@ import { createQueue } from './screens/queue.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-const TABS = ['now', 'src', 'que', 'dsp', 'sys'];
-const TAB_PITCH = 104;                                  // 96 px tab + 8 px gap
-const TAB_OF = { browse: 'src' };                       // browse/search screens live under SRC
+const TABS = ['now', 'src', 'dsp', 'sys'];
+const TAB_PITCH = 136;                                  // 128 px tab + 8 px gap
+const TAB_OF = { browse: 'src', que: 'now' };           // browse/search screens live under SRC, the queue is a sub-screen of NOW
 const route = { tab: 'now', sub: null };
 const ui = { busy: false, afterBusy: null };
 
@@ -29,15 +29,26 @@ const ctx = {
   back: () => (route.tab === 'browse' ? views.browse.back(false) : route.tab === 'que' ? views.que.back() : route.sub ? go(route.tab) : go('now')),
   longpress: () => (route.tab === 'browse' ? views.browse.back(true) : route.tab === 'que' ? views.que.back() : go('now')),   // encoder long-press: back inside browse/queue, else home
   // toast(text[, {label, fn}]): with an action the toast has a 64 px button (e.g. VIEW QUEUE) and stays 4.5 s
-  toast(text, action) {
-    toastEl.replaceChildren(h('span', {}, text));
-    toastEl.classList.toggle('act', !!action);
-    if (action) toastEl.append(h('button', { class: 'btn big tbtn', onclick: () => { toastEl.classList.remove('show', 'act'); action.fn(); } }, action.label));
-    toastEl.classList.add('show'); clearTimeout(toastT);
-    toastT = setTimeout(() => toastEl.classList.remove('show', 'act'), action ? 4500 : 2000);
-  },
-  queueFrom: { tab: 'now', sub: null },          // where QUE was opened from (its BACK / encoder long-press returns there)
+  toast(text, action) { showToast(text, action, action ? 4500 : 2000); },
+  // warn(text, label, key): a toast that stays until its DISMISS button is pressed (once per `key` and day; see engineWarning)
+  warn(text, label, key) { warning = { text, label, key }; showWarning(); },
+  openQueue: () => go('que'),                     // the queue screen: a sub-screen of NOW (from NOW's QUEUE button or a browse toast)
+  queueFrom: { tab: 'now', sub: null },          // where the queue was opened from (its BACK / encoder long-press returns there)
 };
+let warning = null;
+function hideToast() { toastEl.classList.remove('show', 'act', 'sticky'); }
+function showToast(text, action, ms, sticky) {
+  toastEl.replaceChildren(h('span', {}, text));
+  toastEl.classList.toggle('act', !!action); toastEl.classList.toggle('sticky', !!sticky);
+  if (action) toastEl.append(h('button', { class: 'btn big tbtn', onclick: () => { hideToast(); action.fn(); } }, action.label));
+  toastEl.classList.add('show'); clearTimeout(toastT);
+  if (!sticky) toastT = setTimeout(() => { hideToast(); showWarning(); }, ms);      // a pending warning comes back after a short toast
+}
+function showWarning() {
+  if (!warning) return;
+  const w = warning;
+  showToast(w.text, { label: w.label || 'DISMISS', fn: () => { if (warning === w) warning = null; try { localStorage.setItem('amber.warn.' + w.key, new Date().toDateString()); } catch { /* storage blocked */ } } }, 0, true);
+}
 bindControls(ctx);
 const input = setupInput(ctx);
 ctx.syncInput = () => input.sync();            // screens that fill their list after load tell the input layer to (un)grab the encoder
@@ -63,7 +74,7 @@ Object.defineProperty(ui, 'busy', { get() { return this._b; }, set(b) { this._b 
 
 function go(tab, sub = null) {
   const changedTab = tab !== route.tab;
-  if (tab === 'que' && changedTab) ctx.queueFrom = { tab: route.tab, sub: route.sub };
+  if (tab === 'que' && changedTab) ctx.queueFrom = { tab: route.tab, sub: route.sub };       // BACK returns to where the queue was opened from
   if (changedTab) focus.reset();
   else if (sub !== route.sub) focus.reset();
   route.tab = tab; route.sub = sub;
@@ -95,9 +106,23 @@ function header() {
   $('st-link').hidden = store.connected;
   if (!s) return;
   $('st-clip').hidden = !s.dsp.clipped;
+  const dspDown = s.services?.camilladsp === false;                      // CamillaDSP is not reachable: the volume shown would be a guess
+  $('st-dsp').hidden = !dspDown; out.hidden = dspDown || !store.connected;      // without a link the output/volume text is stale
   const t = `${s.output.headphones ? 'HEADPHONES' : s.output.label} · ${s.volume.muted ? 'MUTE' : 'VOL ' + fmtDb(s.volume.db)}`;
   if (out.textContent !== t) out.textContent = t;
   if (volEl.classList.contains('show')) volEl.textContent = volText();
+}
+
+// Soloist (Spotify engine) builds expire 90 days after their build date: warn when < 14 days are left or the last update check failed.
+// Dismissed warnings stay away for the rest of the day (localStorage); a changed condition shows again.
+function engineWarning(s) {
+  const e = s.spotify?.engine, key = e && e.enabled && e.installed && e.warn ? 'engine-' + e.warn : null;
+  if (!key) { if (warning?.key.startsWith('engine-')) { warning = null; hideToast(); } return; }
+  let dismissed = false;
+  try { dismissed = localStorage.getItem('amber.warn.' + key) === new Date().toDateString(); } catch { /* storage blocked */ }
+  if (dismissed || (warning && warning.key === key)) return;
+  const d = e.days_left;
+  ctx.warn(e.warn === 'expiring' ? (d < 0 ? 'SPOTIFY ENGINE EXPIRED' : `SPOTIFY ENGINE EXPIRES IN ${d} DAY${d === 1 ? '' : 'S'}`) : 'SPOTIFY ENGINE UPDATE CHECK FAILED', 'DISMISS', key);
 }
 
 let hp = null, started = false;
@@ -108,6 +133,7 @@ store.sub(kind => {
   const s = store.state; if (!s) return;
   if (kind === 'state') {
     reloadOnNewVersion(s.version);
+    engineWarning(s);
     if (hp !== null && s.output.headphones !== hp) {                  // plug/unplug: show or leave the HEADPHONES screen
       if (s.output.headphones) route.tab === 'dsp' && !route.sub ? render(true) : go('dsp');
       else if (route.tab === 'dsp') go('now');

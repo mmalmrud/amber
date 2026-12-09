@@ -278,29 +278,14 @@
     }
   },
   "apps": {
-    "_comment": "Chromium --app windows driven through sway. app_id patterns are regexes matched (re.search) against the sway app_id; Chromium names them chrome-<host>__<path>-<profile>.",
+    "_comment": "The Chromium --app window used for the Spotify sign-in, driven through sway. app_id patterns are regexes matched (re.search) against the sway app_id; Chromium names them chrome-<host>__<path>-<profile>.",
     "launcher": "~/.config/amber/chromium.sh",
-    "user_agent": "mobile",
-    "extension_id": "ggfldpaebcoockdlebljbhbnhajlcegj",
     "shell": {
       "app_id": "^chrome-127\\.0\\.0\\.1__-"
     },
     "spotify_login": {
       "url": "http://127.0.0.1:8080/spotify/login",
       "app_id": "^chrome-127\\.0\\.0\\.1__spotify_login-"
-    },
-    "spotify": {
-      "mode": "soloist",
-      "url": "https://open.spotify.com/",
-      "app_id": "^chrome-open\\.spotify\\.com__",
-      "filter": "grayscale(1) sepia(1) saturate(4) hue-rotate(-15deg)",
-      "zoom": 1.0,
-      "zoom_mode": "tabs",
-      "osk_on_focus": true
-    },
-    "youtube": {
-      "url": "https://www.youtube.com/tv",
-      "app_id": "^chrome-www\\.youtube\\.com__"
     }
   },
   "spotify": {

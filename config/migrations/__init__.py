@@ -1,7 +1,7 @@
 """Settings migrations.
 
 Each migration is a file `mNNNN_<what>.py` (NNNN = the schema version it migrates TO, so
-m0002_* upgrades version 1 -> 2). There are none yet: schema_version is 1.
+m0002_* upgrades version 1 -> 2). m0002 (drop the web-player settings) is the first; schema_version is 2.
 
     def migrate(data: dict, ctx) -> dict:
         '''data = the nested user overrides ("values" in data/settings.json).

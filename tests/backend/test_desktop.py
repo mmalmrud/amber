@@ -1,4 +1,4 @@
-"""Window matching, sway command building, OSK D-Bus calls, and the extension endpoints."""
+"""Window matching, sway command building, OSK D-Bus calls, and the removed web-player endpoints."""
 import json
 import signal
 
@@ -30,8 +30,8 @@ D = settings.load_defaults()["apps"]
 
 def test_find_windows_by_default_patterns():
     assert [w["con_id"] for w in wm.find_windows(TREE, D["shell"]["app_id"])] == [10]
-    assert [w["con_id"] for w in wm.find_windows(TREE, D["spotify"]["app_id"])] == [11]
-    assert wm.find_windows(TREE, D["youtube"]["app_id"]) == []
+    assert [w["con_id"] for w in wm.find_windows(TREE, r"^chrome-open\.spotify\.com__")] == [11]
+    assert wm.find_windows(TREE, r"^chrome-www\.youtube\.com__") == []
     assert wm.find_windows(TREE, "SomeX11")[0]["con_id"] == 12       # XWayland class fallback
     assert sorted(wm.app_ids(TREE)) == ["SomeX11", "chrome-127.0.0.1__-Default", "chrome-open.spotify.com__-Default"]
 
@@ -86,10 +86,10 @@ async def test_sway_launch_focuses_existing_else_execs(monkeypatch):
         sent.append(a)
         return json.dumps(TREE) if a[0] == "-t" else ""
     monkeypatch.setattr(sway, "msg", msg)
-    assert await sway.launch("chromium.sh --app=x", D["spotify"]["app_id"], "2")
+    assert await sway.launch("chromium.sh --app=x", r"^chrome-open\.spotify\.com__", "2")
     assert ("exec", "chromium.sh --app=x") not in sent and ("[con_id=11] focus",) in sent
     sent.clear()
-    assert await sway.launch("cmd", D["youtube"]["app_id"], "2", wait_s=0.6) is False
+    assert await sway.launch("cmd", r"^chrome-www\.youtube\.com__", "2", wait_s=0.6) is False
     assert ("exec", "cmd") in sent
 
 
@@ -104,56 +104,29 @@ async def make(mock_desktop=True):
 async def test_controller_commands_reach_desktop(env):
     ctrl, client = await make()
     try:
-        await ctrl.handle_cmd(None, "app.launch", {"app": "spotify"})
         await ctrl.handle_cmd(None, "osk.show", {})
         await ctrl.handle_cmd(None, "app.home", {})
         await ctrl.on_input("long", None)
-        assert ctrl.desktop.calls == [("launch", "spotify"), ("osk", "show"), ("home",), ("home",)]
+        assert ctrl.desktop.calls == [("osk", "show"), ("home",), ("home",)]
     finally:
         await client.close()
 
 
 @pytest.mark.asyncio
-async def test_api_cmd_allowlist_and_origin(env):
-    ctrl, client = await make()
-    ext = f"chrome-extension://{ctrl.cfg['apps']['extension_id']}"
-    try:
-        post = lambda body, origin=None: client.post("/api/cmd", data=json.dumps(body), headers={"Origin": origin} if origin else {})
-        r = await post({"cmd": "osk.toggle"}, ext)
-        assert r.status == 200 and r.headers["Access-Control-Allow-Origin"] == ext
-        assert (await post({"cmd": "osk.show"}, "https://open.spotify.com")).status == 200
-        assert (await post({"cmd": "app.home"})).status == 200                # no Origin: local tool
-        assert ctrl.desktop.calls == [("osk", "toggle"), ("osk", "show"), ("home",)]
-        assert (await post({"cmd": "osk.toggle"}, "https://evil.example")).status == 403
-        assert (await post({"cmd": "osk.toggle"}, "chrome-extension://" + "a" * 32)).status == 403
-        assert (await post({"cmd": "system.poweroff", "args": {"confirm": True}}, ext)).status == 403
-        assert (await post({"cmd": "volume.set", "args": {"db": 0}}, ext)).status == 403
-        assert (await client.post("/api/cmd", data="nonsense", headers={"Origin": ext})).status == 400
-        r = await client.options("/api/cmd", headers={"Origin": ext})
-        assert r.status == 204 and r.headers["Access-Control-Allow-Origin"] == ext
-        assert (await client.options("/api/cmd", headers={"Origin": "https://evil.example"})).status == 403
-    finally:
-        await client.close()
-
-
-@pytest.mark.asyncio
-async def test_api_apps_spotify(env):
-    ctrl, client = await make()
-    ext = f"chrome-extension://{ctrl.cfg['apps']['extension_id']}"
-    try:
-        r = await client.get("/api/apps/spotify", headers={"Origin": ext})
-        body = await r.json()
-        assert body["zoom"] == ctrl.cfg["apps"]["spotify"]["zoom"] and "grayscale" in body["filter"] and set(body) == {"filter", "zoom", "zoom_mode", "osk_on_focus"}
-        assert (await client.get("/api/apps/spotify", headers={"Origin": "https://evil.example"})).status == 403
-        assert (await client.get("/api/apps/youtube", headers={"Origin": ext})).status == 404
-    finally:
-        await client.close()
-
-
-def test_extension_manifest_id_matches_config():
-    import base64, hashlib
+async def test_web_player_leftovers_are_gone(env):
+    """The Chromium extension's endpoints, its settings and the app launcher were removed with the web player (S5)."""
     from amber import paths
-    m = json.loads((paths.ROOT / "shell/extension/manifest.json").read_text())
-    h = hashlib.sha256(base64.b64decode(m["key"])).hexdigest()[:32]
-    assert "".join(chr(ord("a") + int(c, 16)) for c in h) == D["extension_id"]
-    assert m["manifest_version"] == 3
+    ctrl, client = await make()
+    try:
+        assert (await client.post("/api/cmd", data=json.dumps({"cmd": "osk.show"}))).status in (404, 405)
+        assert (await client.get("/api/apps/spotify")).status in (404, 405)
+        assert (await client.options("/api/cmd")).status in (404, 405)
+        with pytest.raises(Exception, match="unknown command"):
+            await ctrl.handle_cmd(None, "app.launch", {"app": "spotify"})
+        assert not hasattr(ctrl.desktop, "launch")
+        assert set(ctrl.cfg["apps"]) == {"_comment", "launcher", "shell", "spotify_login"}
+        assert not (paths.ROOT / "shell" / "extension").exists()
+        chromium_sh = (paths.ROOT / "system/home/.config/amber/chromium.sh").read_text()
+        assert "load-extension" not in chromium_sh and "user-agent" not in chromium_sh and "USER_AGENT" not in chromium_sh
+    finally:
+        await client.close()

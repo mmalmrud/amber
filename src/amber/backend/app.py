@@ -1,4 +1,4 @@
-"""aiohttp application: static shell, /api/state, /api/settings, /ws, /cal stub, mock-hw helpers."""
+"""aiohttp application: static shell, /api/state, /api/settings, /ws, Spotify sign-in pages, /cal stub, mock-hw helpers."""
 from __future__ import annotations
 
 import json
@@ -30,67 +30,6 @@ async def api_state(request: web.Request) -> web.Response:
 
 async def api_settings(request: web.Request) -> web.Response:
     return web.json_response(request.app[CTRL].settings_payload())
-
-
-# --- endpoints for the Chromium extension (content script / service worker on Spotify pages)
-EXT_CMDS = ("osk.show", "osk.hide", "osk.toggle", "app.home")
-SPOTIFY_ORIGINS = ("https://open.spotify.com", "https://accounts.spotify.com")
-
-
-def ext_origins(ctrl: Controller) -> tuple:
-    """Origins that may call /api/cmd and /api/apps/*: the extension (fixed id from its manifest key) and Spotify."""
-    ids = ctrl.cfg.get("apps", {}).get("extension_id")
-    return ((f"chrome-extension://{ids}",) if ids else ()) + SPOTIFY_ORIGINS
-
-
-def _cors(origin: str | None) -> dict:
-    return {"Access-Control-Allow-Origin": origin, "Vary": "Origin",
-            "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type",
-            "Access-Control-Allow-Private-Network": "true"} if origin else {}
-
-
-def _ext_check(request: web.Request) -> tuple[str | None, web.Response | None]:
-    origin = request.headers.get("Origin")
-    if origin is not None and origin not in ext_origins(request.app[CTRL]):
-        log.warning("rejected %s %s from origin %r", request.method, request.path, origin)
-        return origin, web.Response(status=403, text="origin not allowed")
-    return origin, None                         # no Origin = not a browser page (curl, tests)
-
-
-async def ext_preflight(request: web.Request) -> web.Response:
-    origin, bad = _ext_check(request)
-    return bad or web.Response(status=204, headers=_cors(origin))
-
-
-async def api_cmd(request: web.Request) -> web.Response:
-    origin, bad = _ext_check(request)
-    if bad:
-        return bad
-    try:
-        body = json.loads(await request.text())
-        cmd, args = body["cmd"], body.get("args") or {}
-    except (ValueError, KeyError, TypeError):
-        return web.json_response({"ok": False, "error": "expected {cmd, args}"}, status=400, headers=_cors(origin))
-    if cmd not in EXT_CMDS:
-        log.warning("extension command %r refused (not in allowlist)", cmd)
-        return web.json_response({"ok": False, "error": "command not allowed"}, status=403, headers=_cors(origin))
-    log.info("extension cmd %s from %s", cmd, origin)
-    try:
-        result = await request.app[CTRL].handle_cmd(None, cmd, args)
-    except CommandError as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=400, headers=_cors(origin))
-    return web.json_response({"ok": True, "result": result}, headers=_cors(origin))
-
-
-async def api_app(request: web.Request) -> web.Response:
-    origin, bad = _ext_check(request)
-    if bad:
-        return bad
-    spec = request.app[CTRL].cfg.get("apps", {}).get(request.match_info["app"])
-    if request.match_info["app"] != "spotify" or not isinstance(spec, dict):
-        return web.Response(status=404, text="unknown app", headers=_cors(origin))
-    keys = ("filter", "zoom", "zoom_mode", "osk_on_focus")
-    return web.json_response({k: spec[k] for k in keys if k in spec}, headers=_cors(origin))
 
 
 PAGE_CSS = ("body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#000;"
@@ -203,10 +142,6 @@ def create_app(ctrl: Controller, *, mock: bool = False, allowed_origins: tuple =
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/spotify/login", spotify_login)
     app.router.add_get("/spotify/callback", spotify_callback)
-    app.router.add_post("/api/cmd", api_cmd)
-    app.router.add_get("/api/apps/{app}", api_app)
-    app.router.add_route("OPTIONS", "/api/cmd", ext_preflight)
-    app.router.add_route("OPTIONS", "/api/apps/{app}", ext_preflight)
     app.router.add_route("*", "/cal", cal)
     app.router.add_route("*", "/cal/{tail:.*}", cal)
     if mock:

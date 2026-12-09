@@ -3,6 +3,10 @@ import { store } from '../store.js';
 import { h, mmss, pct, fmtDb } from '../dom.js';
 import { showCover } from '../dither.js';
 import { motion } from '../fx.js';
+import { spotifyHint } from './src.js';
+
+// Nothing loaded on SPOTIFY: say what is missing (engine down / not paired) or how to start.
+const hintText = s => spotifyHint(s) || 'CAST TO ' + (store.get('spotify.device_name') || 'Amber') + ' FROM THE SPOTIFY APP';
 
 export function createNow(ctx) {
   const canvas = h('canvas', { width: 276, height: 276 });
@@ -12,7 +16,7 @@ export function createNow(ctx) {
   const artist = mq('artist'), album = mq('album');
   const fill = h('i'), pg = h('div', { class: 'pg' }, fill);
   const tl = h('span'), td = h('span');
-  const playBtn = h('button', { class: 'btn big on', onclick: () => ctx.cmd('transport.toggle').catch(() => {}) });
+  const playBtn = h('button', { class: 'btn big tb on', 'aria-label': 'play/pause', onclick: () => ctx.cmd('transport.toggle').catch(() => {}) });
   const volTxt = h('div', { class: 'volbox' });
   const el = h('div', { class: 'now' },
     h('div', { class: 'top' },
@@ -20,12 +24,15 @@ export function createNow(ctx) {
       h('div', { class: 'info' },
         h('div', { class: 'lbl' }, glyph, ' NOW PLAYING · ', srcLab), title, artist.el, album.el, h('div', { class: 'spacer' }), pg,
         h('div', { class: 'times' }, tl, td))),
+    // bottom control band, anchored to the bottom edge: prev/play/next | QUEUE | volume -/value/+ (every button >= 64 px high and wide)
     h('div', { class: 'transport' },
-      h('button', { class: 'btn big', onclick: () => ctx.cmd('transport.prev').catch(() => {}) }, '<<'), playBtn,
-      h('button', { class: 'btn big', onclick: () => ctx.cmd('transport.next').catch(() => {}) }, '>>'),
+      h('button', { class: 'btn big tb', 'aria-label': 'previous', onclick: () => ctx.cmd('transport.prev').catch(() => {}) }, '<<'), playBtn,
+      h('button', { class: 'btn big tb', 'aria-label': 'next', onclick: () => ctx.cmd('transport.next').catch(() => {}) }, '>>'),
       h('div', { class: 'sp' }),
-      h('button', { class: 'btn big', onclick: () => ctx.cmd('volume.step', { steps: -1 }).catch(() => {}) }, '-'), volTxt,
-      h('button', { class: 'btn big', onclick: () => ctx.cmd('volume.step', { steps: 1 }).catch(() => {}) }, '+')));
+      h('button', { class: 'btn big tb qbtn', onclick: () => ctx.openQueue() }, 'QUEUE'),
+      h('div', { class: 'sp' }),
+      h('button', { class: 'btn big tb vb', 'aria-label': 'volume down', onclick: () => ctx.cmd('volume.step', { steps: -1 }).catch(() => {}) }, '-'), volTxt,
+      h('button', { class: 'btn big tb vb', 'aria-label': 'volume up', onclick: () => ctx.cmd('volume.step', { steps: 1 }).catch(() => {}) }, '+')));
 
   function mq(cls) { const s = h('span'); return { el: h('div', { class: cls + ' mq' }, s), txt: s }; }
   // Long text scrolls with a pause at each end (full motion), otherwise ellipsis.
@@ -80,13 +87,12 @@ export function createNow(ctx) {
     const shown = el.isConnected;
     if (shown && !wasShown) requestAnimationFrame(() => { marquee(title, titleTxt); marquee(artist.el, artist.txt); marquee(album.el, album.txt); });
     wasShown = shown;
-    const n = s.now, k = [n.title, n.artist, n.album, n.source].join('\u0001');
+    const n = s.now, hint = n.source === 'spotify' && !n.title, k = [n.title, n.artist, n.album, n.source, hint && hintText(s)].join('\u0001');
     const animate = key !== null && motion() === 'full';
     duration = n.duration || 0;
     if (k !== key) {
       key = k; typeTitle((n.title || 'NOTHING PLAYING').toUpperCase(), animate);
-      const hint = n.source === 'spotify' && !n.title && store.get('apps.spotify.mode') !== 'webplayer';   // until S3 brings browsing
-      setMq(artist, (hint ? 'CAST TO ' + (store.get('spotify.device_name') || 'Amber') + ' FROM THE SPOTIFY APP' : n.artist || '').toUpperCase());
+      setMq(artist, (hint ? hintText(s) : n.artist || '').toUpperCase());
       setMq(album, (n.album || '').toUpperCase());
       coverUrl = undefined;                       // force a cover redraw for the new track
     }

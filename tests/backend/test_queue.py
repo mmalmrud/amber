@@ -199,3 +199,78 @@ async def test_queue_message_is_broadcast_on_change(env):
     finally:
         await client.close()
         ctrl.spotify = None
+
+
+# ------------------------------------------------------------------ S5 review fixes
+async def test_payloads_carry_a_rising_rev_so_the_shell_can_drop_a_late_reply(ctrl):
+    a = await ctrl.handle_cmd(None, "queue.get", {"source": "spotify"})
+    b = await ctrl.handle_cmd(None, "queue.get", {"source": "nas"})
+    assert isinstance(a["rev"], int) and b["rev"] == a["rev"] + 1
+    slow_started = asyncio.Event()
+    release = asyncio.Event()
+    real_get = ctrl.queues.get
+
+    async def slow_get(source):
+        slow_started.set()
+        await release.wait()
+        return await real_get(source)
+    ctrl.queues.get = slow_get
+    slow = asyncio.create_task(ctrl.handle_cmd(None, "queue.get", {"source": "spotify"}))     # a slow reply (e.g. the Web API fallback) ...
+    await slow_started.wait()
+    ctrl.queues.get = real_get
+    newer = await ctrl.handle_cmd(None, "queue.get", {"source": "spotify"})                   # ... overtaken by a newer broadcast
+    release.set()
+    older = await slow
+    assert older["rev"] < newer["rev"]                                                        # store.js keeps `newer` (rev check)
+
+
+async def test_the_just_started_track_is_not_listed_twice_while_the_queue_is_stale(ctrl):
+    s = ctrl.spotify
+    s.now = {**s.now, "uri": "spotify:track:t1", "title": "Song 1"}
+    await s.handle({"type": "queue_changed", "previous": [], "upcoming": [entry(2), entry(3)]})     # queue as of track t1
+    s.now = {**s.now, "uri": "spotify:track:t2", "title": "Song 2"}                                   # t2 starts; Soloist's refresh not there yet
+    q = await ctrl.handle_cmd(None, "queue.get", {"source": "spotify"})
+    assert q["current"]["uri"] == "spotify:track:t2" and [i["uri"] for i in q["upcoming"]] == ["spotify:track:t3"]
+    assert [i["index"] for i in q["upcoming"]] == [0]
+    await s.handle({"type": "queue_changed", "previous": [entry(1)], "upcoming": [entry(3)]})        # the refresh arrives: nothing hidden any more
+    q = await ctrl.handle_cmd(None, "queue.get", {"source": "spotify"})
+    assert [i["uri"] for i in q["upcoming"]] == ["spotify:track:t3"]
+    await s.handle({"type": "queue_changed", "previous": [], "upcoming": [entry(2), entry(5)]})       # the same track really queued next: kept
+    q = await ctrl.handle_cmd(None, "queue.get", {"source": "spotify"})
+    assert [i["uri"] for i in q["upcoming"]] == ["spotify:track:t2", "spotify:track:t5"]
+
+
+async def test_a_failing_event_handler_does_not_drop_the_soloist_connection(env, caplog):
+    import aiohttp
+    from aiohttp import web
+
+    async def ws_handler(request):
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        await ws.send_json({"type": "playback_state", "status": "playing", "item": {"uri": "spotify:track:x"}})   # makes on_now raise
+        await ws.send_json({"type": "auth_state", "logged_in": True})
+        await asyncio.sleep(0.4)
+        await ws.close()
+        return ws
+    app = web.Application()
+    app.router.add_get("/", ws_handler)
+    srv = TestServer(app)
+    await srv.start_server()
+    seen = []
+    solo = SoloistClient("127.0.0.1", srv.port, backoff_start=0.01, backoff_max=0.02)
+
+    async def bad_on_now(now):
+        raise RuntimeError("boom in on_now")
+    solo.on_now = bad_on_now
+    run = asyncio.create_task(solo.run())
+    try:
+        for _ in range(100):
+            if solo.logged_in:                       # the event AFTER the failing one was still handled, on the same connection
+                break
+            await asyncio.sleep(0.02)
+        assert solo.logged_in is True and "handling Soloist event 'playback_state' failed" in caplog.text
+    finally:
+        run.cancel()
+        await asyncio.gather(run, return_exceptions=True)
+        await solo.close()
+        await srv.close()

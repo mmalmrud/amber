@@ -5,6 +5,7 @@ import { store } from '../store.js';
 import { h, mmss } from '../dom.js';
 import { focus } from '../focus.js';
 import { ditherCover } from '../dither.js';
+import { authBanner, authState, netDown } from '../banner.js';
 
 // What each source's queue supports. Spotify: one Connect queue shared with phones, no remove/reorder. NAS (later): MPD queue, full editing.
 export const CAPS = {
@@ -66,7 +67,7 @@ export function createBrowse(ctx) {
   }
 
   // ------------------------------------------------------------------ view hooks
-  function sig() { return `${cur?.id}/${signedIn()}`; }
+  function sig() { return `${cur?.id}/${signedIn()}/${authState()}`; }
   function update() {
     if (cur?.signin && signedIn()) { cur.signin = false; cur.error = null; if (cur.kind === 'page') load(cur); else runSearch(cur.q, true); }
   }
@@ -98,7 +99,10 @@ export function createBrowse(ctx) {
     if (cur?.kind === 'page' && !cur.loaded && !cur.loading) load(cur);
     list.addEventListener('scroll', () => { if (cur) cur.scroll = list.scrollTop; }, { passive: true });
     renderBody(true);
-    requestAnimationFrame(() => { if (cur) { list.scrollTop = cur.scroll; focus.setIndex(cur.idx); } });
+    // Restore scroll and cursor once the router has attached this view and called focus.set(). A microtask runs right after that, before any
+    // input event; a requestAnimationFrame here could fire after the first encoder turns and snap the cursor back (flaky encoder test).
+    const f0 = cur;
+    queueMicrotask(() => { if (cur === f0 && list.isConnected) { list.scrollTop = f0.scroll; focus.setIndex(f0.idx); } });
     return root;
   }
   function head2() {                                           // search source toggle changed: repaint it
@@ -162,7 +166,7 @@ export function createBrowse(ctx) {
     const url = cv.dataset.url || '', g = +cv.dataset.g, key = url + '|' + g;
     const draw = src => cv.getContext('2d').drawImage(src, 0, 0);
     if (covers.has(key)) return draw(covers.get(key));
-    ditherCover(url, g).then(src => { if (covers.size > 400) covers.delete(covers.keys().next().value); covers.set(key, src); draw(src); });
+    ditherCover(url, g).then(src => { if (covers.size > 400) covers.delete(covers.keys().next().value); if (!src.isPlaceholder) covers.set(key, src); draw(src); });
   }
   function cover(url, size) {
     const cv = h('canvas', { class: 'cv', width: size, height: size, 'data-url': url || '', 'data-g': size });
@@ -199,18 +203,27 @@ export function createBrowse(ctx) {
     return el;
   }
 
-  function status(f, empty) {
+  // Account banner at the top of a Spotify page (reauth / expired / refresh failed, with SIGN IN); true when one was added.
+  function topBanner(f, kids) {
+    if (f.signin || (f.kind === 'search' ? f.source : srcOf(f.path)) !== 'spotify') return false;
+    const b = authBanner(ctx, focusItems);
+    if (b) kids.push(b);
+    return !!b;
+  }
+  function status(f, empty, banner) {
     const out = [];
-    if (f.reauth && !f.signin) {
+    if (f.reauth && !f.signin && !banner) {
       const go = () => ctx.cmd('spotify.login').catch(e => toast('ERR ' + e.message));
       out.push(pressRow('reauth', 'SIGN IN AGAIN (NEW PERMISSION)', go));
     }
     if (f.signin) {
       const go = () => ctx.cmd('spotify.login').catch(e => toast('ERR ' + e.message));
-      out.push(h('div', { class: 'bcenter' }, h('div', {}, 'NOT SIGNED IN'), h('button', { class: 'btn big signin', onclick: go }, 'SIGN IN TO SPOTIFY')));
-      focusItems.push({ el: out[0].querySelector('button'), kind: 'press', activate: go });
+      const what = authState() === 'expired' ? 'SPOTIFY SESSION EXPIRED' : 'NOT SIGNED IN';
+      out.push(h('div', { class: 'bcenter' }, h('div', {}, what), h('button', { class: 'btn big signin', onclick: go }, 'SIGN IN TO SPOTIFY')));
+      focusItems.push({ el: out.at(-1).querySelector('button'), kind: 'press', activate: go });
     } else if (f.error) {
-      out.push(note('COULD NOT LOAD: ' + f.error.toUpperCase().slice(0, 60), 'd'));
+      const off = netDown(f.error);
+      out.push(note(off ? 'NETWORK DOWN: CANNOT REACH SPOTIFY' : 'COULD NOT LOAD: ' + f.error.toUpperCase().slice(0, 60), 'd neterr'));
       out.push(pressRow('retry', 'TAP TO RETRY', () => (f.kind === 'search' ? runSearch(f.q, true) : load(f, f.items.length > 0 && f.next != null))));
     } else if (f.loading) out.push(note('LOADING...', 'd'));
     else if (empty) out.push(note(empty, 'd'));
@@ -233,6 +246,7 @@ export function createBrowse(ctx) {
   }
 
   function pageBody(f, kids) {
+    const banner = topBanner(f, kids);
     if (f.header && DETAIL.test(f.path)) kids.push(detail(f));
     if (f.sections) {
       let shown = 0;
@@ -250,7 +264,7 @@ export function createBrowse(ctx) {
       f.items.forEach((it, i) => kids.push(rowEl(it, f, i)));
     }
     const unavail = f.loaded && !f.items.length && !f.sections && (f.unavailable || []).length && !f.error;
-    kids.push(...status(f, f.loaded && !f.items.length && !f.sections ? (unavail ? 'NOT AVAILABLE FOR THIS ACCOUNT' : 'NOTHING HERE') : null));
+    kids.push(...status(f, f.loaded && !f.items.length && !f.sections ? (unavail ? 'NOT AVAILABLE FOR THIS ACCOUNT' : 'NOTHING HERE') : null, banner));
     if (f.next != null && !f.error) { const s = h('div', { class: 'sentinel' }); kids.push(s); more.observe(s); }
   }
 
@@ -267,6 +281,7 @@ export function createBrowse(ctx) {
 
   function searchBody(f, kids) {
     if (f.signin) return kids.push(...status(f));
+    const banner = topBanner(f, kids);
     if (!f.q.trim()) {
       if (f.recent?.length) {
         kids.push(section('RECENT SEARCHES', true));
@@ -283,7 +298,7 @@ export function createBrowse(ctx) {
       g.items.forEach((it, i) => kids.push(rowEl(it, f, i)));
       if (g.more) kids.push(pressRow('all', g.loading ? 'LOADING...' : 'MORE', () => moreGroup(g), '>'));
     }
-    kids.push(...status(f, f.groups && !f.groups.length ? 'NO RESULTS' : null));
+    kids.push(...status(f, f.groups && !f.groups.length ? 'NO RESULTS' : null, banner));
   }
 
   // ------------------------------------------------------------------ actions
@@ -315,7 +330,7 @@ export function createBrowse(ctx) {
       if (a === 'next' || a === 'queue') {
         if (r.needs_reauth) needReauth();
         ctx.toast(r.capped ? `ADDED FIRST ${r.added} TRACKS ONLY` : r.added > 1 ? `ADDED ${r.added} TRACKS TO QUEUE` : a === 'next' ? 'PLAYING NEXT' : 'ADDED TO QUEUE',
-          { label: 'VIEW QUEUE', fn: () => ctx.go('que') });
+          { label: 'VIEW QUEUE', fn: () => ctx.openQueue() });
       } else {
         if (r.needs_reauth) needReauth();
         toast(r.mode === 'alone' && a === 'from_here' ? 'PLAYING THE TRACK ALONE' : 'PLAYING');

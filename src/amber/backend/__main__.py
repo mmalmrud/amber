@@ -16,6 +16,11 @@ from amber.backend.mpd import MockMpd, MpdService
 from amber.backend.spotify import SoloistClient
 
 
+# aiohttp's access log prints the whole request line, i.e. the query of /spotify/callback (?code=...&state=...): the OAuth code must
+# never reach the journal, so the access log is off (the backend logs what matters itself).
+RUN_KWARGS = {"print": None, "access_log": None}
+
+
 def build(mock: bool) -> Controller:
     cfg = settings.effective()
     svc = cfg["services"]
@@ -44,7 +49,7 @@ def main() -> None:
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     origins = tuple(f"http://{h}:{args.port}" for h in ("127.0.0.1", "localhost"))
-    web.run_app(create_app(build(args.mock_hw), mock=args.mock_hw, allowed_origins=origins), host=args.host, port=args.port, print=None)
+    web.run_app(create_app(build(args.mock_hw), mock=args.mock_hw, allowed_origins=origins), host=args.host, port=args.port, **RUN_KWARGS)
 
 
 if __name__ == "__main__":

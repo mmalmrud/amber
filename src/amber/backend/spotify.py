@@ -131,6 +131,7 @@ class SoloistClient:
         self.on_volume: Callable[[int], Awaitable[None]] | None = None
         self.on_queue: Callable[[], Awaitable[None] | None] | None = None
         self.queue: dict = {"previous": [], "upcoming": []}      # raw queue_changed entries ({uid, source, item}), see backend/queue.py
+        self.queue_uri: str | None = None                         # the playing track's uri when `queue` arrived (stale once the track moved on)
         self.context_name: str | None = None
         self.queue_debounce_s = queue_debounce_s
         self._queue_task: asyncio.Task | None = None
@@ -189,16 +190,24 @@ class SoloistClient:
         await self.send("get_auth_state")
         await self.send("get_state")
         await self.request_queue(now=True)
-        async for msg in ws:
-            if msg.type == aiohttp.WSMsgType.TEXT:
-                try:
-                    data = json.loads(msg.data)
-                except ValueError:
-                    continue
-                if isinstance(data, dict):
-                    await self.handle(data)
-            elif msg.type in (aiohttp.WSMsgType.ERROR, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.CLOSE):
-                break
+        try:
+            async for msg in ws:
+                if msg.type == aiohttp.WSMsgType.TEXT:
+                    try:
+                        data = json.loads(msg.data)
+                    except ValueError:
+                        continue
+                    if isinstance(data, dict):
+                        try:
+                            await self.handle(data)
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception:                       # one odd event must not drop the connection (and leak the socket)
+                            log.exception("handling Soloist event %r failed", data.get("type"))
+                elif msg.type in (aiohttp.WSMsgType.ERROR, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.CLOSE):
+                    break
+        finally:
+            await ws.close()
         log.info("Soloist connection closed")
         return True
 
@@ -377,6 +386,7 @@ class SoloistClient:
     async def _on_queue_changed(self, msg: dict) -> None:
         prev, up = msg.get("previous"), msg.get("upcoming")
         self.queue = {"previous": prev if isinstance(prev, list) else [], "upcoming": up if isinstance(up, list) else []}
+        self.queue_uri = self.now.get("uri")
         full, self._expect_full = self._expect_full, False
         if not full and max(len(self.queue["previous"]), len(self.queue["upcoming"])) >= QUEUE_BROADCAST_CAP:
             await self.request_queue()               # a capped broadcast: fetch the rest

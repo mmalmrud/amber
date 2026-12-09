@@ -301,10 +301,6 @@ async def test_source_select_transport_and_misc_commands(ctrl):
     assert ctrl.mpd.index == 1
     with pytest.raises(CommandError):
         await ctrl.handle_cmd(None, "source.select", {"source": "tape"})
-    await ctrl.handle_cmd(None, "app.launch", {"app": "spotify"})
-    assert ("launch", "spotify") in ctrl.desktop.calls
-    with pytest.raises(CommandError):
-        await ctrl.handle_cmd(None, "app.launch", {"app": "doom"})
     await ctrl.handle_cmd(None, "app.home", {})
     assert await events(ctrl, "home")
     with pytest.raises(CommandError):

@@ -127,6 +127,11 @@ function freshSpotifyQueue(empty) {
     autoplay: [trk(30, 'Bill Evans'), trk(31, 'John Coltrane')], contextName: 'Kind of Blue', contextUri: 'spotify:album:al0' };
 }
 
+// state.spotify as the backend sends it: Web API account + the engine (Soloist build). Tests change fields on window.amberMock.state.
+const spotifyState = signed => ({ signed_in: signed, display_name: signed ? 'Mock User' : null, needs_reauth: false, auth: signed ? 'ok' : 'signed_out', online: true,
+  engine: { enabled: true, installed: true, version: '0.9.0', build_date: '20261101', expires: Math.floor(Date.now() / 1000) + 63 * 86400, days_left: 63,
+    checked: Math.floor(Date.now() / 1000) - 86400, check_ok: true, restart_pending: false, warn: null } });
+
 export function createMock(store) {
   let ti = 0, grabbed = false, timer;
   const volDb = { speakers: -30, headphones: -45 };
@@ -136,8 +141,8 @@ export function createMock(store) {
     output: { mode: 'sub_mono', headphones: false, label: LABEL.sub_mono },
     dsp: { bypass: false, preset: 'custom', clipped: false, headroom_db: -3, state: 'running' },
     display: { power: 'on' }, standby: false,
-    spotify: new URLSearchParams(location.search).get('signed') === '0' ? { signed_in: false, display_name: null } : { signed_in: true, display_name: 'Mock User' },
-    services: { camilladsp: true, mpd: true, bluetooth: false }, hardware: { dac_present: false, encoder: false, headphone_detect: false },
+    spotify: spotifyState(new URLSearchParams(location.search).get('signed') !== '0'),
+    services: { camilladsp: true, mpd: true, bluetooth: false, spotify: true, spotify_paired: true }, hardware: { dac_present: false, encoder: false, headphone_detect: false },
   };
   const settings = { schema: SCHEMA, values: structuredClone(VALUES) };
   const nowS = () => Date.now() / 1000;
@@ -208,8 +213,8 @@ export function createMock(store) {
     'queue.remove': a => { dev.queueCalls.push({ cmd: 'remove', ...a }); throw new Error(st.now.source === 'nas' ? 'the NAS queue is not built yet' : 'not supported for Spotify'); },
     'queue.move': a => { dev.queueCalls.push({ cmd: 'move', ...a }); throw new Error(st.now.source === 'nas' ? 'the NAS queue is not built yet' : 'not supported for Spotify'); },
     'queue.clear': a => { dev.queueCalls.push({ cmd: 'clear', ...a }); throw new Error(st.now.source === 'nas' ? 'the NAS queue is not built yet' : 'not supported for Spotify'); },
-    'spotify.login': () => { st.spotify = { signed_in: true, display_name: 'Mock User' }; push(); },
-    'spotify.logout': () => { st.spotify = { signed_in: false, display_name: null }; push(); },
+    'spotify.login': () => { st.spotify = { ...st.spotify, ...spotifyState(true), engine: st.spotify.engine }; dev.logins = (dev.logins || 0) + 1; push(); },
+    'spotify.logout': () => { st.spotify = { ...st.spotify, ...spotifyState(false), engine: st.spotify.engine }; push(); },
     'volume.set': a => { st.volume.db = Math.max(st.volume.min_db, Math.min(st.volume.max_db, a.db)); vol(); push(); },
     'volume.step': a => { handlers['volume.set']({ db: st.volume.db + a.steps }); },
     'volume.mute': a => { st.volume.muted = !!a.on; vol(); push(); },
@@ -227,7 +232,7 @@ export function createMock(store) {
     'display.wake': () => { if (st.display.power !== 'on') { st.display.power = 'on'; push(); } },
     'display.sleep': () => { st.display.power = 'off'; push(); },
     'input.grab': a => { grabbed = !!a.on; },
-    'app.launch': () => {}, 'app.home': () => {}, 'osk.toggle': () => {}, 'osk.show': () => {}, 'osk.hide': () => {},
+    'app.home': () => {}, 'osk.toggle': () => {}, 'osk.show': () => {}, 'osk.hide': () => {},
     'system.poweroff': () => { setTimeout(() => { st.display.power = 'off'; push(); }, 1200); },
   };
   function setHeadphones(on) {

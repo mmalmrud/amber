@@ -1,4 +1,5 @@
 // Canvas ordered-dither: image -> 3-level amber (black / dim / bright) with Bayer 8x8.
+import { store } from './store.js';
 const BAYER = (() => {
   const m = [[0]];
   let n = 1, cur = m;
@@ -42,6 +43,12 @@ function level(canvas, src, g) {
   cx.drawImage(t, 0, 0, canvas.width, canvas.height);
 }
 
+// Covers come from Spotify's CDN. Without a network (the browser says so, or the backend could not reach Spotify) a request would only
+// fail and log an error, so the placeholder pattern is used straight away; a load error or a malformed url also ends in the placeholder.
+function remote(url) { try { return /^https?:/i.test(url) && new URL(url).origin !== location.origin; } catch { return true; } }
+const offline = () => navigator.onLine === false || store.state?.spotify?.online === false;
+const unloadable = url => remote(url) && offline();
+
 let timer = 0, token = 0;
 // Render url (or placeholder) into canvas. progressive=true resolves coarse -> fine.
 export function showCover(canvas, url, progressive) {
@@ -57,23 +64,28 @@ export function showCover(canvas, url, progressive) {
     next();
   };
   const ph = placeholder();
-  if (!url) return run(ph);
+  if (!url || unloadable(url)) return run(ph);
   const img = new Image();
-  if (/^https?:/i.test(url) && new URL(url).origin !== location.origin) img.crossOrigin = 'anonymous';   // e.g. Spotify's CDN: keep the canvas readable
+  if (remote(url)) img.crossOrigin = 'anonymous';   // e.g. Spotify's CDN: keep the canvas readable
   img.onload = () => my === token && run(img);
   img.onerror = () => my === token && run(ph);
   img.src = url;
 }
 
 // Dither `url` (or the placeholder) into a fresh g x g canvas; resolves with it (never rejects). For lists: no shared state.
+// `canvas.isPlaceholder` tells the caller the real cover was not used (no url, offline, load error): do not cache it.
 export function ditherCover(url, g) {
   return new Promise(res => {
     const out = document.createElement('canvas'); out.width = out.height = g;
-    const done = src => { try { level(out, src, g); } catch { level(out, placeholder(), g); } res(out); };
+    const done = (src, ph) => {
+      try { level(out, src, g); out.isPlaceholder = !!ph; } catch { level(out, placeholder(), g); out.isPlaceholder = true; }
+      res(out);
+    };
     if (!url) return done(placeholder());
+    if (unloadable(url)) return done(placeholder(), true);
     const img = new Image();
-    if (/^https?:/i.test(url) && new URL(url).origin !== location.origin) img.crossOrigin = 'anonymous';
-    img.onload = () => done(img); img.onerror = () => done(placeholder());
+    if (remote(url)) img.crossOrigin = 'anonymous';
+    img.onload = () => done(img); img.onerror = () => done(placeholder(), true);
     img.src = url;
   });
 }

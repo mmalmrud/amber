@@ -38,13 +38,34 @@ def put(env, name, body):
     (env / "migrations" / name).write_text(body)
 
 
-def test_real_repo_has_no_migrations_and_is_current(env, monkeypatch):
+def test_real_repo_migrations_are_current(env, monkeypatch):
     real = paths.ROOT / "config" / "migrations"
-    assert not list(real.glob("m[0-9][0-9][0-9][0-9]_*.py"))
+    assert [f.name for f in sorted(real.glob("m[0-9][0-9][0-9][0-9]_*.py"))] == ["m0002_drop_webplayer_settings.py"]
+    assert settings.load_schema()["schema_version"] == 2
     settings.set_value("display.glow", "low")
     assert settings.needs_migration() is False
     report = settings.migrate()
     assert report.applied == [] and report.backup is None
+
+
+def test_m0002_drops_the_web_player_settings(env, monkeypatch):
+    """Existing settings.json files from schema 1 lose the removed apps.* keys (and only those)."""
+    monkeypatch.setattr(paths, "MIGRATIONS_DIR", paths.ROOT / "config" / "migrations")
+    old = {"display": {"glow": "low"}, "apps": {"user_agent": "desktop", "extension_id": "x" * 32, "launcher": "~/my.sh",
+           "spotify": {"mode": "webplayer", "zoom": 1.5, "filter": "none"}, "youtube": {"url": "https://example.org/"},
+           "spotify_login": {"url": "http://127.0.0.1:9999/spotify/login"}}}
+    paths.SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+    paths.SETTINGS.write_text(json.dumps({"schema_version": 1, "values": old}))
+    assert settings.needs_migration()
+    report = settings.migrate()
+    assert report.applied == ["m0002_drop_webplayer_settings.py"] and report.backup is not None
+    doc = json.loads(paths.SETTINGS.read_text())
+    assert doc == {"schema_version": 2, "values": {"display": {"glow": "low"}, "apps": {
+        "launcher": "~/my.sh", "spotify_login": {"url": "http://127.0.0.1:9999/spotify/login"}}}}
+    assert settings.validate(doc["values"]) == [] and settings.needs_migration() is False
+    paths.SETTINGS.write_text(json.dumps({"schema_version": 1, "values": {"apps": {"spotify": {"zoom": 2}}}}))
+    settings.migrate()
+    assert json.loads(paths.SETTINGS.read_text()) == {"schema_version": 2, "values": {}}      # an emptied apps section is removed
 
 
 def test_no_file_means_nothing_to_do(env):

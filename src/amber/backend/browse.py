@@ -18,6 +18,7 @@ from urllib.parse import parse_qs
 
 from amber.backend.spotify_api import SEARCH_TYPES, SpotifyApiError, SpotifyWeb
 
+CURSOR_MAX = 64
 BROWSABLE = ("album", "playlist", "artist", "folder")
 PLAYABLE = ("album", "playlist", "artist", "track")
 _SP_PATH = re.compile(r"^spotify:(playlist|album|artist):([A-Za-z0-9]{1,64})$")
@@ -103,6 +104,8 @@ class SpotifyProvider:
             if r.get("next_after"):
                 nxt = offset + len(items)
                 self._cursors[nxt] = r["next_after"]
+                while len(self._cursors) > CURSOR_MAX:           # only the latest pages are ever asked for again
+                    del self._cursors[next(iter(self._cursors))]
         else:
             items = make_items(r["items"])
         hdr = make_item(r["header"]) if r.get("header") else None

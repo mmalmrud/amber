@@ -28,13 +28,17 @@
 .pg i{position:absolute;inset:0;background:repeating-linear-gradient(90deg,var(--a) 0 8px,transparent 8px 10px);clip-path:inset(0 100% 0 0)}
 .times{margin-top:6px;color:var(--d);font-size:26px;display:flex;justify-content:space-between}
 .transport{display:flex;gap:12px;align-items:center;flex:none;margin:14px 0 8px}      /* anchored to the bottom edge of the view */
-.transport .sp{flex:1}
-.volbox{min-width:90px;text-align:center;font-size:28px}
+.transport .sp{flex:1;min-width:0}
+.transport .tb{min-width:88px;padding:0}                                              /* prev / play / next: 88 x 64 */
+.transport .qbtn{min-width:152px}
+.transport .vb{min-width:72px}
+.volbox{min-width:104px;text-align:center;font-size:28px;white-space:nowrap}
 
 /* SRC */
 .src .row{height:96px;font-size:36px;padding:0 24px;margin-bottom:12px}
 .src .row small{font-size:26px;color:var(--d)}
 .src .row.on small{color:#000}
+.src .row.warn small{color:var(--a)}
 
 /* DSP */
 .eq{display:flex;gap:16px;flex:none}
@@ -117,11 +121,17 @@
 .qcur .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:32px;line-height:34px}
 .qcur .sb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:24px;line-height:26px;margin-top:4px}
 .qtag{display:inline-block;background:var(--a);color:#000;text-shadow:none;font-size:20px;line-height:22px;padding:0 6px;margin-right:10px;vertical-align:4px}
-.qsrc{height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;font-size:20px;letter-spacing:1px;color:var(--d);border-bottom:1px solid var(--b)}
-.qsrc .qclear{height:64px;min-width:112px;font-size:26px;margin:0 -8px 0 0;position:relative;z-index:2}
+.qsrc{height:72px;display:flex;align-items:center;gap:12px;padding:0 12px;font-size:20px;letter-spacing:1px;color:var(--d);border-bottom:2px solid var(--b)}
+.qsrc .qclear{height:64px;min-width:112px;font-size:26px;position:relative;z-index:2;flex:none}
 .qlist{flex:1;min-height:0}
 .bsec{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qempty .qbrowse{min-width:280px}
 .qempty .qnote{font-size:22px}
-.qsrc.hasclear{height:72px}
 .sgrid .sbtn:only-child{grid-column:1/-1}
+
+/* account banner (browse + queue), network/engine notes */
+.abanner{height:72px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 8px 0 16px;border-bottom:2px solid var(--a);background:#000}
+.abanner .atx{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:26px}
+.abanner .abtn{min-width:160px;flex:none}
+.qback{width:124px;min-width:124px;height:64px;font-size:30px;padding:0;flex:none}
+.qsrc .qlab{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

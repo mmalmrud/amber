@@ -37,6 +37,7 @@ SCOPES = ("user-library-read", "playlist-read-private", "playlist-read-collabora
           "user-modify-playback-state")
 PLAYER_SCOPES = ("user-read-playback-state", "user-modify-playback-state")   # needed by the player endpoints (PLAY, queue)
 PENDING_TTL_S = 600.0
+PENDING_MAX = 8
 REFRESH_MARGIN_S = 60.0
 MAX_RETRY_AFTER_S = 30.0
 MAX_429_RETRIES = 3
@@ -273,6 +274,7 @@ class SpotifyWeb:
         self._pending: dict[str, tuple[str, float]] = {}      # state -> (verifier, expires_at)
         self._tok: dict | None = self.store.load()
         self._refresh_lock = asyncio.Lock()
+        self._save_lock = asyncio.Lock()
         self._cache: dict[tuple, tuple[float, Any]] = {}
         self.endpoint_status: dict[str, int] = {}             # logical endpoint -> last HTTP status seen
         self.unavailable: set[str] = set()                    # optional endpoints that answered 403/404
@@ -280,6 +282,9 @@ class SpotifyWeb:
         self.player_denied = False                            # a player call answered 403 with the current token
         self.local_activity: Callable[[], dict[str, float]] | None = None   # uri -> last played epoch, Amber's own record
         self._device: tuple[str, str] | None = None           # (device name, id) of the cached Soloist device
+        self.session_expired = False                          # the refresh token was rejected: signed out by Spotify, sign in again
+        self.refresh_failed = False                           # the token endpoint answered an error (not a revoked token, not offline)
+        self.online: bool | None = None                       # last network attempt reached Spotify (None: none yet)
 
     # ---- configuration
     def config(self) -> tuple[str, str]:
@@ -318,9 +323,30 @@ class SpotifyWeb:
         """Signed in, but the token lacks a player scope (or a player call was refused): sign in again for the new permission."""
         return self.signed_in and (self.player_denied or not self.has_scopes(*PLAYER_SCOPES))
 
+    @property
+    def auth_state(self) -> str:
+        """What the UI should say about the Web API account: ok | signed_out | expired (Spotify revoked the session) |
+        reauth (the token lacks a player permission) | refresh_failed (the token endpoint refused the refresh)."""
+        if not self.signed_in:
+            return "expired" if self.session_expired else "signed_out"
+        if self.refresh_failed:
+            return "refresh_failed"
+        return "reauth" if self.needs_reauth else "ok"
+
+    def _set_online(self, ok: bool) -> None:
+        if self.online is not ok:
+            self.online = ok
+            self._changed()
+
+    def _set_refresh_failed(self, failed: bool) -> None:
+        if self.refresh_failed != failed:
+            self.refresh_failed = failed
+            self._changed()
+
     def status(self) -> dict:
         t = self._tok or {}
         return {"signed_in": self.signed_in, "display_name": self.display_name, "needs_reauth": self.needs_reauth,
+                "auth": self.auth_state, "online": self.online,
                 "scopes": sorted((t.get("scope") or "").split()) if self.signed_in else [],
                 "unavailable": sorted(self.unavailable), "endpoints": dict(sorted(self.endpoint_status.items()))}
 
@@ -334,6 +360,8 @@ class SpotifyWeb:
         cid, redirect = self.config()
         now = self.clock()
         self._pending = {s: v for s, v in self._pending.items() if v[1] > now}
+        while len(self._pending) >= PENDING_MAX:                 # a stuck sign-in page must not grow this without bound
+            del self._pending[next(iter(self._pending))]
         state, verifier = make_state(), make_verifier()
         self._pending[state] = (verifier, now + PENDING_TTL_S)
         q = {"client_id": cid, "response_type": "code", "redirect_uri": redirect, "scope": " ".join(SCOPES),
@@ -357,11 +385,12 @@ class SpotifyWeb:
         resp = await self._token_request(body)
         self._tok = tokens_from_response(resp, None, self.clock())
         self.player_denied = False
+        self.session_expired = self.refresh_failed = False
         self._device = None
         self._cache.clear()
         self.unavailable.clear()
         self.endpoint_status.clear()
-        self.store.save(self._tok)
+        await self._save_tok()
         log.info("spotify: signed in (scopes: %s)", self._tok["scope"])
         try:
             await self.me()                  # stores display_name
@@ -369,9 +398,10 @@ class SpotifyWeb:
             log.warning("spotify: /me failed after sign-in: %s", e)
         self._changed()
 
-    def logout(self) -> None:
+    def logout(self, *, expired: bool = False) -> None:
         self._tok = None
         self.player_denied = False
+        self.session_expired, self.refresh_failed = expired, False
         self._device = None
         self._pending.clear()
         self._cache.clear()
@@ -382,6 +412,13 @@ class SpotifyWeb:
         self._changed()
 
     # ---- tokens
+    async def _save_tok(self) -> None:
+        """Write the token file off the event loop (it fsyncs). Saves are serialised and always write the *current* token, so two
+        overlapping writers (refresh, display name) can never leave an older refresh token on disk."""
+        async with self._save_lock:
+            if self._tok is not None:
+                await asyncio.to_thread(self.store.save, dict(self._tok))
+
     async def _token_request(self, body: dict) -> dict:
         try:
             async with self._http().post(self.token_url, data=body) as r:
@@ -392,9 +429,12 @@ class SpotifyWeb:
                 if r.status != 200:
                     err = data.get("error") if isinstance(data, dict) else None
                     desc = data.get("error_description") if isinstance(data, dict) else None
+                    self._set_online(True)
                     raise SpotifyApiError(f"token endpoint refused ({r.status}): {err or ''} {desc or ''}".strip(), r.status)
+                self._set_online(True)
                 return data
-        except aiohttp.ClientError as e:
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:        # a request timeout raises TimeoutError, not ClientError
+            self._set_online(False)
             raise SpotifyApiError(f"token endpoint unreachable: {e.__class__.__name__}") from e
 
     async def refresh(self) -> None:
@@ -412,11 +452,15 @@ class SpotifyWeb:
             except SpotifyApiError as e:
                 if e.status in (400, 401):            # invalid_grant: revoked or expired refresh token
                     log.warning("spotify: refresh token rejected, signing out")
-                    self.logout()
+                    self.logout(expired=True)
                     raise NotSignedIn("Spotify session expired; sign in again") from e
+                if e.status is not None:              # the endpoint answered with an error (5xx ...): say so in the UI
+                    log.warning("spotify: token refresh failed (%s)", e)
+                    self._set_refresh_failed(True)
                 raise
             self._tok = tokens_from_response(resp, old, self.clock())
-            self.store.save(self._tok)
+            await self._save_tok()
+            self._set_refresh_failed(False)
             log.debug("spotify: access token refreshed")
 
     async def _access_token(self) -> str:
@@ -446,8 +490,10 @@ class SpotifyWeb:
                         data = await r.json(content_type=None) if status != 204 else {}
                     except ValueError:
                         data = {}
-            except aiohttp.ClientError as e:
+            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                self._set_online(False)
                 raise SpotifyApiError(f"Spotify API unreachable: {e.__class__.__name__}") from e
+            self._set_online(True)
             if status == 401 and not refreshed:
                 refreshed = True
                 await self.refresh()
@@ -511,8 +557,10 @@ class SpotifyWeb:
                         data = await r.json(content_type=None) if status not in (202, 204) else {}
                     except ValueError:
                         data = {}
-            except aiohttp.ClientError as e:
+            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                self._set_online(False)
                 raise SpotifyApiError(f"Spotify API unreachable: {e.__class__.__name__}") from e
+            self._set_online(True)
             if status == 401 and not refreshed:
                 refreshed = True
                 await self.refresh()
@@ -613,7 +661,7 @@ class SpotifyWeb:
         name = d.get("display_name") or d.get("id") or ""
         if self._tok is not None and name and self._tok.get("display_name") != name:
             self._tok["display_name"] = name
-            self.store.save(self._tok)
+            await self._save_tok()
             self._changed()
         return {"id": d.get("id"), "display_name": name, "image": pick_image(d.get("images"))}
 

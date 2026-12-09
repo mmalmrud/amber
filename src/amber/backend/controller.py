@@ -17,6 +17,7 @@ import time
 from typing import Any, Callable
 
 from amber import camilla_gen, paths, settings
+from amber.backend import engine as engine_mod
 from amber.backend import state as state_store
 from amber.backend.camilla import AUX1, AUX2, AUX3
 from amber.backend.idle import IdleConfig, IdleMachine
@@ -31,12 +32,12 @@ from amber.backend.wm import MockDesktop
 log = logging.getLogger("amber.controller")
 
 SOURCES = ("nas", "spotify", "bluetooth", "youtube")
-APPS = ("spotify", "youtube")
 AUDIO_ACTIVE_DB = -70.0       # capture RMS above this counts as "something is playing"
 AUDIO_HOLD_S = 5.0
 CLIP_HOLD_S = 3.0
 LOOP_BACKOFF_MAX_S = 10.0     # a failing background loop retries after 1, 2, 4 ... this many seconds
 POWEROFF_STEP_TIMEOUT_S = 3.0
+ENGINE_POLL_S = 600.0        # how often install-state.json / the soloist binary are re-read for the SYS > SPOTIFY ENGINE row
 SPOTIFY_URI = re.compile(r"^spotify:[a-z]+(:[A-Za-z0-9_.-]+)+$")
 PLAY_ACTIONS = ("now", "next", "queue", "from_here")
 CONTEXT_PLAYED_CAP = 500        # contexts remembered in state.json (uri -> last played)
@@ -81,7 +82,8 @@ class Controller:
                  throttle_s: float = 0.1, dsp_min_interval_s: float = 0.2, state_delay_s: float = 1.0,
                  persist_delay_s: float = 1.0, poweroff_step_timeout_s: float = POWEROFF_STEP_TIMEOUT_S,
                  poweroff: Callable[[], Any] | None = None, version: str | None = None, desktop: Any = None,
-                 spotify: Any = None, spotify_web: SpotifyWeb | None = None):
+                 spotify: Any = None, spotify_web: SpotifyWeb | None = None,
+                 engine_probe: Callable[[], dict] | None = None):
         self.camilla, self.mpd = camilla, mpd
         self.spotify_web = spotify_web or SpotifyWeb()      # Web API sign-in + browse data (not playback)
         self.spotify_web.on_change = self._spotify_account_changed
@@ -96,7 +98,12 @@ class Controller:
         self._queue_handle: asyncio.TimerHandle | None = None
         self._queue_sources: set[str] = set()
         self.queue_delay_s = 0.15
+        self._queue_rev = 0                       # stamped on every queue payload when its computation starts (the shell drops older ones)
         self.desktop = desktop or MockDesktop()
+        self._engine_probe = engine_probe or engine_mod.read_engine       # blocking (files, `soloist --version`): run in a thread
+        self.engine_info: dict = {"installed": False, "version": None, "build_date": None, "expires": None, "checked": None,
+                                  "check_ok": None, "restart_pending": False}
+        self.engine_interval_s = ENGINE_POLL_S
         self.inputs: Any = None
         self.clock = clock
         self.ramp_s, self.throttle_s, self.dsp_min_interval_s = ramp_s, throttle_s, dsp_min_interval_s
@@ -152,6 +159,7 @@ class Controller:
             self._tasks.append(asyncio.create_task(self.inputs.run()))
         if self.spotify is not None:
             self._tasks.append(asyncio.create_task(self.spotify.run()))
+            self._tasks.append(asyncio.create_task(self._forever("engine", self._engine_step, self.engine_interval_s)))
 
     async def stop(self) -> None:
         for t in self._tasks:
@@ -164,6 +172,12 @@ class Controller:
         if self.spotify is not None:
             await self.spotify.close()
         await self.spotify_web.close()
+
+    async def _engine_step(self) -> None:
+        info = await asyncio.to_thread(self._engine_probe)
+        if info != self.engine_info:
+            self.engine_info = info
+            self.changed()
 
     def _spotify_account_changed(self) -> None:
         try:
@@ -192,18 +206,25 @@ class Controller:
             if not self.clients:
                 return
             try:
-                payload = await self.queues.get(src)
+                payload = await self._queue_payload(src)
             except Exception:
                 log.exception("queue %s failed", src)
                 continue
             await self._send_all({"type": "queue", "data": payload})
+
+    async def _queue_payload(self, source: str) -> dict:
+        """The queue of `source` with `rev`: taken before the (possibly slow, Web API) lookup, so a `queue.get` reply that overtakes a
+        newer broadcast on the socket is recognisably older and the shell keeps the newer one."""
+        self._queue_rev += 1
+        rev = self._queue_rev
+        return {**await self.queues.get(source), "rev": rev}
 
     async def _queue_cmd(self, cmd: str, a: dict) -> Any:
         source = a.get("source") or self.now["source"]
         action = cmd.split(".", 1)[1]
         try:
             if action == "get":
-                return await self.queues.get(source)
+                return await self._queue_payload(source)
             await self.activity()
             await self.queues.act(source, action, a)
         except QueueError as e:
@@ -244,9 +265,13 @@ class Controller:
             "display": {"power": self.idle.power},
             "standby": self.idle.standby,
             "services": {"camilladsp": bool(self.camilla.connected), "mpd": bool(self.mpd.connected), "bluetooth": False,
-                         "spotify": bool(getattr(self.spotify, "connected", False))},
+                         "spotify": bool(getattr(self.spotify, "connected", False)),
+                         "spotify_paired": getattr(self.spotify, "logged_in", None)},      # Soloist's auth_state; None = unknown
             "spotify": {"signed_in": self.spotify_web.signed_in, "display_name": self.spotify_web.display_name,
-                        "needs_reauth": self.spotify_web.needs_reauth},
+                        "needs_reauth": self.spotify_web.needs_reauth,
+                        "auth": getattr(self.spotify_web, "auth_state", "ok" if self.spotify_web.signed_in else "signed_out"),
+                        "online": getattr(self.spotify_web, "online", None),
+                        "engine": {**engine_mod.with_days_left(self.engine_info), "enabled": self.spotify is not None}},
             "hardware": {"dac_present": bool(cfg["hardware"]["dac_present"]),
                          "encoder": bool(getattr(self.inputs, "encoder", False)),
                          "headphone_detect": bool(getattr(self.inputs, "headphone_detect", False))},
@@ -702,14 +727,6 @@ class Controller:
         if cmd == "input.grab":
             if client is not None:
                 client.grab = bool(a["on"])
-            return None
-        if cmd == "app.launch":
-            if a["app"] not in APPS:
-                raise CommandError(f"unknown app {a['app']!r}")
-            await self.activity()
-            log.info("app.launch %s", a["app"])
-            if not await self._desktop("launch", a["app"]):
-                self.toast(f"{a['app'].upper()} DID NOT START")
             return None
         if cmd in ("osk.show", "osk.hide", "osk.toggle"):
             return await self._desktop("osk", cmd.split(".", 1)[1])

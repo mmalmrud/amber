@@ -67,11 +67,6 @@ def startup_gain_db(audio: dict) -> str:
     return str(min(float(audio.get("startup_volume_db", -40.0)), STARTUP_GAIN_CEILING_DB))
 
 
-def shell_quote(value: str) -> str:
-    """value as one POSIX-shell single-quoted word."""
-    return "'" + value.replace("'", "'\\''") + "'"
-
-
 def systemd_quote(value: str) -> str:
     """Text for use inside "..." in a unit's ExecStart: escape the characters systemd treats specially."""
     return (value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$")
@@ -107,8 +102,7 @@ def run(ctx: Context) -> list[str]:
     extra = {"AMBER_SAMPLE_RATE": str(audio.get("sample_rate", 48000)),
              "AMBER_STARTUP_GAIN_DB": startup_gain_db(audio),
              "AMBER_SPOTIFY_NAME": systemd_quote(str(spotify.get("device_name", "Amber"))),
-             "AMBER_SPOTIFY_PORT": str(spotify.get("ws_port", 9090)),
-             "AMBER_USER_AGENT": shell_quote(str(settings_step.effective(ctx).get("apps", {}).get("user_agent", "mobile")))}
+             "AMBER_SPOTIFY_PORT": str(spotify.get("ws_port", 9090))}
 
     for src in sorted(p for p in base.rglob("*") if p.is_file()):
         rel = src.relative_to(base).as_posix()

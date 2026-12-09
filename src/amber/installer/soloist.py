@@ -94,7 +94,7 @@ def run(ctx: Context) -> list[str]:
 
     sec = su.read_state(state_path).get("soloist") or {}
     current = su.run_version(binary) if binary.exists() else None
-    if current is not None and current.days_left() > su.RESTART_FORCE_DAYS \
+    if current is not None and current.days_left() > su.RESTART_FORCE_DAYS and sec.get("check_ok") is not False \
             and time.time() - float(sec.get("checked", 0)) < RECHECK_S:
         ctx.note = f"(soloist {current.version}, {current.days_left():.0f} days left)"
         return changes
@@ -102,13 +102,15 @@ def run(ctx: Context) -> list[str]:
         res = su.fetch_and_install(binary, ctx.data / "cache" / "soloist", arch=arch,
                                    fetch=ctx.fetch or su.default_fetch)
     except (su.SoloistError, OSError) as e:
+        if current is not None:
+            su.record_state(state_path, current, check_ok=False, check_error=str(e)[:120])
         if current is None:
             ctx.warn(skip_note + f"download failed: {e}")
         else:
             ctx.warn(f"could not check for a newer soloist ({e}); keeping {current.version}")
         return changes
     # the unit is restarted at the end of this run, so nothing is pending any more
-    su.record_state(state_path, res.installed, restart_pending=False, running_expires=None)
+    su.record_state(state_path, res.installed, restart_pending=False, running_expires=None, check_ok=True, check_error=None)
     if res.changed:
         ctx.user_restart.add(su.UNIT)
         changes.append(f"installed soloist {res.installed.version} (build {res.installed.date}, "

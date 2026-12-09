@@ -16,13 +16,12 @@ button:active{border-color:var(--a)}
 
 /* tab bar */
 #tabs{position:absolute;left:0;right:0;top:0;height:72px;display:flex;gap:8px;padding:8px 12px;align-items:center;border-bottom:2px solid var(--b)}
-.tab{position:relative;z-index:1;flex:none;width:96px;height:56px;font-size:30px;background:transparent;border-color:var(--b);transition:color .2s}
-.tab::after{content:"";position:absolute;left:0;right:0;top:-8px;bottom:-8px}      /* 72 px tall touch target (the header height) */
+.tab{position:relative;z-index:1;flex:none;width:128px;height:56px;font-size:30px;background:transparent;border-color:var(--b);transition:color .2s}
 .tab.active{color:#000;text-shadow:none;border-color:var(--a)}
-#tabhl{position:absolute;left:12px;top:8px;width:96px;height:56px;background:var(--a);transition:transform .22s cubic-bezier(.3,.7,.2,1);will-change:transform}
-#status{margin-left:auto;min-width:0;overflow:hidden;display:flex;gap:18px;color:var(--d);font-size:26px;white-space:nowrap}
+#tabhl{position:absolute;left:12px;top:8px;width:128px;height:56px;background:var(--a);transition:transform .22s cubic-bezier(.3,.7,.2,1);will-change:transform}
+#status{margin-left:auto;min-width:0;overflow:hidden;display:flex;gap:12px;color:var(--d);font-size:24px;white-space:nowrap}
 #kbd{flex:none;width:72px;height:56px;font-size:26px;border-color:var(--b)}
-#st-link{color:var(--a);animation:blink 1s steps(1) infinite}
+#st-link,#st-dsp{color:var(--a);animation:blink 1s steps(1) infinite}
 #st-clip{background:var(--a);color:#000;padding:0 6px;text-shadow:none}
 @keyframes blink{50%{opacity:.25}}
 

@@ -166,12 +166,19 @@ def test_playlist_queue_cap_message(page):
     assert "FIRST 50" in page.inner_text("#toast")
 
 
+def focused(pg, selector):
+    """Wait for a condition instead of a delay: the element matching `selector` is the highlighted one."""
+    pg.wait_for_function("s => document.querySelector(s + '.focus') !== null", arg=selector)
+
+
 def test_encoder_rotates_highlight_pushes_and_long_press_goes_back(page):
+    """Deterministic: every step waits for the state it needs (grabbed encoder, loaded page, visible cursor), never for time.
+    The old version raced a requestAnimationFrame in the browse screen that reset the cursor after the first key presses."""
     enter_spotify(page)
-    assert page.evaluate("window.amberMock.grabbed()")
+    page.wait_for_function("window.amberMock.grabbed()")
     page.keyboard.press("ArrowDown")                                       # first turn reveals the cursor
     page.keyboard.press("ArrowDown")
-    assert page.evaluate("document.querySelector('.brow.focus')?.dataset.uri") == "spotify:playlist:chill"
+    page.wait_for_function("document.querySelector('.brow.focus')?.dataset.uri === 'spotify:playlist:chill'")
     for _ in range(6):
         page.keyboard.press("ArrowDown")
     assert page.evaluate("(() => { const f = document.querySelector('.brow.focus'), l = document.querySelector('.blist').getBoundingClientRect(), r = f.getBoundingClientRect(); return r.top >= l.top && r.bottom <= l.bottom; })()")
@@ -180,12 +187,14 @@ def test_encoder_rotates_highlight_pushes_and_long_press_goes_back(page):
         page.keyboard.press("ArrowUp")
     page.keyboard.press("Enter")                                           # push on a browsable row drills in
     page.wait_for_selector(".bdetail")
-    page.keyboard.press("ArrowDown")
-    page.keyboard.press("ArrowDown")                                       # PLAY -> SHUFFLE -> first track? (cursor starts on PLAY)
-    page.keyboard.press("ArrowDown")
+    page.wait_for_function("window.amberMock.grabbed() && document.querySelectorAll('.brow.br-t').length > 3")
+    page.keyboard.press("ArrowDown")                                       # first turn reveals the cursor on PLAY ...
+    page.keyboard.press("ArrowDown")                                       # ... SHUFFLE ...
+    page.keyboard.press("ArrowDown")                                       # ... first track
+    focused(page, ".brow.br-t")
     page.keyboard.press("Enter")                                           # push on a track opens the sheet
     page.wait_for_selector(".sheet")
-    assert page.evaluate("document.querySelector('.sheet .focus') !== null")
+    focused(page, ".sheet .sbtn")
     page.evaluate("window.amberMock.event('encoder_long', {})")           # long-press closes the sheet first ...
     page.wait_for_selector(".sheet", state="detached")
     page.evaluate("window.amberMock.event('encoder_long', {})")           # ... then goes back one level
@@ -241,7 +250,7 @@ def test_not_signed_in_and_error_retry_and_unavailable_section(browser, server):
     pg.close()
 
     pg = open_page(browser, server)
-    pg.evaluate("window.amberMock.dev.fail = 'Spotify API unreachable: X'")
+    pg.evaluate("window.amberMock.dev.fail = 'Spotify API home failed (500)'")
     pg.click("[data-tab=src]")
     pg.get_by_text("SPOTIFY").first.click()
     pg.wait_for_selector(".brow.retry")
@@ -298,3 +307,19 @@ def test_now_transport_is_anchored_to_the_bottom(browser, server):
         assert pg.evaluate("document.querySelector('.transport').getBoundingClientRect().top") > pg.evaluate("document.querySelector('.cover').getBoundingClientRect().bottom")
     finally:
         pg.close()
+
+
+def test_cursor_is_not_reset_by_a_late_frame_after_drilling_in(page):
+    """Regression for the flaky encoder test: opening a page used to restore scroll/cursor in a requestAnimationFrame, which could run
+    after the first encoder turns and snap the cursor back to the first item. Turns made in the same task as the navigation (before any
+    frame) must survive the next two frames."""
+    enter_spotify(page)
+    page.evaluate("""async () => {
+      const key = k => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+      document.querySelector('.brow[data-uri="spotify:playlist:chill"]').click();           // drill in (no frame can run before the keys)
+      for (let i = 0; i < 20 && !document.querySelector('.bdetail'); i++) await Promise.resolve();
+      key('ArrowDown'); key('ArrowDown');                                                  // reveal the cursor, then PLAY -> SHUFFLE
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    }""")
+    assert page.locator(".bdetail .focus").inner_text() == "SHUFFLE"
+    assert page.errors == []

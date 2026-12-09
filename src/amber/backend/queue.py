@@ -121,6 +121,13 @@ class SpotifyQueue:
         for i, e in enumerate(previous):
             e["index"], e["jumpable"] = i - len(previous), False
         upcoming = [e for e in (make_entry(x, i, context_ok=ctx_ok) for i, x in enumerate(raw.get("upcoming") or [])) if e]
+        # The track changed after this queue arrived (Soloist's refresh is on its way): the track that just started is still its first
+        # upcoming entry. Hide it instead of showing the playing track twice for a moment.
+        qu = getattr(self.soloist, "queue_uri", None)
+        if upcoming and qu and now.get("uri") and qu != now["uri"] and upcoming[0]["uri"] == now["uri"]:
+            upcoming = upcoming[1:]
+            for i, e in enumerate(upcoming):
+                e["index"] = i
         current = current_item(now)
         note = None
         if not upcoming and self.web is not None and getattr(self.web, "signed_in", False):

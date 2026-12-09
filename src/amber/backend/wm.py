@@ -169,17 +169,11 @@ def tilde(p: Any) -> str:
 
 
 class Desktop:
-    """What the controller calls: apps, home and keyboard. cfg() returns the effective settings dict."""
+    """What the controller calls: the sign-in window, home and keyboard. cfg() returns the effective settings dict."""
 
     def __init__(self, cfg):
         self.cfg = cfg
         self.sway = Sway(lambda: self.cfg())
-
-    async def launch(self, app: str) -> bool:
-        a = self.cfg()["apps"]
-        spec = a[app]
-        cmd = f"{tilde(a['launcher'])} --app={spec['url']}"
-        return await self.sway.launch(cmd, spec["app_id"], APP_WS)
 
     async def open_login(self) -> bool:
         """Spotify Web API sign-in: an app window on the panel; the page redirects to accounts.spotify.com and back."""
@@ -207,11 +201,6 @@ class Desktop:
 class MockDesktop:
     def __init__(self):
         self.calls: list[tuple] = []
-
-    async def launch(self, app: str) -> bool:
-        self.calls.append(("launch", app))
-        log.info("mock-hw: would launch %s", app)
-        return True
 
     async def open_login(self) -> bool:
         self.calls.append(("open_login",))

@@ -69,14 +69,15 @@ Removing or reordering the Spotify queue is not possible through Spotify's APIs,
 Details and the planned NAS (MPD) design: `docs/ARCHITECTURE.md`. UI-only development: `shell/index.html?mock=1` has a fake library
 (`&signed=0` shows the signed-out screen).
 
-### Queue screen (S4)
+### Queue screen (S4, reworked in S5)
 
-The QUE tab (between SRC and DSP) shows the queue of the current source with the same layout for every source: the playing track on top,
+The queue is a sub-screen of NOW, not a tab: the QUEUE button in NOW's bottom control band opens it (the NOW tab stays lit, BACK or an
+encoder long-press returns to where it was opened from). It shows the queue of the current source with the same layout for every source: the playing track on top,
 then UP NEXT grouped as QUEUED BY YOU (tracks added with PLAY NEXT / ADD TO QUEUE), NEXT FROM <album or playlist> and AUTOPLAY. For Spotify
 this is Spotify's own Connect queue, so it matches what your phone shows. Tap a row for its action sheet; on Spotify the only action is
 JUMP HERE, for tracks of the playing album/playlist (Spotify cannot jump to, remove or reorder user-queued tracks, nor clear the queue; use
 the Spotify app). The encoder rotates a highlight, push opens the sheet, a long-press closes the sheet / goes back. After PLAY NEXT or ADD TO
-QUEUE in the browser a toast offers VIEW QUEUE. The NAS queue (MPD, with remove/move/clear) arrives with the NAS milestone; QUE shows an
+QUEUE in the browser a toast offers VIEW QUEUE (from any tab; BACK returns to the browser). The NAS queue (MPD, with remove/move/clear) arrives with the NAS milestone; The queue screen shows an
 empty stub for NAS until then. In `?mock=1`, add `&source=spotify` for a fake Spotify queue (`&queue=empty` for the empty state).
 
 ### Spotify browsing: Web API sign-in (S2)
@@ -86,21 +87,26 @@ Browsing and library data come from the Spotify Web API (Authorization Code with
 1. In your Spotify developer app (<https://developer.spotify.com/dashboard>) add the redirect URI `http://127.0.0.1:8080/spotify/callback`.
 2. On the Pi create `~/amber/data/secrets/spotify.env` (mode 600, gitignored) with
    `SPOTIFY_CLIENT_ID=<your client id>` and `SPOTIFY_REDIRECT_URI=http://127.0.0.1:8080/spotify/callback`; restart `amber-backend`.
-3. SYS > SPOTIFY ACCOUNT > SIGN IN opens the Spotify login on the panel; log in and accept. The window closes and the shell returns.
+3. SYS > SPOTIFY > SIGN IN (or the SIGN IN button of a browse banner) opens the Spotify login on the panel; log in and accept. The window closes and the shell returns.
    Tokens are stored in `data/secrets/spotify-token.json` (mode 600). SIGN OUT deletes that file.
 4. Check which endpoints your Development Mode app may use: `cd ~/amber && PYTHONPATH=src .venv/bin/python -m amber.backend.spotify_api --probe`.
 
-The old Chromium web player is still in the code: set `apps.spotify.mode` to `"webplayer"` (default `"soloist"`). Notes for it:
-tap the login fields; the on-screen
-keyboard appears (or use the KBD button in the header, or the small handle on the left edge of the Spotify page, which expands to KBD and HOME for 4 s). Log in once, the
-session lives in the shared Chromium profile. HOME (in that menu, or an encoder long-press) returns to the Amber shell.
-The keyboard is squeekboard with the Swedish layout (dconf default set by the installer); to change it, in the
-sway session run `gsettings set org.gnome.desktop.input-sources sources "[('xkb','us')]"` and restart squeekboard.
-Mobile UI: Chromium runs with an Android Chrome user agent built from the installed version (browser-wide, set in
-`chromium.sh`). `apps.user_agent`: `"mobile"` (default), `"desktop"` (no override; then raise `apps.spotify.zoom`, e.g. 1.5)
-or a literal UA string; re-run `install.sh` after changing it.
-Look and zoom: `apps.spotify.filter` / `apps.spotify.zoom` (default 1.0) in `config/defaults.json` (or `data/settings.json`).
+The Chromium web player (and its browser extension) is gone: Spotify plays only through Soloist. Chromium is used for the Amber UI and for
+the sign-in window; the keyboard is squeekboard with the Swedish layout (dconf default set by the installer); to change it, in the
+sway session run `gsettings set org.gnome.desktop.input-sources sources "[('xkb','us')]"` and restart squeekboard. Settings from older
+installs (`apps.spotify.*`, `apps.user_agent`, `apps.extension_id`, `apps.youtube.*`) are removed by the settings migration `m0002`
+(run by `./install.sh`).
 Screenshot for debugging: `ssh pi bash ~/amber/tools/screenshot.sh`, then `scp pi:/tmp/amber-shot.png .`.
+
+### When something is wrong (S5)
+
+| what | where you see it |
+|---|---|
+| Spotify account: not signed in, session expired, new permission needed, token refresh failed | SYS > SPOTIFY (account row), a banner with a SIGN IN button on the browse and queue screens |
+| Soloist not running / not paired | NOW and SRC: "SPOTIFY ENGINE OFFLINE" or "PAIR: CHOOSE 'AMBER' IN A SPOTIFY APP ONCE" |
+| no network | browse: "NETWORK DOWN" with a retry row; covers show the placeholder pattern |
+| CamillaDSP down | header: "DSP OFFLINE" (instead of the output and volume) |
+| Soloist build close to expiry or update check failed | SYS > SPOTIFY: version, days left, last update check; a warning toast with DISMISS when fewer than 14 days are left or the last check failed (comes back the next day) |
 
 ## Develop (no Pi needed)
 

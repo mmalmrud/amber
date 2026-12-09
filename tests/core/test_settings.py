@@ -18,7 +18,7 @@ def leaves(tree, schema_keys, prefix=""):
 
 def test_defaults_and_schema_agree(env):
     schema = settings.load_schema()
-    assert schema["schema_version"] == 1
+    assert schema["schema_version"] == 2
     keys = schema["keys"]
     found = dict(leaves(settings.load_defaults(), keys))
     assert set(found) == set(keys), "every setting needs both a default and a schema entry"
@@ -52,7 +52,7 @@ def test_effective_merges_overrides(env):
     assert settings.effective()["display"]["scanlines"] == "low"      # untouched sibling survives
     assert settings.load_user() == {"display": {"glow": "high"}}
     doc = json.loads(paths.SETTINGS.read_text())
-    assert doc == {"schema_version": 1, "values": {"display": {"glow": "high"}}}
+    assert doc == {"schema_version": 2, "values": {"display": {"glow": "high"}}}
 
 
 def test_set_back_to_default_drops_override(env):

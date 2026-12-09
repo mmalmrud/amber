@@ -85,7 +85,7 @@ async def test_http_endpoints_and_static(shell):
         state = await (await client.get("/api/state")).json()
         assert state["volume"]["db"] == -40.0 and state["output"]["mode"] == "sub_off"
         s = await (await client.get("/api/settings")).json()
-        assert s["schema"]["schema_version"] == 1 and s["values"]["display"]["glow"] == "medium"
+        assert s["schema"]["schema_version"] == 2 and s["values"]["display"]["glow"] == "medium"
         assert (await client.get("/cal")).status == 404
         assert (await client.post("/cal")).status == 404
     finally:
@@ -117,7 +117,7 @@ async def test_websocket_round_trip(shell):
         r = await ws.call(2, "settings.set", key="display.glow", value="low")
         assert r["ok"] and r["result"] == "live"
         sm = await ws.wait(lambda m: m["type"] == "settings" and m["data"]["values"]["display"]["glow"] == "low")
-        assert sm["data"]["schema"]["schema_version"] == 1
+        assert sm["data"]["schema"]["schema_version"] == 2
 
         r = await ws.call(3, "settings.set", key="hardware.dac_present", value=True)
         assert r["ok"] is False and "UI" in r["error"]

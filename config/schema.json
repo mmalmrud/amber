@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "keys": {
     "output.mode": {
       "type": "enum",
@@ -503,19 +503,7 @@
       "type": "string",
       "ui": false,
       "apply": "restart",
-      "label": "Chromium launcher script"
-    },
-    "apps.user_agent": {
-      "type": "string",
-      "ui": false,
-      "apply": "restart",
-      "label": "Browser user agent: mobile (default), desktop (no override) or a literal string; rendered into chromium.sh by the installer"
-    },
-    "apps.extension_id": {
-      "type": "string",
-      "ui": false,
-      "apply": "restart",
-      "label": "Amber extension id (derived from manifest key)"
+      "label": "Chromium launcher script (shell window and the Spotify sign-in window)"
     },
     "apps.shell.app_id": {
       "type": "string",
@@ -534,61 +522,6 @@
       "ui": false,
       "apply": "restart",
       "label": "sign-in window app_id regex"
-    },
-    "apps.spotify.url": {
-      "type": "string",
-      "ui": false,
-      "apply": "restart",
-      "label": "spotify URL"
-    },
-    "apps.spotify.app_id": {
-      "type": "string",
-      "ui": false,
-      "apply": "restart",
-      "label": "spotify window app_id regex"
-    },
-    "apps.youtube.url": {
-      "type": "string",
-      "ui": false,
-      "apply": "restart",
-      "label": "youtube URL"
-    },
-    "apps.youtube.app_id": {
-      "type": "string",
-      "ui": false,
-      "apply": "restart",
-      "label": "youtube window app_id regex"
-    },
-    "apps.spotify.filter": {
-      "type": "string",
-      "ui": false,
-      "apply": "restart",
-      "label": "Spotify CSS filter (empty disables)"
-    },
-    "apps.spotify.zoom": {
-      "type": "number",
-      "ui": false,
-      "apply": "restart",
-      "min": 0.5,
-      "max": 3.0,
-      "label": "Spotify zoom factor"
-    },
-    "apps.spotify.zoom_mode": {
-      "type": "enum",
-      "ui": false,
-      "apply": "restart",
-      "values": [
-        "tabs",
-        "css",
-        "off"
-      ],
-      "label": "Spotify zoom method"
-    },
-    "apps.spotify.osk_on_focus": {
-      "type": "bool",
-      "ui": false,
-      "apply": "restart",
-      "label": "Show keyboard when a text field is focused"
     },
     "spotify.enabled": {
       "type": "bool",
@@ -609,16 +542,6 @@
       "min": 1,
       "max": 65535,
       "label": "Soloist websocket port on 127.0.0.1 (rendered into the unit)"
-    },
-    "apps.spotify.mode": {
-      "type": "enum",
-      "ui": false,
-      "apply": "restart",
-      "values": [
-        "soloist",
-        "webplayer"
-      ],
-      "label": "SRC > SPOTIFY: Soloist Connect client or the Chromium web player"
     }
   }
 }

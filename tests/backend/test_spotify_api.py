@@ -323,7 +323,8 @@ async def test_not_signed_in(fake, env, env_file):
     w = make_web(fake, env)
     with pytest.raises(sa.NotSignedIn):
         await w.browse("playlists")
-    assert w.status() == {"signed_in": False, "display_name": None, "needs_reauth": False, "scopes": [], "unavailable": [], "endpoints": {}}
+    assert w.status() == {"signed_in": False, "display_name": None, "needs_reauth": False, "auth": "signed_out", "online": None,
+                          "scopes": [], "unavailable": [], "endpoints": {}}
 
 
 # ------------------------------------------------------------------ helpers against the fake API
@@ -459,7 +460,7 @@ async def test_login_callback_routes(fake, env, env_file):
         assert not ctrl.spotify_web.signed_in
         ok = await client.get("/spotify/callback", params={"code": "C", "state": q["state"][0]})
         assert ok.status == 200 and "Signed in" in await ok.text() and "returning" in await ok.text()
-        assert ctrl.spotify_web.signed_in and ctrl.snapshot()["spotify"] == {"signed_in": True, "display_name": "Wizzler", "needs_reauth": False}
+        assert ctrl.spotify_web.signed_in and _core(ctrl.snapshot()["spotify"]) == {"signed_in": True, "display_name": "Wizzler", "needs_reauth": False, "auth": "ok"}
         await asyncio.sleep(0.2)                                    # the after-login task closes the window and goes home
         assert ("close_login",) in ctrl.desktop.calls and ("home",) in ctrl.desktop.calls
         denied = await client.get("/spotify/callback?error=access_denied&state=x")
@@ -486,7 +487,7 @@ async def test_commands(fake, env, env_file):
     ctrl, client = await make_app(fake, env)
     try:
         st = await ctrl.handle_cmd(None, "spotify.auth_status", {})
-        assert st["signed_in"] is False and ctrl.snapshot()["spotify"] == {"signed_in": False, "display_name": None, "needs_reauth": False}
+        assert st["signed_in"] is False and _core(ctrl.snapshot()["spotify"]) == {"signed_in": False, "display_name": None, "needs_reauth": False, "auth": "signed_out"}
         with pytest.raises(CommandError, match="not signed in"):
             await ctrl.handle_cmd(None, "browse.open", {"path": "spotify:playlists"})
         await ctrl.handle_cmd(None, "spotify.login", {})
@@ -528,13 +529,18 @@ async def test_commands_over_websocket_and_logging_hygiene(fake, env, env_file, 
                 if m.get("type") == "reply":
                     break
             assert m["ok"] and m["result"]["items"]
-        # the extension allowlist must not expose the Web API commands
+        # there is no HTTP command endpoint any more (it only existed for the removed Chromium extension)
         r = await client.post("/api/cmd", data=json.dumps({"cmd": "browse.open", "args": {"path": "spotify:playlists"}}))
-        assert r.status == 403
+        assert r.status in (404, 405)
         text = caplog.text
         assert "AT1" not in text and "RT1" not in text and "CODE" not in text
     finally:
         await client.close()
+
+
+def _core(sp):
+    """The snapshot's spotify section without the engine/online extras (covered in test_errors.py)."""
+    return {k: v for k, v in sp.items() if k not in ("engine", "online")}
 
 
 def test_login_window_is_not_mistaken_for_the_shell():
@@ -784,3 +790,100 @@ async def test_activity_ordering_pages_over_50(fake, env, env_file):
         assert len(p2["items"]) == 10 and p2["next_offset"] is None
     finally:
         await w.close()
+
+
+# ------------------------------------------------------------------ S5: error states (auth_state, online, timeouts)
+@pytest.mark.asyncio
+async def test_auth_state_signed_out_expired_reauth_refresh_failed(fake, env, env_file):
+    now = Clock()
+    w = make_web(fake, env, now)
+    changes = []
+    w.on_change = lambda: changes.append(w.auth_state)
+    try:
+        assert w.auth_state == "signed_out" and w.status()["auth"] == "signed_out"
+        await sign_in(w, fake)
+        assert w.auth_state == "ok"
+        w._tok["scope"] = "user-library-read"                       # a token from before the playback permission existed
+        assert w.auth_state == "reauth" and w.needs_reauth
+        w._tok["scope"] = "user-read-playback-state user-modify-playback-state"
+        now.t += 4000
+        fake.token_status = 503                                     # the token endpoint is up but refuses: not a revoked token
+        with pytest.raises(sa.SpotifyApiError):
+            await w.playlists()
+        assert w.signed_in and w.auth_state == "refresh_failed" and "refresh_failed" in changes
+        fake.token_status = 200                                     # the next successful refresh clears it
+        await w.playlists()
+        assert w.auth_state == "ok"
+        now.t += 4000
+        fake.token_status = 400                                     # invalid_grant: Spotify revoked the session
+        with pytest.raises(sa.NotSignedIn):
+            await w.playlists()
+        assert w.auth_state == "expired" and not w.signed_in
+        w.logout()                                                  # an explicit sign-out is a plain "signed out"
+        assert w.auth_state == "signed_out"
+        fake.token_status = 200
+        await sign_in(w, fake)
+        assert w.auth_state == "ok" and not w.session_expired
+    finally:
+        await w.close()
+
+
+@pytest.mark.asyncio
+async def test_network_down_sets_online_false_and_maps_timeouts_to_api_errors(fake, env, env_file, monkeypatch):
+    w = make_web(fake, env)
+    try:
+        await sign_in(w, fake)
+        assert w.online is True and w.status()["online"] is True
+        good_base = w.api_base
+        w.api_base = "http://127.0.0.1:1/v1"                        # nothing listens there: connection refused
+        with pytest.raises(sa.SpotifyApiError, match="unreachable"):
+            await w._get("x", "/me/tracks")
+        assert w.online is False
+        w.api_base = good_base
+        await w._get("y", "/me/playlists")
+        assert w.online is True
+
+        class Hang:                                                 # a request that times out raises asyncio.TimeoutError, not ClientError
+            def get(self, *a, **k): raise asyncio.TimeoutError()
+            def request(self, *a, **k): raise asyncio.TimeoutError()
+            def post(self, *a, **k): raise asyncio.TimeoutError()
+        monkeypatch.setattr(w, "_http", lambda: Hang())
+        for call in (w._get("t", "/me/tracks"), w._send("PUT", "player", "/me/player/pause")):
+            with pytest.raises(sa.SpotifyApiError, match="unreachable"):
+                await call
+        w._tok["expires_at"] = 0
+        with pytest.raises(sa.SpotifyApiError, match="unreachable"):   # the refresh itself
+            await w._get("u", "/me/tracks")
+        assert w.signed_in and w.auth_state == "ok"                 # offline is not a token problem
+    finally:
+        await w.close()
+
+
+@pytest.mark.asyncio
+async def test_pending_sign_ins_are_bounded(fake, env, env_file):
+    w = make_web(fake, env)
+    try:
+        for _ in range(sa.PENDING_MAX * 3):
+            w.begin_login()
+        assert len(w._pending) <= sa.PENDING_MAX
+    finally:
+        await w.close()
+
+
+def test_access_log_is_off_so_the_oauth_code_never_reaches_the_journal():
+    from amber.backend import __main__ as main
+    assert main.RUN_KWARGS["access_log"] is None                            # aiohttp would log `GET /spotify/callback?code=...&state=...`
+
+
+@pytest.mark.asyncio
+async def test_followed_artist_cursors_are_bounded():
+    from amber.backend import browse as B
+
+    class Web:
+        async def browse(self, what, ident, offset, after=None):
+            return {"what": what, "items": [{"uri": f"spotify:artist:a{offset}", "type": "artist", "name": "A"}], "next_after": f"c{offset}",
+                    "unavailable": []}
+    p = B.SpotifyProvider(Web())
+    for i in range(B.CURSOR_MAX * 3):
+        await p.browse("spotify:artists", i)
+    assert len(p._cursors) <= B.CURSOR_MAX

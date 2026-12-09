@@ -209,6 +209,14 @@ def systemctl_user(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True, env=env, timeout=60)
 
 
+def _restart_unit() -> bool:
+    try:
+        return systemctl_user("restart", UNIT).returncode == 0
+    except (OSError, subprocess.SubprocessError) as e:      # systemctl missing, or hung past its timeout
+        log.warning("could not restart %s: %s", UNIT, e)
+        return False
+
+
 def run_update(*, binary: Path, cache_dir: Path, state_path: Path, arch: str | None = None,
                fetch: Callable | None = None, version_of: Callable[[Path], Version | None] | None = None,
                playing: Callable[[], bool] = backend_playing, restart: Callable[[], bool] | None = None,
@@ -219,13 +227,17 @@ def run_update(*, binary: Path, cache_dir: Path, state_path: Path, arch: str | N
         log.error("unsupported machine %s", platform.machine())
         return 1
     version_of = version_of or run_version
-    restart = restart or (lambda: systemctl_user("restart", UNIT).returncode == 0)
+    restart = restart or _restart_unit
     state = read_state(state_path).get("soloist") or {}
     try:
         res = fetch_and_install(binary, cache_dir, arch=arch, fetch=fetch, version_of=version_of)
     except (SoloistError, OSError, ValueError) as e:     # urllib.error.URLError is an OSError
         log.error("soloist update failed: %s", e)
         installed = version_of(binary) if binary.exists() else None
+        try:                                              # the UI warns about a failed check (backend/engine.py)
+            record_state(state_path, installed, now=now(), check_ok=False, check_error=str(e)[:120])
+        except OSError as e2:
+            log.warning("could not record the failed check: %s", e2)
         if installed:
             log.info("installed soloist %s expires in %.0f days", installed.version, installed.days_left(now()))
         return 1
@@ -233,9 +245,10 @@ def run_update(*, binary: Path, cache_dir: Path, state_path: Path, arch: str | N
     running_expires = state.get("running_expires")          # of the build still running (deferred restart)
     if res.changed:
         running_expires = res.previous.expires_at if res.previous else None
-        record_state(state_path, res.installed, now=now(), restart_pending=True, running_expires=running_expires)
+        record_state(state_path, res.installed, now=now(), restart_pending=True, running_expires=running_expires,
+                     check_ok=True, check_error=None)
     elif res.installed:
-        record_state(state_path, res.installed, now=now())
+        record_state(state_path, res.installed, now=now(), check_ok=True, check_error=None)
     if res.changed or state.get("restart_pending"):
         if should_restart(running_expires, playing=playing(), now=now()):
             ok = restart()

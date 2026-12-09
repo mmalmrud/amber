@@ -177,8 +177,7 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `dsp.preset` | `{name}` | |
 | `display.wake` / `display.sleep` | | |
 | `input.grab` | `{on}` | when on, encoder rotate/push go to the page as events instead of volume/play-pause |
-| `app.launch` | `{app}` | `spotify` / `youtube`: focus the app's Chromium window or start it (see Apps below) |
-| `app.home` | | hide the keyboard, focus the shell window (encoder long-press does the same) |
+| `app.home` | | hide the keyboard, focus the shell window (encoder long-press does the same; also closes the sign-in window's focus) |
 | `osk.show` / `osk.hide` / `osk.toggle` | | on-screen keyboard (squeekboard) |
 | `system.poweroff` | `{confirm:true}` | mute, stop, `systemctl poweroff` |
 
@@ -194,11 +193,19 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
   "dsp": {"bypass":false,"preset":"flat","clipped":false,"headroom_db":0.0,"state":"running"},
   "display": {"power":"on"},
   "standby": false,
-  "spotify": {"signed_in":false,"display_name":null},
-  "services": {"camilladsp":true,"mpd":false,"bluetooth":false,"spotify":false},
+  "spotify": {"signed_in":false,"display_name":null,"needs_reauth":false,"auth":"signed_out","online":null,
+              "engine":{"enabled":true,"installed":true,"version":"0.9.0","build_date":"20261101","expires":0,"days_left":63,
+                        "checked":0,"check_ok":true,"restart_pending":false,"warn":null}},
+  "services": {"camilladsp":true,"mpd":false,"bluetooth":false,"spotify":false,"spotify_paired":null},
   "hardware": {"dac_present":false,"encoder":false,"headphone_detect":false}
 }
 ```
+Error states (S5): `services.spotify` = Soloist's websocket is connected, `services.spotify_paired` = Soloist's `auth_state.logged_in` (`null`
+unknown), `services.camilladsp` false = "DSP OFFLINE". `spotify.auth` = `ok | signed_out | expired` (Spotify revoked the refresh token) `| reauth`
+(token lacks the player scopes) `| refresh_failed` (the token endpoint refused a refresh: not offline, not revoked); `spotify.online` = the last Web API request
+reached Spotify (`null`: none yet). `spotify.engine` (backend/engine.py) is read from `install-state.json` section `soloist` (and `soloist --version` when it has
+no expiry) every 10 min in a thread: `days_left` is whole days from `expires` (negative = expired), `warn` = `expiring` (< 14 days) | `check_failed` (the last
+update run failed, `check_ok: false`, or none ran for 21 days) | `null`. `soloist_update` and the installer step write `checked`, `check_ok`, `check_error`.
 `display.power` is `on` | `dim` | `off`. The shell renders a black page for `off`, a dim layer
 for `dim`, and plays the power-on sweep on `on` after `off`. The idle timers live in the backend
 (they must work while Chromium shows Spotify); the shell reports touches with
@@ -210,37 +217,26 @@ Plain HTML/CSS/ES modules, no build step, no CDN (the Pi may be offline): fonts 
 `shell/fonts/`. 960x544 fixed canvas. `?mock=1` runs against an in-page fake backend so the UI
 can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
 
-## Apps, keyboard and the Spotify extension
+## Chromium windows and keyboard
 
 - One Chromium browser process, one profile (`data/chromium-profile`): `~/.config/amber/chromium.sh` (installed from
-  `system/home/.config/amber/`) adds the profile, a browser-wide `--user-agent` (`apps.user_agent`: `mobile` = Android Chrome UA from `chromium --version`, so Spotify serves its touch UI; `desktop` = none; or a literal; the installer renders the setting into the script as `{{AMBER_USER_AGENT}}`), `--load-extension=<repo>/shell/extension` (plus whatever the Debian
-  wrapper's `/usr/share/chromium/extensions/*` list holds, since Chromium keeps only the last `--load-extension`) and is
-  used by `shell.sh` and by `app.launch`. Windows opened with the same profile go to the running process, so login and
-  Widevine are shared.
-- `backend/wm.py`: `app.launch` runs `swaymsg -t get_tree`, matches the window by `app_id` regex (`apps.<app>.app_id`;
-  Chromium names `--app` windows `chrome-<host>__<path>-<profile>`, e.g. `chrome-open.spotify.com__-Default`, shell
-  `chrome-127.0.0.1__-Default`). Found: move to workspace 2, focus. Not found: `swaymsg exec chromium.sh
-  --app=<url>`, poll up to 15 s, then the same. `app.home` focuses the shell (workspace 1). Sway fullscreen is not used
-  (it hides the layer-shell keyboard); one tiled borderless window per workspace fills the output, and
-  shell and apps stay on separate workspaces. SWAYSOCK is found in `/run/user/<uid>/sway-ipc.*.sock`.
-  Every lookup logs the matching windows and all app_ids (`journalctl -u amber-backend`).
-- Keyboard: `squeekboard` is started by the sway config. Chromium runs with `--enable-wayland-ime
-  --wayland-text-input-version=3` (`chromium.sh`), so a focused text field shows the keyboard by itself and blur hides
-  it. `osk.show|hide|toggle` call `busctl --user call sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 SetVisible b true|false`
-  (toggle reads the `Visible` property first), with `XDG_RUNTIME_DIR` / `DBUS_SESSION_BUS_ADDRESS` of the login user;
-  `app.home` hides it. The Spotify extension only adds a KBD (toggle) / HOME menu. Layout: Swedish, set by the
-  system-wide dconf default `/etc/dconf/db/local.d/00-amber-osk` (profile `/etc/dconf/profile/user`; the installer
-  runs `dconf update`): `org.gnome.desktop.input-sources sources [('xkb','se')]` and
-  `org.gnome.desktop.a11y.applications screen-keyboard-enabled true`. Change it as the login user (in the sway
-  session) with `gsettings set org.gnome.desktop.input-sources sources "[('xkb','us')]"` and restart squeekboard.
-  Look: `~/.config/gtk-3.0/gtk.css` (black, amber keys, monospace). `adwaita-icon-theme` supplies its key icons.
-- `POST /api/cmd {cmd,args}` accepts only `osk.show|hide|toggle` and `app.home`; `GET /api/apps/spotify` returns the
-  extension's settings (`filter`, `zoom`, `zoom_mode`, `osk_on_focus`). Both require no `Origin` (local tools) or
-  `chrome-extension://<apps.extension_id>` or the Spotify origins. The id is stable because `manifest.json` has a fixed `key`.
-- Extension (`shell/extension/`, MV3): the content script on `*.spotify.com` adds a small left-edge handle (centred; expands to KBD/HOME, collapses after 4 s or an action; clear of Spotify's bottom bar), applies
-  `apps.spotify.filter` to `html`, optionally CSS zoom, and shows the keyboard while a text field has focus; the service
-  worker does the backend calls and `chrome.tabs.setZoom` (`apps.spotify.zoom_mode`: `tabs` | `css` | `off`).
-  Debug: `chrome://extensions` is not reachable in kiosk; use `tools/screenshot.sh` and the backend log.
+  `system/home/.config/amber/`) adds the profile and the Wayland/IME flags; it is used by `shell.sh` (the UI window) and by the backend (the Spotify
+  sign-in window, `Desktop.open_login`). The Chromium web player, its extension (`shell/extension`), the mobile user agent, `app.launch`,
+  `POST /api/cmd` and `GET /api/apps/*` were removed in S5 (settings migration `m0002` drops `apps.user_agent`, `apps.extension_id`, `apps.spotify.*`,
+  `apps.youtube.*`); YouTube will use mpv, not a Chromium window.
+- `backend/wm.py`: matches windows by `app_id` regex (`apps.shell.app_id`, `apps.spotify_login.app_id`; Chromium names `--app` windows
+  `chrome-<host>__<path>-<profile>`, e.g. the shell `chrome-127.0.0.1__-Default`) through `swaymsg -t get_tree`. Found: move to the workspace, focus. Not found:
+  `swaymsg exec chromium.sh --app=<url>`, poll up to 15 s, then the same. `app.home` focuses the shell (workspace 1). Sway fullscreen is not used
+  (it hides the layer-shell keyboard); one tiled borderless window per workspace fills the output, shell on 1, sign-in window on 2.
+  SWAYSOCK is found in `/run/user/<uid>/sway-ipc.*.sock`. Every lookup logs the matching windows and all app_ids (`journalctl -u amber-backend`).
+- Keyboard: `squeekboard` is started by the sway config. Chromium runs with `--enable-wayland-ime --wayland-text-input-version=3` (`chromium.sh`), so a
+  focused text field shows the keyboard by itself and blur hides it. `osk.show|hide|toggle` (WebSocket commands) call `busctl --user call sm.puri.OSK0
+  /sm/puri/OSK0 sm.puri.OSK0 SetVisible b true|false` (toggle reads the `Visible` property first), with `XDG_RUNTIME_DIR` / `DBUS_SESSION_BUS_ADDRESS` of the
+  login user; `app.home` hides it. Layout: Swedish, set by the system-wide dconf default `/etc/dconf/db/local.d/00-amber-osk` (profile
+  `/etc/dconf/profile/user`; the installer runs `dconf update`): `org.gnome.desktop.input-sources sources [('xkb','se')]` and
+  `org.gnome.desktop.a11y.applications screen-keyboard-enabled true`. Change it as the login user (in the sway session) with
+  `gsettings set org.gnome.desktop.input-sources sources "[('xkb','us')]"` and restart squeekboard. Look: `~/.config/gtk-3.0/gtk.css` (black, amber
+  keys, monospace). `adwaita-icon-theme` supplies its key icons. Debug: `tools/screenshot.sh` and the backend log.
 
 ## Spotify (Soloist, milestone S1)
 
@@ -265,8 +261,8 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
   dB = min_db + (max_db - min_db) * (v/100)^0.5 using the current output's limits (`VolumeModel`, so the headphone cap and the +6 dB
   rise limit apply), applied through `set_volume`, and Soloist is set back to 100; events with v == 100 are ignored (no loop). A Soloist
   found below 100 % at first connect is reset to 100 without touching the DSP.
-- **Shell**: SRC > SPOTIFY only selects the source (the Chromium launcher is used only when `apps.spotify.mode` = `webplayer`); NOW shows
-  "CAST TO <name> FROM THE SPOTIFY APP" while nothing is loaded. Covers are loaded straight from Spotify's CDN with `crossOrigin=anonymous`.
+- **Shell**: SRC > SPOTIFY selects the source and opens the browser; NOW shows "CAST TO <name> FROM THE SPOTIFY APP" while nothing is loaded
+  (or "SPOTIFY ENGINE OFFLINE" / "PAIR: CHOOSE '<NAME>' IN A SPOTIFY APP ONCE", S5). Covers are loaded straight from Spotify's CDN with `crossOrigin=anonymous`.
 
 ## Safety and robustness notes
 
@@ -292,7 +288,7 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
   No client secret. `data/secrets/spotify.env` holds `SPOTIFY_CLIENT_ID` and `SPOTIFY_REDIRECT_URI`
   (`http://127.0.0.1:8080/spotify/callback`, registered in the developer app). Scopes: user-library-read, playlist-read-private,
   playlist-read-collaborative, user-read-recently-played, user-follow-read, user-read-playback-state.
-- **Sign-in**: SYS > SPOTIFY ACCOUNT (or `spotify.login`) closes any stale window and opens a Chromium `--app` window for
+- **Sign-in**: SYS > SPOTIFY > SIGN IN (or `spotify.login`) closes any stale window and opens a Chromium `--app` window for
   `http://127.0.0.1:8080/spotify/login` (`apps.spotify_login`, app_id `chrome-127.0.0.1__spotify_login-*`; `apps.shell.app_id`
   was tightened to `^chrome-127\.0\.0\.1__-` so the two are never confused). `/spotify/login` makes verifier + state (memory only,
   10 min, one-shot) and 302s to accounts.spotify.com; `/spotify/callback` validates state, exchanges the code, stores tokens,
@@ -363,16 +359,32 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
 - **NAS provider** (`NasQueue`): stub, capabilities all true, empty lists, a note; its actions raise "the NAS queue is not built yet". The MPD version maps
   `playlistinfo` -> upcoming (origin `queue`), `currentsong` -> current, jump = `playid`, remove = `deleteid`, move = `moveid`, clear = `clear`, and pushes on
   MPD's `playlist` idle event; the shell needs no change (it renders from `capabilities`, and an editable queue is shown as one UP NEXT list).
-- **Shell** (`shell/js/screens/queue.js`, route `que`): a 5th tab. Tabs are 96 px wide with 8 px gaps (ends at x = 524) so the status line
-  (`HEADPHONES · VOL -45 dB`, plus CLIP or NO LINK) and KBD still fit; each tab's hit area reaches the full 72 px header height. Layout: current track strip (88 px:
-  64 px cover, NOW tag, title, artist), source label (36 px, `SPOTIFY QUEUE · SHARED WITH YOUR PHONE`), then the browse's 72 px rows with 36 px group headers.
-  Tap = action sheet built from `capabilities` and `jumpable` (JUMP HERE; MOVE UP/DOWN, REMOVE for editable queues; a CLEAR button with a confirmation sheet when
-  `clear`); a row without actions shows a hint toast. Empty: `QUEUE IS EMPTY — BROWSE TO ADD MUSIC` and a BROWSE button (Spotify browser, or SRC for NAS). Encoder: rotate =
-  highlight, push = action sheet, long-press = close the sheet, else back to where QUE was opened from (the browser frame, or the previous tab). `ctx.toast(text,
-  {label, fn})` shows a toast with a 64 px button; browse uses it for PLAYING NEXT / ADDED TO QUEUE with VIEW QUEUE.
+- **Shell** (`shell/js/screens/queue.js`, route `que`): a sub-screen of NOW (S5; it was a fifth tab in S4). NOW's bottom control band (anchored to the bottom edge)
+  holds prev / play / next (88 x 64), QUEUE (152 x 64) and volume - / value / + (72 x 64); the queue opens from there (`ctx.openQueue()`), or from the VIEW QUEUE
+  toast of the browser (any tab), with the NOW tab lit either way. The tab bar is back to four 128 px tabs (NOW SRC DSP SYS). Layout: a 72 px row (64 px BACK,
+  source label `SPOTIFY QUEUE · SHARED WITH YOUR PHONE`, CLEAR when supported), the current track strip (88 px: 64 px cover, NOW tag, title, artist), then the
+  browse's 72 px rows with 36 px group headers; a Spotify account banner (with SIGN IN) tops the list when the account needs attention.
+  Tap = action sheet built from `capabilities` and `jumpable` (JUMP HERE; MOVE UP/DOWN, REMOVE for editable queues; a CLEAR confirmation sheet when
+  `clear`); a row without actions shows a hint toast. Empty: `QUEUE IS EMPTY — BROWSE TO ADD MUSIC` and a BROWSE button (Spotify browser, or SRC for NAS). Encoder:
+  rotate = highlight, push = action sheet, long-press = close the sheet, else back to where the queue was opened from (NOW, or the browser frame).
+  `ctx.toast(text, {label, fn})` shows a toast with a 64 px button; browse uses it for PLAYING NEXT / ADDED TO QUEUE with VIEW QUEUE; `ctx.warn(text, label, key)`
+  is a toast that stays until dismissed (the Soloist expiry warning). Queue payloads carry `rev` (taken when the backend started computing them); `store.setQueue`
+  ignores a payload older than the one it has, so a slow `queue.get` reply cannot overwrite a newer broadcast. While Soloist's queue is older than the playing
+  track, its first entry (the track that just started) is hidden.
 - **Mock mode**: `?mock=1&source=spotify` has a fake queue with all three groups (`&queue=empty`: empty), `queue.jump` works in the mock,
   `browse.play` next/queue appends to it; calls are recorded in `window.amberMock.dev.queueCalls`. Tests: `tests/backend/test_queue.py`, `tests/shell/test_shell_queue.py`
   (`AMBER_S4_SHOTS=<dir>` keeps 960x544 screenshots).
+
+## Error and empty states (milestone S5)
+
+- Shell: `shell/js/banner.js` (account banner: SIGN IN button, texts for `signed_out | expired | reauth | refresh_failed`), the SYS > SPOTIFY screen (account row,
+  SPOTIFY ENGINE row with version and days left, LAST UPDATE CHECK, CONNECTION), NOW/SRC hints, header `DSP OFFLINE` (replaces the output/volume text; `NO LINK`
+  also hides that stale text so the status line always fits next to the four tabs), browse "NETWORK DOWN" (+ retry row) for `unreachable|timeout|no link` errors,
+  covers: `dither.js` skips remote cover requests while `navigator.onLine` is false or `spotify.online` is false and falls back to the placeholder pattern on any
+  load error (the placeholder is not cached, so the real cover loads once the network is back).
+- Backend: `SpotifyWeb.auth_state / online` (timeouts are `SpotifyApiError`s like other network failures), `backend/engine.py`, `services.spotify_paired`.
+- Review fixes (S5): the aiohttp access log is off (it would print the OAuth `code` of `/spotify/callback`); a failing Soloist event handler is logged and the
+  connection kept (it used to be dropped without closing the socket); token file writes are serialised and run in a thread; sign-in/pending/cursor caches are bounded.
 
 ## NAS design (postponed; `NasProvider` is a stub)
 

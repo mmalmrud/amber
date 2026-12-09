@@ -5,6 +5,7 @@ import { store } from '../store.js';
 import { h, mmss } from '../dom.js';
 import { focus } from '../focus.js';
 import { ditherCover } from '../dither.js';
+import { authBanner, authState } from '../banner.js';
 
 const LABELS = {
   spotify: 'SPOTIFY QUEUE · SHARED WITH YOUR PHONE', nas: 'NAS QUEUE', bluetooth: 'BLUETOOTH', youtube: 'YOUTUBE',
@@ -12,6 +13,7 @@ const LABELS = {
 const HINT = { spotify: 'CHANGE QUEUED TRACKS IN THE SPOTIFY APP' };       // tapping a row that has no action
 const covers = new Map();                                                   // "url|g" -> dithered canvas
 
+// Route 'que': a sub-screen of NOW (the NOW tab stays highlighted). BACK / encoder long-press return to where it was opened from.
 export function createQueue(ctx) {
   let root = null, list = null, head = null, items = null, sheet = null, obs = null;
   let shownKey = null, fetching = {}, idx = 0;
@@ -30,7 +32,7 @@ export function createQueue(ctx) {
     if (fetching[src]) return;
     fetching[src] = true;
     try { store.setQueue(await ctx.cmd('queue.get', { source: src })); }
-    catch (e) { fetching[src] = 'err'; setTimeout(() => { fetching[src] = false; }, 4000); return; }
+    catch (e) { fetching[src] = 'err'; setTimeout(() => { fetching[src] = false; update(); }, 4000); return; }      // retry, even if nothing else changes
     fetching[src] = false;
   }
 
@@ -51,7 +53,7 @@ export function createQueue(ctx) {
     if (!store.queues[src] && !fetching[src]) fetchQueue(src);
     if (key() !== shownKey) repaint();
   }
-  const key = () => { const q = store.queues[source()]; return source() + '|' + (q ? JSON.stringify([q.current?.uri, q.current?.name, q.upcoming.map(i => i.id + i.origin), q.context, q.note]) : '-'); };
+  const key = () => { const q = store.queues[source()]; return source() + '|' + authState() + '|' + (q ? JSON.stringify([q.current?.uri, q.current?.name, q.upcoming.map(i => i.id + i.origin), q.context, q.note]) : '-'); };
 
   // ---------------------------------------------------------------- rendering
   function cover(url, size) {
@@ -62,7 +64,7 @@ export function createQueue(ctx) {
     const url = cv.dataset.url || '', g = +cv.dataset.g, k = url + '|' + g;
     const draw = src => cv.getContext('2d').drawImage(src, 0, 0);
     if (covers.has(k)) return draw(covers.get(k));
-    ditherCover(url, g).then(src => { if (covers.size > 400) covers.delete(covers.keys().next().value); covers.set(k, src); draw(src); });
+    ditherCover(url, g).then(src => { if (covers.size > 400) covers.delete(covers.keys().next().value); if (!src.isPlaceholder) covers.set(k, src); draw(src); });
   }
 
   function groups(q) {
@@ -93,11 +95,13 @@ export function createQueue(ctx) {
         h('div', { class: 'nm' }, h('span', { class: 'qtag' }, 'NOW'), cur?.name || (store.state?.now?.title ? store.state.now.title : 'NOTHING PLAYING')),
         h('div', { class: 'sb d' }, cur?.subtitle || ' ')));
     const clear = caps.clear && q.upcoming?.length ? h('button', { class: 'btn big qclear', onclick: () => confirmClear() }, 'CLEAR') : null;
-    const lab = h('div', { class: 'qsrc' + (clear ? ' hasclear' : '') }, h('span', {}, LABELS[src] || src.toUpperCase()), clear);
-    head.replaceChildren(now, lab);
+    const backBtn = h('button', { class: 'btn big qback', onclick: () => api.back() }, '< BACK');
+    const lab = h('div', { class: 'qsrc' }, backBtn, h('span', { class: 'qlab' }, LABELS[src] || src.toUpperCase()), clear);
+    head.replaceChildren(lab, now);
 
     // up next
     const kids = [];
+    if (src === 'spotify') { const banner = authBanner(ctx, items); if (banner) kids.push(banner); }       // sign-in problems: JUMP and the fallback need the Web API
     if (!q) kids.push(h('div', { class: 'bnote d' }, 'LOADING...'));
     else if (!(caps.jump || caps.add || caps.remove) && !q.upcoming.length) kids.push(h('div', { class: 'bcenter qempty' }, h('div', {}, q.note || 'NO QUEUE FOR THIS SOURCE')));
     else if (!q.upcoming.length) {
