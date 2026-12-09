@@ -253,6 +253,11 @@ def _write_user(values: dict, version: int | None = None) -> None:
     atomic_write_json(backup_path(), doc)       # last known good copy, see _user_doc
 
 
+def clear_value(user: dict, key: str) -> None:
+    """Drop an override from the in-memory overrides tree (back to the default); nothing is written."""
+    _remove(user, key)
+
+
 def write_user(values: dict) -> None:
     """Persist a whole overrides tree (for callers that stage changes with `stage_value`)."""
     _write_user(values, user_version())

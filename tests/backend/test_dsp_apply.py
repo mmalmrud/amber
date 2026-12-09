@@ -308,7 +308,9 @@ async def test_delete_preset(ctrl):
         await ctrl.handle_cmd(None, "dsp.preset_delete", {"name": "NOPE"})
     assert "warm" in ctrl.cfg["dsp"]["presets"]
     await ctrl.flush_settings()
-    settings.validate(json.loads(paths.SETTINGS.read_text())["values"])
+    on_disk = json.loads(paths.SETTINGS.read_text())["values"]
+    settings.validate(on_disk)
+    assert "presets" not in on_disk.get("dsp", {})                   # the last saved preset is gone: no empty override left behind
 
 
 async def test_preset_changes_do_not_resend_unchanged_dsp(ctrl):

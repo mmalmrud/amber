@@ -1253,7 +1253,10 @@ class Controller:
         """All or nothing: stage dsp.presets (user ones only; the built-ins stay in defaults.json) and dsp.preset on a
         copy of the overrides, validate both, then swap it in."""
         staged = copy.deepcopy(self._user)
-        settings.stage_value(staged, "dsp.presets", presets, origin="cli")
+        if presets:
+            settings.stage_value(staged, "dsp.presets", presets, origin="cli")
+        else:
+            settings.clear_value(staged, "dsp.presets")           # no saved presets: no override left in settings.json
         settings.stage_value(staged, "dsp.preset", preset_name, origin="cli")
         self._user = staged
 
