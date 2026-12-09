@@ -430,7 +430,7 @@ def test_bluetooth_packages_files_and_group(env, capsys):
     wp = (env.root / "home/pi/.config/wireplumber/wireplumber.conf.d/52-amber-bluez.conf").read_text()
     for needle in ("a2dp_sink", "sbc_xq", "ldac", "aptx_hd", "bluez5.enable-sbc-xq = true",
                    "bluez5.enable-msbc = false", "bluez5.enable-hw-volume = false",
-                   'bluez5.hfphsp-backend = "none"', "~bluez_input.*", "resample.quality"):
+                   'bluez5.hfphsp-backend = "none"', "~bluez_input.*", "resample.quality", "monitor.bluez-midi = disabled"):
         assert needle in wp
     assert "Class = 0x240414" in (env.root / "etc/bluetooth/main.conf").read_text()
     unit = (env.root / "etc/systemd/system/amber-backend.service").read_text()
