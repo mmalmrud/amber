@@ -63,7 +63,8 @@ def write_state(ctx: Context, changed: bool):
     rev = git_rev(ctx)
     wanted_reboot = ctx.reboot_needed
     if (not changed and prev.get("rev") == rev
-            and prev.get("reboot_needed") == wanted_reboot):
+            and prev.get("reboot_needed") == wanted_reboot
+            and prev.get("eeprom_pending") == ctx.eeprom_pending):
         return
     state = {
         "rev": rev,
@@ -72,6 +73,8 @@ def write_state(ctx: Context, changed: bool):
         "reboot_needed": wanted_reboot,
         "boot_id": boot_id(ctx),
     }
+    if ctx.eeprom_pending:
+        state["eeprom_pending"] = ctx.eeprom_pending
     path = ctx.data / "install-state.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")

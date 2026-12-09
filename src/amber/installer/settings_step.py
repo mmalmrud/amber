@@ -3,6 +3,7 @@ Talks to the core only through amber.settings / amber.camilla_gen (see ARCHITECT
 from __future__ import annotations
 
 import os
+import re
 import sys
 from types import SimpleNamespace
 
@@ -37,6 +38,22 @@ def effective(ctx: Context) -> dict:
 
 def statefile_text(ctx: Context) -> str:
     return f"config_path: {ctx.data / 'generated' / 'active.yml'}\n"
+
+
+def fix_statefile_text(text: str, config_path: str) -> str:
+    """Point config_path at config_path, keeping every other line (saved volume/mute). CamillaDSP
+    itself rewrites this file, so it may hold `config_path: ~` (null) or another path."""
+    line = f"config_path: {config_path}"
+    lines = text.splitlines()
+    for i, l in enumerate(lines):
+        if re.match(r"config_path\s*:", l):
+            if l.split(":", 1)[1].strip().strip("'\"") != config_path:
+                lines[i] = line
+            break
+    else:
+        lines = [l for l in lines if l.strip() != "---"]
+        lines.insert(0, line)
+    return "\n".join(lines) + "\n"
 
 
 def run(ctx: Context) -> list[str]:
@@ -77,8 +94,17 @@ def run(ctx: Context) -> list[str]:
         changes.append(f"generated {len(written)} CamillaDSP config(s)")
 
     state = ctx.data / "camilladsp-statefile.yml"
+    # this step is the single owner of the statefile (camilla_gen only writes data/generated/*)
+    wanted = str(ctx.data / "generated" / "active.yml")
     if not state.exists():
         state.write_text(statefile_text(ctx))
         ctx.restart.add("camilladsp.service")
         changes.append("created camilladsp statefile")
+    else:
+        old = state.read_text()
+        new = fix_statefile_text(old, wanted)
+        if new != old:
+            state.write_text(new)
+            ctx.restart.add("camilladsp.service")
+            changes.append("fixed camilladsp statefile config_path")
     return changes

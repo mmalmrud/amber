@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .context import Context, StepError
 from .system_files import replace_block
-from . import settings_step
+from . import finish, settings_step
 
 CONFIG = "/boot/firmware/config.txt"
 OVERLAYS = "/boot/firmware/overlays"
@@ -124,6 +124,15 @@ def eeprom(ctx: Context) -> list[str]:
     diff = {k: v for k, v in EEPROM_WANTED.items() if current.get(k) != v}
     if not diff:
         return []
+    # rpi-eeprom-config shows the old values until the reboot that flashes the update: remember
+    # what was applied in which boot, and do not apply it again in that same boot
+    bid = finish.boot_id(ctx)
+    pend = finish.read_state(ctx).get("eeprom_pending") or {}
+    if bid and pend.get("boot_id") == bid and all(pend.get("values", {}).get(k) == v for k, v in diff.items()):
+        ctx.eeprom_pending = pend
+        ctx.reboot_needed = True
+        ctx.note = "(pending reboot)"
+        return []
     desc = ", ".join(f"{k}={v}" for k, v in diff.items())
     if ctx.check:
         return [f"EEPROM {desc}"]
@@ -138,4 +147,6 @@ def eeprom(ctx: Context) -> list[str]:
     if a.rc != 0:
         raise StepError(f"rpi-eeprom-config --apply failed: {a.err.strip()}")
     ctx.reboot_needed = True
+    if bid:
+        ctx.eeprom_pending = {"boot_id": bid, "values": diff}
     return [f"EEPROM {desc}"]

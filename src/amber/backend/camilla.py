@@ -63,6 +63,18 @@ class CamillaClient:
         ok = await self._call(self._client.config.set_active, cfg, default=False)
         return ok is not False
 
+    def _load_file_if_inactive(self, path: str) -> bool:
+        st = self._client.general.state()
+        if getattr(st, "name", str(st)).upper() != "INACTIVE" and self._client.config.file_path():
+            return False
+        self._client.config.set_file_path(path)
+        self._client.general.reload()
+        return True
+
+    async def ensure_active_config(self, path) -> bool:
+        """If CamillaDSP has no config (state Inactive / no config path), load `path`. True if it did."""
+        return bool(await self._call(self._load_file_if_inactive, str(path), default=False))
+
     async def set_main_volume(self, db: float) -> None:
         await self._call(self._client.volume.set_main_volume, db)
 
@@ -115,6 +127,10 @@ class MockCamilla:
 
     async def ensure_connected(self) -> bool:
         return False
+
+    async def ensure_active_config(self, path) -> bool:
+        self.loaded_path = str(path) if self.config is None else None
+        return self.loaded_path is not None
 
     async def set_config(self, cfg: dict) -> bool:
         self.config = cfg

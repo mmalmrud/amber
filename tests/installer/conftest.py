@@ -34,7 +34,13 @@ class FakeRunner:
         self.enabled: set[str] = set()
         self.eeprom = {"BOOT_ORDER": "0xf461", "POWER_OFF_ON_HALT": "0"}
         self.eeprom_applied: list[dict] = []
+        self.eeprom_next: dict | None = None
         self.fail: set[str] = set()
+
+    def reboot(self, root: Path, boot_id: str):
+        if self.eeprom_next:
+            self.eeprom, self.eeprom_next = self.eeprom_next, None
+        (root / "proc/sys/kernel/random/boot_id").write_text(boot_id + "\n")
 
     MUTATING = ("apt-get", "install", "usermod", "daemon-reload", "enable", "disable",
                 "restart", "--apply", "modprobe", "reboot")
@@ -85,6 +91,9 @@ class FakeRunner:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dst)
             dst.chmod(int(cmd[cmd.index("-m") + 1], 8))
+        if name == "cmp":                         # cmp -s A B
+            a, b = Path(cmd[-2]), Path(cmd[-1])
+            return Result(0 if b.exists() and open(a, 'rb').read() == open(b, 'rb').read() else 1)
         if name == "dtc":
             out = Path(cmd[cmd.index("-o") + 1])
             out.write_bytes(b"DTB:" + Path(cmd[-1]).read_bytes())
@@ -92,7 +101,7 @@ class FakeRunner:
             if "--apply" in cmd:
                 conf = Path(cmd[-1]).read_text()
                 self.eeprom_applied.append(dict(l.split("=", 1) for l in conf.split() if "=" in l))
-                self.eeprom = self.eeprom_applied[-1]
+                self.eeprom_next = self.eeprom_applied[-1]   # like the real tool: visible after a reboot
                 return Result(0)
             return Result(0, "".join(f"{k}={v}\n" for k, v in self.eeprom.items()))
         if name == "git":

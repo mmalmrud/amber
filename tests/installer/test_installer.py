@@ -158,8 +158,38 @@ def test_eeprom_applied_only_when_different_and_never_power_off_on_halt(env, cap
     assert applied["PSU_MAX_CURRENT"] == "5000"
     assert applied["POWER_OFF_ON_HALT"] == "0"           # untouched
     assert applied["BOOT_ORDER"] == "0xf461"
-    run(env.make(), capsys)
+    rc, out = run(env.make(), capsys)
     assert len(env.runner.eeprom_applied) == 1
+    assert "ok (pending reboot)" in out                   # old values still shown before the reboot
+    run(env.make(), capsys)
+    assert len(env.runner.eeprom_applied) == 1            # stays pending, not re-applied
+    env.runner.reboot(env.root, "boot-2")
+    rc, out = run(env.make(), capsys)
+    assert len(env.runner.eeprom_applied) == 1 and "EEPROM" not in out
+    # a failed flash (old values back after a reboot) is applied again
+    env.runner.eeprom = {"BOOT_ORDER": "0xf461"}
+    run(env.make(), capsys)
+    assert len(env.runner.eeprom_applied) == 2
+
+
+def test_root_only_dir_file_compared_with_sudo_not_rewritten(env, capsys, monkeypatch):
+    from pathlib import Path
+    run(env.make(), capsys)
+    rules = env.root / "etc/polkit-1/rules.d/50-amber-power.rules"
+    real = Path.read_bytes
+
+    def denied(self):
+        if self == rules:
+            raise PermissionError(13, "denied")
+        return real(self)
+    monkeypatch.setattr(Path, "read_bytes", denied)
+    mark = len(env.runner.log)
+    rc, out = run(env.make(), capsys)
+    assert "50-amber-power.rules" not in out and env.runner.mutating(mark) == []
+    assert any(c[0] == "cmp" for c in env.runner.log[mark:])
+    rules.write_text("stale")                             # really different: rewritten, 0644
+    rc, out = run(env.make(), capsys)
+    assert "50-amber-power.rules" in out and (rules.stat().st_mode & 0o777) == 0o644
 
 
 def test_apt_installs_only_missing_with_one_update_and_alias(env):
@@ -236,7 +266,7 @@ def test_state_file_and_pending_reboot_survive_rerun(env, capsys, tmp_path):
     assert state["rev"] == "abc123" and state["reboot_needed"] is True
     _, out = run(env.make(), capsys)
     assert "reboot is needed" in out
-    (env.root / "proc/sys/kernel/random/boot_id").write_text("boot-2\n")
+    env.runner.reboot(env.root, "boot-2")
     _, out = run(env.make(), capsys)
     assert "reboot is needed" not in out
 
@@ -258,3 +288,26 @@ def test_core_missing_is_skipped(env, capsys, monkeypatch):
 @pytest.mark.skipif(shutil.which("shellcheck") is None, reason="shellcheck not installed")
 def test_install_sh_shellcheck():
     assert subprocess.run(["shellcheck", str(REAL_REPO / "install.sh")]).returncode == 0
+
+
+def test_statefile_fixed_keeping_volume_and_mute(env, capsys):
+    run(env.make(), capsys)
+    st = env.data / "camilladsp-statefile.yml"
+    active = str(env.data / "generated" / "active.yml")
+    assert st.read_text() == f"config_path: {active}\n"
+    for bad in ("~", "null", "/somewhere/else.yml"):
+        st.write_text(f"---\nconfig_path: {bad}\nmute:\n  - false\nvolume:\n  - -32.5\n")
+        mark = len(env.runner.log)
+        rc, out = run(env.make(), capsys)
+        assert "fixed camilladsp statefile" in out
+        text = st.read_text()
+        assert f"config_path: {active}" in text and "- -32.5" in text and "mute:" in text
+        assert [c[-1] for c in env.runner.log[mark:] if c[:2] == ["systemctl", "restart"]] == ["camilladsp.service"]
+        rc, out = run(env.make(), capsys)
+        assert "nothing to do" in out                      # and it stays fixed
+
+
+def test_camilladsp_unit_waits_for_config_and_restarts():
+    text = (REAL_REPO / "system/etc/systemd/system/camilladsp.service").read_text()
+    exec_line = next(l for l in text.splitlines() if l.startswith("ExecStart="))
+    assert " -w " in exec_line and "Restart=always" in text and "RestartSec=2" in text

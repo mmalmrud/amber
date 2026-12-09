@@ -168,7 +168,7 @@
         "balanced",
         "high"
       ],
-      "label": "Resampler quality"
+      "label": "Resampler (only if rates differ)"
     },
     "audio.dither": {
       "type": "enum",

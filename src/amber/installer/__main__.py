@@ -54,6 +54,7 @@ def run_steps(ctx: Context, no_reboot_prompt: bool = False) -> int:
     verb = "would change" if ctx.check else "changed"
     try:
         for name, mod in STEPS:
+            ctx.note = ""
             changes = mod.run(ctx)
             for w in ctx.warnings:
                 out(f"  warning: {w}")
@@ -62,7 +63,7 @@ def run_steps(ctx: Context, no_reboot_prompt: bool = False) -> int:
                 changed = True
                 out(f"{name:<13} {verb}: {'; '.join(changes)}")
             else:
-                out(f"{name:<13} ok")
+                out(f"{name:<13} ok{' ' + ctx.note if ctx.note else ''}")
         restarted = finish.restart(ctx)
         for w in ctx.warnings:
             out(f"  warning: {w}")

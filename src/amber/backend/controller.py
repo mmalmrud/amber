@@ -309,6 +309,8 @@ class Controller:
     async def _camilla_loop(self) -> None:
         while True:
             if await self.camilla.ensure_connected():
+                await asyncio.to_thread(self._write_generated)
+                await self.camilla.ensure_active_config(paths.GENERATED / "active.yml")
                 await self.apply_dsp(force=True)
             await self.poll_camilla()
             await asyncio.sleep(1)

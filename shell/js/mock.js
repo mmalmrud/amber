@@ -21,7 +21,7 @@ const SCHEMA = {
   'dsp.presets': { type: 'object', label: 'Preset definitions', ui: false, apply: 'live' },
   'vu.reference_db': N(-30, -6, 1, 'dBFS', 'Meter reference level'), 'vu.tap': E(['pre', 'post'], 'Meter feed tap'),
   'audio.sample_rate': E([44100, 48000, 96000], 'Sample rate', { unit: 'Hz', apply: 'restart' }),
-  'audio.resampler': E(['fast', 'balanced', 'high'], 'Resampler quality', { apply: 'restart' }),
+  'audio.resampler': E(['fast', 'balanced', 'high'], 'Resampler (only if rates differ)', { apply: 'restart' }),
   'audio.dither': E(['off', 'tpdf', 'shaped'], 'Dither', { apply: 'restart' }),
   'audio.limiter_db': N(-6, 0, 0.5, 'dBFS', 'Limiter ceiling', { apply: 'restart' }),
   'audio.max_volume_db': N(-60, 0, 1, 'dB', 'Max volume', { apply: 'restart' }), 'audio.startup_volume_db': N(-80, 0, 1, 'dB', 'Start volume', { apply: 'restart' }),

@@ -180,7 +180,7 @@ def test_audio_settings(cfg):
     c = g.render(mod(cfg, audio__output_bits=16, audio__sample_rate=96000, audio__resampler="high", audio__dither="shaped",
                      audio__limiter_db=-2.0), "sub_off")
     assert c["devices"]["samplerate"] == 96000 and c["devices"]["playback"]["format"] == "S16LE"
-    assert c["devices"]["resampler"]["profile"] == "Accurate"
+    assert c["devices"]["resampler"] is None          # equal capture/playback rate: no 1:1 resampler
     assert c["filters"]["dither"]["parameters"] == {"type": "Shibata96", "bits": 16}
     assert c["filters"]["limiter"]["parameters"]["clip_limit"] == -2.0
     assert steps_for(c, 0)[-2:] == ["limiter", "dither"] and steps_for(c, 7)[-2:] == ["limiter", "dither"]
@@ -264,3 +264,11 @@ def test_generated_files_pass_check(cfg, env, tmp_path):
     for p in g.write_all(cfg):
         r = subprocess.run([exe, "--check", str(p)], capture_output=True, text=True, timeout=30)
         assert r.returncode == 0, p.name + r.stdout + r.stderr
+
+
+def test_rate_adjust_and_resampler(cfg):
+    d = g.render(cfg, "sub_off")["devices"]               # default: no DAC -> File playback
+    assert d["playback"]["type"] == "File" and d["enable_rate_adjust"] is False and d["resampler"] is None
+    d = g.render(mod(cfg, hardware__dac_present=True), "sub_off")["devices"]
+    assert d["playback"]["type"] == "Alsa" and d["enable_rate_adjust"] is True and d["resampler"] is None
+    assert g._resampler({"resampler": "high"}, 44100, 48000) == {"type": "AsyncSinc", "profile": "Accurate"}

@@ -119,6 +119,14 @@ def _room_filters(mode: str, pair: str) -> dict:
     return {f"rc_{pair}_{i}": d for i, d in enumerate(data.get(pair, []), 1)}
 
 
+def _resampler(audio: dict, capture_rate: int, playback_rate: int) -> dict | None:
+    """The loopback capture supports rate adjust, so equal rates need no resampler (CamillaDSP warns
+    about a "needless 1:1 conversion"). audio.resampler only applies when the rates really differ."""
+    if capture_rate == playback_rate:
+        return None
+    return {"type": "AsyncSinc", "profile": RESAMPLER_PROFILE[audio["resampler"]]}
+
+
 def render(cfg: dict, mode: str, *, headphones: bool = False) -> dict:
     if mode not in MODES:
         raise ValueError(f"unknown output mode {mode!r}")
@@ -242,8 +250,10 @@ def render(cfg: dict, mode: str, *, headphones: bool = False) -> dict:
         "queuelimit": 4,
         "volume_ramp_time": 150,
         "volume_limit": float(audio["max_volume_db"]),
-        "enable_rate_adjust": True,
-        "resampler": {"type": "AsyncSinc", "profile": RESAMPLER_PROFILE[audio["resampler"]]},
+        # rate adjust keeps the loopback capture in sync with the DAC clock; a File playback
+        # (no DAC) has no clock to follow
+        "enable_rate_adjust": bool(cfg["hardware"]["dac_present"]),
+        "resampler": _resampler(audio, audio["sample_rate"], audio["sample_rate"]),
         "capture": {"type": "Alsa", "channels": 2, "device": cfg["services"]["loopback_capture"], "format": "S32LE"},
         "playback": playback,
     }

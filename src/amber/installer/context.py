@@ -40,6 +40,8 @@ class Context:
     units_changed: bool = False
     codename: str = ""
     warnings: list = field(default_factory=list)
+    note: str = ""                     # suffix for this step's "ok" line, e.g. "(pending reboot)"
+    eeprom_pending: dict | None = None  # {"boot_id", "values"}: EEPROM change awaiting a reboot
 
     def __post_init__(self):
         if self.data is None:
@@ -75,7 +77,8 @@ class Context:
         except FileNotFoundError:
             same = False
         except PermissionError:
-            same = False
+            # e.g. /etc/polkit-1/rules.d is root:polkitd 750: compare as root instead of rewriting
+            same = root and self.live and self._same_as_root(path, data)
         if same:
             return False
         if self.check:
@@ -102,6 +105,14 @@ class Context:
             os.chmod(tmp, mode)
             os.replace(tmp, path)
         return True
+
+    def _same_as_root(self, path: Path, data: bytes) -> bool:
+        with tempfile.NamedTemporaryFile(delete=False) as tf:
+            tf.write(data)
+        try:
+            return self.runner.run(["cmp", "-s", tf.name, str(path)], sudo=True).rc == 0
+        finally:
+            os.unlink(tf.name)
 
     def ensure_dir(self, logical: str | Path) -> bool:
         path = self.target(logical)
