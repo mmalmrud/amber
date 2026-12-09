@@ -1,0 +1,670 @@
+"""Spotify Web API: sign-in (Authorization Code + PKCE, no client secret) and a small read-only client for browsing.
+
+Playback is Soloist's job (backend/spotify.py); this module only reads browse and library data.
+Secrets: data/secrets/spotify.env (SPOTIFY_CLIENT_ID, SPOTIFY_REDIRECT_URI) and data/secrets/spotify-token.json (mode 600).
+Tokens, authorization codes and the PKCE verifier are never logged.
+
+`python -m amber.backend.spotify_api --probe` calls every endpoint once with the stored token and prints the HTTP
+status per endpoint (which ones a Development Mode app may use).
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import logging
+import os
+import re
+import secrets
+import time
+from pathlib import Path
+from typing import Any, Callable
+from urllib.parse import urlencode
+
+import aiohttp
+
+from amber import jsonio, paths
+
+log = logging.getLogger("amber.spotify_api")
+
+AUTHORIZE_URL = "https://accounts.spotify.com/authorize"
+TOKEN_URL = "https://accounts.spotify.com/api/token"
+API_BASE = "https://api.spotify.com/v1"
+SCOPES = ("user-library-read", "playlist-read-private", "playlist-read-collaborative",
+          "user-read-recently-played", "user-follow-read", "user-read-playback-state")
+PENDING_TTL_S = 600.0
+REFRESH_MARGIN_S = 60.0
+MAX_RETRY_AFTER_S = 30.0
+MAX_429_RETRIES = 3
+TTL_LIST_S = 60.0           # library lists, recently played, search
+TTL_ITEM_S = 600.0          # albums, playlists, artists
+CACHE_MAX = 256
+PAGE = 50                   # most list endpoints allow 50
+SEARCH_LIMIT = 10           # Development Mode: search limit max 10
+SEARCH_TYPES = ("track", "album", "artist", "playlist")
+OPTIONAL = ("saved_albums", "followed_artists")   # endpoints that may be unavailable to Development Mode apps
+_ID = re.compile(r"^[A-Za-z0-9]{1,64}$")
+
+
+class SpotifyApiError(Exception):
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
+
+
+class NotSignedIn(SpotifyApiError):
+    pass
+
+
+# ---------------------------------------------------------------- PKCE (RFC 7636)
+def make_verifier(nbytes: int = 64) -> str:
+    """43..128 chars of [A-Za-z0-9-._~]: 64 random bytes -> 86 url-safe base64 chars."""
+    return base64.urlsafe_b64encode(secrets.token_bytes(nbytes)).rstrip(b"=").decode("ascii")
+
+
+def challenge_for(verifier: str) -> str:
+    """S256: BASE64URL-ENCODE(SHA256(ASCII(verifier))) without padding."""
+    return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
+
+
+def make_state() -> str:
+    return secrets.token_urlsafe(24)
+
+
+def load_env(path: Path | None = None) -> dict[str, str]:
+    """Parse KEY=VALUE lines (optional quotes, # comments). Missing file -> {}."""
+    path = path or paths.DATA / "secrets" / "spotify.env"
+    out: dict[str, str] = {}
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return out
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        out[k.strip()] = v.strip().strip("'\"")
+    return out
+
+
+# ---------------------------------------------------------------- token store
+class TokenStore:
+    def __init__(self, path: Path | None = None):
+        self._path = path
+
+    @property
+    def path(self) -> Path:
+        return self._path or paths.DATA / "secrets" / "spotify-token.json"
+
+    def load(self) -> dict | None:
+        try:
+            d = jsonio.read_json(self.path)
+        except (ValueError, OSError):
+            log.warning("spotify token file is unreadable; treating as signed out")
+            return None
+        return d if isinstance(d, dict) and d.get("refresh_token") else None
+
+    def save(self, tok: dict) -> None:
+        jsonio.atomic_write_json(self.path, tok)       # mkstemp creates the temp file 0600
+        os.chmod(self.path, 0o600)
+
+    def delete(self) -> None:
+        try:
+            self.path.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def tokens_from_response(resp: dict, old: dict | None, now: float) -> dict:
+    """Token endpoint JSON -> stored form. A refresh may omit refresh_token/scope: keep the old ones."""
+    old = old or {}
+    return {
+        "access_token": resp["access_token"],
+        "refresh_token": resp.get("refresh_token") or old.get("refresh_token"),
+        "expires_at": now + float(resp.get("expires_in", 3600)),
+        "scope": resp.get("scope") or old.get("scope") or "",
+        **({"display_name": old["display_name"]} if old.get("display_name") else {}),
+    }
+
+
+# ---------------------------------------------------------------- compact mappers
+def pick_image(images: list | None) -> str | None:
+    """Smallest image >= 160 px wide, else the largest; images without sizes: the first."""
+    imgs = [i for i in (images or []) if isinstance(i, dict) and i.get("url")]
+    if not imgs:
+        return None
+    sized = [i for i in imgs if isinstance(i.get("width"), int)]
+    if not sized:
+        return imgs[0]["url"]
+    big = [i for i in sized if i["width"] >= 160]
+    return (min(big, key=lambda i: i["width"]) if big else max(sized, key=lambda i: i["width"]))["url"]
+
+
+def _names(objs: list | None) -> str:
+    return ", ".join(o["name"] for o in (objs or []) if isinstance(o, dict) and o.get("name"))
+
+
+def _total(obj: dict, *keys: str) -> int | None:
+    """Playlists call their item count `tracks` (old) or `items` (Feb 2026 rename); both are {href, total}."""
+    for k in keys:
+        v = obj.get(k)
+        if isinstance(v, dict) and isinstance(v.get("total"), int):
+            return v["total"]
+    return None
+
+
+def compact(obj: dict | None, *, image_fallback: str | None = None) -> dict | None:
+    """One Spotify object (track, album, artist, playlist, episode, show) -> {uri,id,type,name,subtitle,image[,duration_ms]}."""
+    if not isinstance(obj, dict) or not obj.get("uri") or obj.get("is_local"):
+        return None
+    t = obj.get("type") or (obj["uri"].split(":") + ["", ""])[1]
+    sub = ""
+    if t == "track":
+        sub = _names(obj.get("artists"))
+    elif t == "album":
+        sub = _names(obj.get("artists"))
+    elif t == "artist":
+        sub = ", ".join((obj.get("genres") or [])[:2])
+    elif t == "playlist":
+        n = _total(obj, "items", "tracks")
+        owner = (obj.get("owner") or {}).get("display_name") or ""
+        sub = " · ".join(p for p in (owner, f"{n} tracks" if n is not None else "") if p)
+    elif t == "episode":
+        sub = (obj.get("show") or {}).get("name") or ""
+    elif t == "show":
+        sub = obj.get("publisher") or ""
+    img = pick_image(obj.get("images") or (obj.get("album") or {}).get("images") or (obj.get("show") or {}).get("images")) or image_fallback
+    out = {"uri": obj["uri"], "id": obj.get("id") or obj["uri"].rsplit(":", 1)[-1], "type": t,
+           "name": obj.get("name") or "", "subtitle": sub, "image": img}
+    if t in ("track", "episode"):
+        out["duration_ms"] = int(obj.get("duration_ms") or 0)
+    return out
+
+
+def compact_list(objs: list | None, **kw) -> list[dict]:
+    return [c for c in (compact(o, **kw) for o in (objs or [])) if c]
+
+
+def page(obj: dict | None, items: list[dict], offset: int) -> dict:
+    """Paging wrapper for the UI: {items, total, offset, next_offset} (next_offset None at the end)."""
+    obj = obj or {}
+    total = obj.get("total") if isinstance(obj.get("total"), int) else offset + len(items)
+    raw = len(obj.get("items") or [])
+    nxt = offset + raw if obj.get("next") and raw else None
+    return {"items": items, "total": total, "offset": offset, "next_offset": nxt}
+
+
+def header(obj: dict) -> dict:
+    h = compact(obj) or {}
+    if obj.get("type") == "album":
+        h["total_tracks"] = obj.get("total_tracks")
+        h["year"] = (obj.get("release_date") or "")[:4] or None
+    elif obj.get("type") == "playlist":
+        h["total_tracks"] = _total(obj, "items", "tracks")
+        h["description"] = obj.get("description") or ""
+    return h
+
+
+def playlist_entry(entry: dict | None) -> dict | None:
+    """Playlist item: {added_at, item: {...}} (new) or {track: {...}} (old); null/removed entries are skipped."""
+    if not isinstance(entry, dict):
+        return None
+    return compact(entry.get("item") or entry.get("track"))
+
+
+def recent_context_key(entry: dict) -> tuple[str, str] | None:
+    """Context (album/playlist/artist) of a recently played entry, else the track's album."""
+    ctx = entry.get("context") or {}
+    track = entry.get("track") or {}
+    if ctx.get("uri"):
+        return ctx.get("type") or "", ctx["uri"]
+    album = track.get("album") or {}
+    return ("album", album["uri"]) if album.get("uri") else None
+
+
+# ---------------------------------------------------------------- sign-in flow + client
+class SpotifyWeb:
+    def __init__(self, *, env_path: Path | None = None, store: TokenStore | None = None,
+                 token_url: str = TOKEN_URL, authorize_url: str = AUTHORIZE_URL, api_base: str = API_BASE,
+                 clock: Callable[[], float] = time.time, sleep: Callable[[float], Any] = asyncio.sleep,
+                 session_factory: Callable[[], aiohttp.ClientSession] | None = None):
+        self.env_path = env_path
+        self.store = store or TokenStore()
+        self.token_url, self.authorize_url, self.api_base = token_url, authorize_url, api_base
+        self.clock, self.sleep = clock, sleep
+        self._session_factory = session_factory or (lambda: aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)))
+        self._session: aiohttp.ClientSession | None = None
+        self._pending: dict[str, tuple[str, float]] = {}      # state -> (verifier, expires_at)
+        self._tok: dict | None = self.store.load()
+        self._refresh_lock = asyncio.Lock()
+        self._cache: dict[tuple, tuple[float, Any]] = {}
+        self.endpoint_status: dict[str, int] = {}             # logical endpoint -> last HTTP status seen
+        self.unavailable: set[str] = set()                    # optional endpoints that answered 403/404
+        self.on_change: Callable[[], None] | None = None      # signed-in state / name changed
+
+    # ---- configuration
+    def config(self) -> tuple[str, str]:
+        env = load_env(self.env_path)
+        cid, redirect = env.get("SPOTIFY_CLIENT_ID"), env.get("SPOTIFY_REDIRECT_URI")
+        if not cid or not redirect:
+            raise SpotifyApiError("Spotify sign-in is not configured: data/secrets/spotify.env needs "
+                                  "SPOTIFY_CLIENT_ID and SPOTIFY_REDIRECT_URI")
+        return cid, redirect
+
+    async def close(self) -> None:
+        if self._session is not None and not self._session.closed:
+            await self._session.close()
+        self._session = None
+
+    def _http(self) -> aiohttp.ClientSession:
+        if self._session is None or self._session.closed:
+            self._session = self._session_factory()
+        return self._session
+
+    # ---- status
+    @property
+    def signed_in(self) -> bool:
+        return bool(self._tok and self._tok.get("refresh_token"))
+
+    @property
+    def display_name(self) -> str | None:
+        return (self._tok or {}).get("display_name") or None
+
+    def status(self) -> dict:
+        t = self._tok or {}
+        return {"signed_in": self.signed_in, "display_name": self.display_name,
+                "scopes": sorted((t.get("scope") or "").split()) if self.signed_in else [],
+                "unavailable": sorted(self.unavailable), "endpoints": dict(sorted(self.endpoint_status.items()))}
+
+    def _changed(self) -> None:
+        if self.on_change:
+            self.on_change()
+
+    # ---- login
+    def begin_login(self) -> str:
+        """Create PKCE verifier + state (kept in memory for 10 min) and return the authorize URL."""
+        cid, redirect = self.config()
+        now = self.clock()
+        self._pending = {s: v for s, v in self._pending.items() if v[1] > now}
+        state, verifier = make_state(), make_verifier()
+        self._pending[state] = (verifier, now + PENDING_TTL_S)
+        q = {"client_id": cid, "response_type": "code", "redirect_uri": redirect, "scope": " ".join(SCOPES),
+             "state": state, "code_challenge_method": "S256", "code_challenge": challenge_for(verifier)}
+        return f"{self.authorize_url}?{urlencode(q)}"
+
+    def take_pending(self, state: str | None) -> str:
+        """Validate `state` (one-shot, unexpired) and return its verifier."""
+        item = self._pending.pop(state or "", None)
+        if item is None or item[1] <= self.clock():
+            raise SpotifyApiError("sign-in state is unknown or expired; start again")
+        return item[0]
+
+    async def finish_login(self, state: str | None, code: str | None) -> None:
+        verifier = self.take_pending(state)
+        if not code:
+            raise SpotifyApiError("no authorization code returned")
+        cid, redirect = self.config()
+        body = {"grant_type": "authorization_code", "code": code, "redirect_uri": redirect,
+                "client_id": cid, "code_verifier": verifier}
+        resp = await self._token_request(body)
+        self._tok = tokens_from_response(resp, None, self.clock())
+        self._cache.clear()
+        self.unavailable.clear()
+        self.endpoint_status.clear()
+        self.store.save(self._tok)
+        log.info("spotify: signed in (scopes: %s)", self._tok["scope"])
+        try:
+            await self.me()                  # stores display_name
+        except SpotifyApiError as e:
+            log.warning("spotify: /me failed after sign-in: %s", e)
+        self._changed()
+
+    def logout(self) -> None:
+        self._tok = None
+        self._pending.clear()
+        self._cache.clear()
+        self.unavailable.clear()
+        self.endpoint_status.clear()
+        self.store.delete()
+        log.info("spotify: signed out")
+        self._changed()
+
+    # ---- tokens
+    async def _token_request(self, body: dict) -> dict:
+        try:
+            async with self._http().post(self.token_url, data=body) as r:
+                try:
+                    data = await r.json(content_type=None)
+                except ValueError:
+                    data = {}
+                if r.status != 200:
+                    err = data.get("error") if isinstance(data, dict) else None
+                    desc = data.get("error_description") if isinstance(data, dict) else None
+                    raise SpotifyApiError(f"token endpoint refused ({r.status}): {err or ''} {desc or ''}".strip(), r.status)
+                return data
+        except aiohttp.ClientError as e:
+            raise SpotifyApiError(f"token endpoint unreachable: {e.__class__.__name__}") from e
+
+    async def refresh(self) -> None:
+        cid, _ = self.config()
+        before = self._tok
+        async with self._refresh_lock:
+            old = self._tok
+            if not old or not old.get("refresh_token"):
+                raise NotSignedIn("not signed in to Spotify")
+            if old is not before:                 # another task refreshed (or signed in again) while we waited
+                return
+            try:
+                resp = await self._token_request({"grant_type": "refresh_token", "refresh_token": old["refresh_token"],
+                                                  "client_id": cid})
+            except SpotifyApiError as e:
+                if e.status in (400, 401):            # invalid_grant: revoked or expired refresh token
+                    log.warning("spotify: refresh token rejected, signing out")
+                    self.logout()
+                    raise NotSignedIn("Spotify session expired; sign in again") from e
+                raise
+            self._tok = tokens_from_response(resp, old, self.clock())
+            self.store.save(self._tok)
+            log.debug("spotify: access token refreshed")
+
+    async def _access_token(self) -> str:
+        if not self.signed_in:
+            raise NotSignedIn("not signed in to Spotify")
+        if self._tok.get("expires_at", 0) - REFRESH_MARGIN_S <= self.clock():
+            await self.refresh()
+        return self._tok["access_token"]
+
+    # ---- HTTP
+    async def _get(self, name: str, path: str, params: dict | None = None, *, ttl: float = TTL_LIST_S) -> dict:
+        """GET api_base+path with the cache; refreshes once on 401; honours Retry-After on 429."""
+        params = {k: v for k, v in (params or {}).items() if v is not None}
+        key = (path, tuple(sorted(params.items())))
+        hit = self._cache.get(key)
+        if hit and hit[0] > self.clock():
+            return hit[1]
+        refreshed, tries = False, 0
+        while True:
+            token = await self._access_token()
+            try:
+                async with self._http().get(self.api_base + path, params=params,
+                                            headers={"Authorization": f"Bearer {token}"}) as r:
+                    status = r.status
+                    retry_after = r.headers.get("Retry-After")
+                    try:
+                        data = await r.json(content_type=None) if status != 204 else {}
+                    except ValueError:
+                        data = {}
+            except aiohttp.ClientError as e:
+                raise SpotifyApiError(f"Spotify API unreachable: {e.__class__.__name__}") from e
+            if status == 401 and not refreshed:
+                refreshed = True
+                await self.refresh()
+                continue
+            if status == 429 and tries < MAX_429_RETRIES:
+                tries += 1
+                try:
+                    wait = min(max(float(retry_after or 1), 0.0), MAX_RETRY_AFTER_S)
+                except ValueError:
+                    wait = 1.0
+                log.info("spotify api: 429 on %s, waiting %.1fs", name, wait)
+                await self.sleep(wait)
+                continue
+            break
+        self.endpoint_status[name] = status
+        if status != 200:
+            msg = ((data.get("error") or {}).get("message") if isinstance(data, dict) and isinstance(data.get("error"), dict) else None) or ""
+            if status in (403, 404):
+                log.info("spotify api: GET %s -> %s (endpoint or scope not available to this app) %s", name, status, msg)
+            else:
+                log.warning("spotify api: GET %s -> %s %s", name, status, msg)
+            raise SpotifyApiError(f"Spotify API {name} failed ({status}) {msg}".strip(), status)
+        if len(self._cache) >= CACHE_MAX:
+            now = self.clock()
+            self._cache = {k: v for k, v in self._cache.items() if v[0] > now}
+            if len(self._cache) >= CACHE_MAX:
+                self._cache.clear()
+        self._cache[key] = (self.clock() + ttl, data)
+        return data
+
+    @staticmethod
+    def _id(i: str | None) -> str:
+        if not isinstance(i, str) or not _ID.match(i):
+            raise SpotifyApiError(f"bad Spotify id {i!r}")
+        return i
+
+    async def _optional(self, name: str, path: str, params: dict) -> dict | None:
+        """Endpoints that may not exist for Development Mode apps: 403/404 -> None and remember it."""
+        try:
+            data = await self._get(name, path, params)
+        except SpotifyApiError as e:
+            if e.status in (403, 404):
+                self.unavailable.add(name)
+                return None
+            raise
+        self.unavailable.discard(name)
+        return data
+
+    # ---- helpers for the UI
+    async def me(self) -> dict:
+        d = await self._get("me", "/me", ttl=TTL_ITEM_S)
+        name = d.get("display_name") or d.get("id") or ""
+        if self._tok is not None and name and self._tok.get("display_name") != name:
+            self._tok["display_name"] = name
+            self.store.save(self._tok)
+            self._changed()
+        return {"id": d.get("id"), "display_name": name, "image": pick_image(d.get("images"))}
+
+    async def playlists(self, offset: int = 0) -> dict:
+        d = await self._get("playlists", "/me/playlists", {"limit": PAGE, "offset": offset})
+        return page(d, compact_list(d.get("items")), offset)
+
+    async def playlist(self, pid: str) -> dict:
+        d = await self._get("playlist", f"/playlists/{self._id(pid)}", ttl=TTL_ITEM_S)
+        return header(d)
+
+    async def playlist_items(self, pid: str, offset: int = 0) -> dict:
+        d = await self._get("playlist_items", f"/playlists/{self._id(pid)}/items", {"limit": PAGE, "offset": offset}, ttl=TTL_ITEM_S)
+        return page(d, [c for c in (playlist_entry(e) for e in d.get("items") or []) if c], offset)
+
+    async def album(self, aid: str) -> dict:
+        d = await self._get("album", f"/albums/{self._id(aid)}", ttl=TTL_ITEM_S)
+        return header(d)
+
+    async def album_tracks(self, aid: str, offset: int = 0, image: str | None = None) -> dict:
+        d = await self._get("album_tracks", f"/albums/{self._id(aid)}/tracks", {"limit": PAGE, "offset": offset}, ttl=TTL_ITEM_S)
+        return page(d, compact_list(d.get("items"), image_fallback=image), offset)
+
+    async def artist(self, aid: str) -> dict:
+        d = await self._get("artist", f"/artists/{self._id(aid)}", ttl=TTL_ITEM_S)
+        return header(d)
+
+    async def artist_albums(self, aid: str, offset: int = 0) -> dict:
+        d = await self._get("artist_albums", f"/artists/{self._id(aid)}/albums",
+                            {"include_groups": "album,single", "limit": PAGE, "offset": offset}, ttl=TTL_ITEM_S)
+        return page(d, compact_list(d.get("items")), offset)
+
+    async def saved_tracks(self, offset: int = 0) -> dict:
+        d = await self._get("saved_tracks", "/me/tracks", {"limit": PAGE, "offset": offset})
+        return page(d, [c for c in (compact(e.get("track")) for e in d.get("items") or []) if c], offset)
+
+    async def saved_albums(self, offset: int = 0) -> dict:
+        d = await self._optional("saved_albums", "/me/albums", {"limit": PAGE, "offset": offset})
+        if d is None:
+            return {"items": [], "total": 0, "offset": offset, "next_offset": None}
+        return page(d, [c for c in (compact(e.get("album")) for e in d.get("items") or []) if c], offset)
+
+    async def followed_artists(self, after: str | None = None) -> dict:
+        d = await self._optional("followed_artists", "/me/following", {"type": "artist", "limit": PAGE, "after": after})
+        if d is None:
+            return {"items": [], "total": 0, "next_after": None}
+        a = d.get("artists") or {}
+        items = compact_list(a.get("items"))
+        nxt = (a.get("cursors") or {}).get("after") if a.get("next") else None
+        return {"items": items, "total": a.get("total", len(items)), "next_after": nxt}
+
+    async def recently_played(self) -> dict:
+        """Tracks, newest first, with `played_at` and the `context` uri they were played from."""
+        d = await self._get("recently_played", "/me/player/recently-played", {"limit": PAGE})
+        items = []
+        for e in d.get("items") or []:
+            c = compact(e.get("track"))
+            if c:
+                c["played_at"] = e.get("played_at")
+                c["context_uri"] = (e.get("context") or {}).get("uri")
+                items.append(c)
+        return {"items": items, "total": len(items), "offset": 0, "next_offset": None}
+
+    async def recent_contexts(self, limit: int = 10, lookups: int = 6) -> list[dict]:
+        """Recently played, deduplicated by context (album/playlist/artist, else the track's album)."""
+        d = await self._get("recently_played", "/me/player/recently-played", {"limit": PAGE})
+        seen: dict[str, dict | None] = {}
+        for e in d.get("items") or []:
+            key = recent_context_key(e)
+            if not key or key[1] in seen or len(seen) >= limit:
+                continue
+            ctype, uri = key
+            if ctype == "album":
+                seen[uri] = compact((e.get("track") or {}).get("album"))
+            else:
+                seen[uri] = {"uri": uri, "type": ctype, "id": uri.rsplit(":", 1)[-1]}     # resolved below
+        out = []
+        for uri, c in seen.items():
+            if c is not None and "name" not in c and lookups > 0:
+                lookups -= 1
+                try:
+                    c = header(await self._get(c["type"], f"/{c['type']}s/{self._id(c['id'])}", ttl=TTL_ITEM_S))
+                except SpotifyApiError as e:
+                    log.info("spotify: could not resolve recent context %s: %s", uri, e)
+                    c = None
+            if c and "name" in c:
+                out.append(c)
+        return out
+
+    async def search(self, q: str, types: list[str] | tuple[str, ...] | None = None, offset: int = 0) -> dict:
+        types = [t for t in (types or SEARCH_TYPES) if t in SEARCH_TYPES] or list(SEARCH_TYPES)
+        if not q or not q.strip():
+            return {t + "s": {"items": [], "total": 0, "offset": offset, "next_offset": None} for t in types}
+        d = await self._get("search", "/search", {"q": q.strip(), "type": ",".join(types), "limit": SEARCH_LIMIT, "offset": offset})
+        out = {}
+        for t in types:
+            sec = d.get(t + "s") or {}
+            out[t + "s"] = page(sec, compact_list(sec.get("items")), offset)
+        return out
+
+    async def home(self) -> dict:
+        sections = []
+        try:
+            recent = await self.recent_contexts()
+        except SpotifyApiError as e:
+            log.info("spotify home: recent failed: %s", e)
+            recent = []
+        if recent:
+            sections.append({"id": "recent", "title": "RECENTLY PLAYED", "items": recent})
+        pl = await self.playlists(0)
+        sections.append({"id": "playlists", "title": "YOUR PLAYLISTS", "items": pl["items"], "total": pl["total"]})
+        sa = await self.saved_albums(0)
+        if "saved_albums" not in self.unavailable and sa["items"]:
+            sections.append({"id": "saved_albums", "title": "SAVED ALBUMS", "items": sa["items"], "total": sa["total"]})
+        return {"what": "home", "sections": sections}
+
+    async def browse(self, what: str, id: str | None = None, offset: int = 0, q: str | None = None,
+                     types: list[str] | None = None, after: str | None = None) -> dict:
+        offset = max(0, int(offset or 0))
+        if not self.signed_in:
+            raise NotSignedIn("not signed in to Spotify")
+        if what == "home":
+            out = await self.home()
+        elif what == "playlists":
+            out = {"what": what, **await self.playlists(offset)}
+        elif what == "playlist":
+            out = {"what": what, "header": await self.playlist(id), **await self.playlist_items(id, offset)}
+        elif what == "album":
+            hdr = await self.album(id)
+            out = {"what": what, "header": hdr, **await self.album_tracks(id, offset, image=hdr.get("image"))}
+        elif what == "artist":
+            out = {"what": what, "header": await self.artist(id), **await self.artist_albums(id, offset)}
+        elif what == "saved_tracks":
+            out = {"what": what, **await self.saved_tracks(offset)}
+        elif what == "saved_albums":
+            out = {"what": what, **await self.saved_albums(offset)}
+        elif what == "artists":
+            out = {"what": what, **await self.followed_artists(after)}
+        elif what == "recent":
+            out = {"what": what, **await self.recently_played()}
+        elif what == "search":
+            out = {"what": what, "q": q or "", "results": await self.search(q or "", types, offset)}
+        else:
+            raise SpotifyApiError(f"unknown browse target {what!r}")
+        out["unavailable"] = sorted(self.unavailable)
+        return out
+
+    async def probe(self) -> dict[str, int | str]:
+        """Call each endpoint once (first page, tiny) and report the HTTP status; for `--probe`."""
+        res: dict[str, int | str] = {}
+
+        async def one(name: str, coro):
+            try:
+                await coro
+                res[name] = 200
+            except SpotifyApiError as e:
+                res[name] = e.status or str(e)
+        await one("me", self.me())
+        pl = None
+        try:
+            pl = await self.playlists(0)
+            res["playlists"] = 200
+        except SpotifyApiError as e:
+            res["playlists"] = e.status or str(e)
+        if pl and pl["items"]:
+            await one("playlist", self.playlist(pl["items"][0]["id"]))
+            await one("playlist_items", self.playlist_items(pl["items"][0]["id"]))
+        await one("saved_tracks", self.saved_tracks(0))
+        sa = await self.saved_albums(0)
+        res["saved_albums"] = self.endpoint_status.get("saved_albums", "n/a")
+        await one("followed_artists", self.followed_artists())
+        res["followed_artists"] = self.endpoint_status.get("followed_artists", "n/a")
+        await one("recently_played", self.recently_played())
+        await one("search", self.search("a", ["track"]))
+        album = sa["items"][0]["id"] if sa["items"] else None
+        artist_id = None
+        if not album:
+            try:
+                s = await self.search("a", ["album", "artist"])
+                album = (s["albums"]["items"] or [{}])[0].get("id")
+                artist_id = (s["artists"]["items"] or [{}])[0].get("id")
+            except SpotifyApiError:
+                pass
+        if album:
+            await one("album", self.album(album))
+            await one("album_tracks", self.album_tracks(album))
+        if artist_id:
+            await one("artist", self.artist(artist_id))
+            await one("artist_albums", self.artist_albums(artist_id))
+        return res
+
+
+def _main() -> None:
+    import argparse
+    ap = argparse.ArgumentParser(prog="python -m amber.backend.spotify_api")
+    ap.add_argument("--probe", action="store_true", help="print the HTTP status of each Web API endpoint (needs a prior sign-in)")
+    args = ap.parse_args()
+    if not args.probe:
+        ap.error("nothing to do (use --probe)")
+
+    async def run() -> int:
+        api = SpotifyWeb()
+        try:
+            if not api.signed_in:
+                print("not signed in (SYS > SPOTIFY ACCOUNT > SIGN IN)")
+                return 1
+            for name, status in (await api.probe()).items():
+                print(f"{name:18} {status}")
+            return 0
+        finally:
+            await api.close()
+    raise SystemExit(asyncio.run(run()))
+
+
+if __name__ == "__main__":
+    _main()

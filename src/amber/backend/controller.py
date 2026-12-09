@@ -22,6 +22,8 @@ from amber.backend.camilla import AUX1, AUX2, AUX3
 from amber.backend.idle import IdleConfig, IdleMachine
 from amber.backend.mpd import empty_now
 from amber.backend.spotify import empty_spotify_now
+from amber.backend.browse import BrowseError, BrowseHub, NasProvider, SpotifyProvider, play_uri
+from amber.backend.spotify_api import SpotifyApiError, SpotifyWeb
 from amber.backend.volume import VolumeModel
 from amber.backend.wm import MockDesktop
 
@@ -73,8 +75,12 @@ class Controller:
                  throttle_s: float = 0.1, dsp_min_interval_s: float = 0.2, state_delay_s: float = 1.0,
                  persist_delay_s: float = 1.0, poweroff_step_timeout_s: float = POWEROFF_STEP_TIMEOUT_S,
                  poweroff: Callable[[], Any] | None = None, version: str | None = None, desktop: Any = None,
-                 spotify: Any = None):
+                 spotify: Any = None, spotify_web: SpotifyWeb | None = None):
         self.camilla, self.mpd = camilla, mpd
+        self.spotify_web = spotify_web or SpotifyWeb()      # Web API sign-in + browse data (not playback)
+        self.spotify_web.on_change = self._spotify_account_changed
+        self.login_close_delay_s = 1.5
+        self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web), "nas": NasProvider()})
         self.spotify = spotify                  # SoloistClient (or None: no Spotify)
         if spotify is not None:
             spotify.on_now, spotify.on_volume = self._on_spotify, self._on_spotify_volume
@@ -142,6 +148,13 @@ class Controller:
         await self.mpd.close()
         if self.spotify is not None:
             await self.spotify.close()
+        await self.spotify_web.close()
+
+    def _spotify_account_changed(self) -> None:
+        try:
+            self.changed()
+        except RuntimeError:                      # no running loop (sync callers in tests)
+            pass
 
     def _spawn(self, coro) -> None:
         t = asyncio.get_running_loop().create_task(coro)
@@ -173,6 +186,7 @@ class Controller:
             "standby": self.idle.standby,
             "services": {"camilladsp": bool(self.camilla.connected), "mpd": bool(self.mpd.connected), "bluetooth": False,
                          "spotify": bool(getattr(self.spotify, "connected", False))},
+            "spotify": {"signed_in": self.spotify_web.signed_in, "display_name": self.spotify_web.display_name},
             "hardware": {"dac_present": bool(cfg["hardware"]["dac_present"]),
                          "encoder": bool(getattr(self.inputs, "encoder", False)),
                          "headphone_detect": bool(getattr(self.inputs, "headphone_detect", False))},
@@ -583,18 +597,12 @@ class Controller:
             await self.spotify.send("seek", position_ms=int(position * 1000))
             return None
         if cmd == "spotify.play":
-            uri = a["uri"]
-            if not isinstance(uri, str) or not SPOTIFY_URI.match(uri):
-                raise CommandError(f"not a Spotify uri: {uri!r}")
-            sp = self.spotify
-            if sp is None or not sp.connected:
-                raise CommandError("Spotify (Soloist) is not connected")
-            if sp.logged_in is False:
-                raise CommandError("Spotify is not paired yet: choose this device in the Spotify app once")
-            await self.activity()
-            await self._select_source("spotify")
-            await sp.send("play", uri=uri)
+            await self._spotify_play(a["uri"])
             return None
+        if cmd in ("browse.open", "browse.search", "browse.play"):
+            return await self._browse_cmd(cmd, a)
+        if cmd.startswith("spotify.") and cmd != "spotify.play":
+            return await self._spotify_account_cmd(cmd, a)
         if cmd == "source.select":
             if a["source"] not in SOURCES:
                 raise CommandError(f"unknown source {a['source']!r}")
@@ -635,6 +643,82 @@ class Controller:
             await self.poweroff()
             return None
         raise CommandError(f"unknown command {cmd}")
+
+    async def _spotify_play(self, uri: Any) -> None:
+        if not isinstance(uri, str) or not SPOTIFY_URI.match(uri):
+            raise CommandError(f"not a Spotify uri: {uri!r}")
+        sp = self.spotify
+        if sp is None or not sp.connected:
+            raise CommandError("Spotify (Soloist) is not connected")
+        if sp.logged_in is False:
+            raise CommandError("Spotify is not paired yet: choose this device in the Spotify app once")
+        await self.activity()
+        await self._select_source("spotify")
+        await sp.send("play", uri=uri)
+
+    async def _browse_cmd(self, cmd: str, a: dict) -> Any:
+        try:
+            if cmd == "browse.open":
+                return await self.browse.open(a["path"], a.get("offset") or 0)
+            if cmd == "browse.search":
+                types = a.get("types")
+                if isinstance(types, str):
+                    types = [t for t in types.split(",") if t]
+                return await self.browse.search(a.get("q") or "", a.get("source") or "spotify", types, a.get("offset") or 0)
+            # browse.play: Soloist's `play` takes only a uri here (no context + start-track arguments are known), so
+            # from_item_id is accepted but a track inside an album/playlist plays on its own.
+            target = a.get("uri") or a.get("path")
+            if a.get("from_item_id"):
+                log.info("browse.play: playing the item itself (context start offset is not supported by Soloist commands we know)")
+                target = a.get("from_item_id")
+            await self._spotify_play(play_uri(target))
+            return None
+        except (SpotifyApiError, BrowseError) as e:
+            raise CommandError(str(e)) from e
+
+    async def _spotify_account_cmd(self, cmd: str, a: dict) -> Any:
+        web = self.spotify_web
+        if cmd == "spotify.auth_status":
+            if web.signed_in and not web.display_name:
+                try:
+                    await web.me()
+                except SpotifyApiError as e:
+                    log.info("spotify.auth_status: /me failed: %s", e)
+            return web.status()
+        if cmd == "spotify.login":
+            try:
+                web.config()                       # fail early with a readable message when spotify.env is missing
+            except SpotifyApiError as e:
+                raise CommandError(str(e)) from e
+            await self.activity()
+            await self._desktop("close_login")      # a stale sign-in window would only be focused, not reloaded
+            if not await self._desktop("open_login"):
+                self.toast("SIGN-IN WINDOW DID NOT OPEN")
+            return None
+        if cmd == "spotify.logout":
+            web.logout()
+            self.toast("SPOTIFY SIGNED OUT")
+            return None
+        raise CommandError(f"unknown command {cmd}")
+
+    async def spotify_callback(self, state: str | None, code: str | None, error: str | None) -> tuple[bool, str]:
+        """The OAuth redirect landed on /spotify/callback. Returns (ok, message for the page); then closes the window."""
+        try:
+            if error:
+                raise SpotifyApiError(f"Spotify said: {error}")
+            await self.spotify_web.finish_login(state, code)
+            ok, msg = True, "Signed in"
+        except SpotifyApiError as e:
+            log.warning("spotify sign-in failed: %s", e)
+            ok, msg = False, str(e)
+        self.toast("SPOTIFY SIGNED IN" if ok else "SPOTIFY SIGN-IN FAILED")
+        self._spawn(self._after_login(ok))
+        return ok, msg
+
+    async def _after_login(self, ok: bool) -> None:
+        await asyncio.sleep(self.login_close_delay_s if ok else self.login_close_delay_s * 4)      # let the page render its message first
+        await self._desktop("close_login")
+        await self.app_home()
 
     async def _bounded(self, what: str, coro) -> None:
         """Poweroff steps are best effort: a failure or a hang must not stop the power-off."""

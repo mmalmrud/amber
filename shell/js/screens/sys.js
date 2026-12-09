@@ -13,11 +13,21 @@ function menu(ctx, items) {
     ['ROOM CORRECTION', 'WIZARD', 'room'], ['OUTPUT MODE', s.output.label, 'output'], ['AUDIO SETTINGS', 'FORMAT · LIMITS', 'audio'],
     ['DISPLAY & IDLE', 'GLOW · TIMERS', 'display'], ['NETWORK', 'WI-FI · NAS', 'network'], ['POWER DOWN', '', 'poweroff'],
   ];
-  return h('div', { class: 'stack' }, entries.map(([name, sub, to]) => {
+  const rows = entries.map(([name, sub, to]) => {
     const go = () => ctx.go('sys', to);
     const r = h('button', { class: 'row tall pad', onclick: go }, h('span', {}, '> ' + name), h('span', { class: 'd' }, sub));
     items.push({ el: r, kind: 'press', activate: go }); return r;
-  }));
+  });
+  return h('div', { class: 'stack' }, rows, spotifyRow(ctx, items));
+}
+// SPOTIFY ACCOUNT: Web API sign-in (browse data only; playback runs through Soloist).
+function spotifyRow(ctx, items) {
+  const sp = store.state.spotify || { signed_in: false, display_name: null };
+  const act = () => ctx.cmd(sp.signed_in ? 'spotify.logout' : 'spotify.login').catch(e => ctx.toast('ERR ' + e.message));
+  const b = h('button', { class: 'btn', onclick: act }, sp.signed_in ? 'SIGN OUT' : 'SIGN IN');
+  items.push({ el: b, kind: 'press', activate: act });
+  const who = sp.signed_in ? (sp.display_name || 'SIGNED IN').toUpperCase() : 'NOT SIGNED IN';
+  return h('div', { class: 'row tall pad' }, h('span', {}, 'SPOTIFY ACCOUNT'), h('span', { class: 'd' }, who), b);
 }
 function placeholder(ctx, items, title, msg) {
   return h('div', {}, subhead(ctx, items, title), h('div', { class: 'center' }, h('div', {}, msg), h('div', { class: 'd' }, 'NOT AVAILABLE YET')));
@@ -58,7 +68,7 @@ function poweroff(ctx, items) {
 
 export function createSys(ctx, route) {
   return {
-    sig: () => store.state ? JSON.stringify([route.sub, store.state.output, store.settings.values, Object.keys(store.settings.schema).length]) : '',
+    sig: () => store.state ? JSON.stringify([route.sub, store.state.output, store.state.spotify, store.settings.values, Object.keys(store.settings.schema).length]) : '',
     build(items) {
       if (!store.state) return h('div');
       switch (route.sub) {

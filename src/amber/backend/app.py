@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import json
+import html
 import logging
 
 from aiohttp import WSMsgType, web
 
 from amber import paths
 from amber.backend.controller import Client, CommandError, Controller
+from amber.backend.spotify_api import SpotifyApiError
 
 log = logging.getLogger("amber.app")
 CTRL = web.AppKey("controller", Controller)
@@ -89,6 +91,30 @@ async def api_app(request: web.Request) -> web.Response:
         return web.Response(status=404, text="unknown app", headers=_cors(origin))
     keys = ("filter", "zoom", "zoom_mode", "osk_on_focus")
     return web.json_response({k: spec[k] for k in keys if k in spec}, headers=_cors(origin))
+
+
+PAGE_CSS = ("body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#000;"
+            "color:#ffb000;font:28px/1.4 monospace;text-align:center}small{display:block;color:#a06a00;font-size:18px;margin-top:12px}")
+
+
+def _page(title: str, detail: str = "") -> web.Response:
+    body = f"<!doctype html><meta charset=utf-8><title>amber</title><style>{PAGE_CSS}</style><div>{html.escape(title)}" \
+           f"<small>{html.escape(detail)}</small></div><script>setTimeout(()=>window.close(),2500)</script>"
+    return web.Response(text=body, content_type="text/html", headers={"Cache-Control": "no-store"})
+
+
+async def spotify_login(request: web.Request) -> web.Response:
+    try:
+        url = request.app[CTRL].spotify_web.begin_login()
+    except SpotifyApiError as e:
+        return _page("Sign-in unavailable", str(e))
+    raise web.HTTPFound(url)
+
+
+async def spotify_callback(request: web.Request) -> web.Response:
+    q = request.query
+    ok, msg = await request.app[CTRL].spotify_callback(q.get("state"), q.get("code"), q.get("error"))
+    return _page("Signed in — returning…") if ok else _page("Sign-in failed", msg)
 
 
 async def cal(request: web.Request) -> web.Response:
@@ -175,6 +201,8 @@ def create_app(ctrl: Controller, *, mock: bool = False, allowed_origins: tuple =
     app.router.add_get("/api/state", api_state)
     app.router.add_get("/api/settings", api_settings)
     app.router.add_get("/ws", ws_handler)
+    app.router.add_get("/spotify/login", spotify_login)
+    app.router.add_get("/spotify/callback", spotify_callback)
     app.router.add_post("/api/cmd", api_cmd)
     app.router.add_get("/api/apps/{app}", api_app)
     app.router.add_route("OPTIONS", "/api/cmd", ext_preflight)

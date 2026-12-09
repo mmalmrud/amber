@@ -48,6 +48,17 @@ Volume: Soloist is kept at 100 %; volume is applied in CamillaDSP. Moving the vo
 the DSP volume (`dB = min + (max - min) * (percent/100)^0.5` within the current output's limits) and Soloist is set back to
 100 %. The default sample rate is 44100 Hz (`audio.sample_rate`) so Spotify lossless and CD rips are not resampled.
 
+### Spotify browsing: Web API sign-in (S2)
+
+Browsing and library data come from the Spotify Web API (Authorization Code with PKCE, no client secret); playback stays with Soloist.
+
+1. In your Spotify developer app (<https://developer.spotify.com/dashboard>) add the redirect URI `http://127.0.0.1:8080/spotify/callback`.
+2. On the Pi create `~/amber/data/secrets/spotify.env` (mode 600, gitignored) with
+   `SPOTIFY_CLIENT_ID=<your client id>` and `SPOTIFY_REDIRECT_URI=http://127.0.0.1:8080/spotify/callback`; restart `amber-backend`.
+3. SYS > SPOTIFY ACCOUNT > SIGN IN opens the Spotify login on the panel; log in and accept. The window closes and the shell returns.
+   Tokens are stored in `data/secrets/spotify-token.json` (mode 600). SIGN OUT deletes that file.
+4. Check which endpoints your Development Mode app may use: `cd ~/amber && PYTHONPATH=src .venv/bin/python -m amber.backend.spotify_api --probe`.
+
 The old Chromium web player is still in the code: set `apps.spotify.mode` to `"webplayer"` (default `"soloist"`). Notes for it:
 tap the login fields; the on-screen
 keyboard appears (or use the KBD button in the header, or the small handle on the left edge of the Spotify page, which expands to KBD and HOME for 4 s). Log in once, the

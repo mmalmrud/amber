@@ -1,0 +1,147 @@
+"""Source-agnostic browse data for the shell's single browser (Spotify now, NAS/MPD in S3).
+
+Provider interface (one per source, selected by the path's namespace, the text before the first ":"):
+    async def browse(path: str, offset: int = 0) -> Page
+    async def search(q: str, types: list[str], offset: int = 0) -> Page
+Page = {"title", "items": [Item], "next_offset": int|None, "sections"?: [{"title", "items"}], "unavailable"?: [str], "header"?: Item}
+Item = {"id", "uri", "type": album|playlist|artist|track|folder|section, "name", "subtitle", "image", "duration_ms",
+        "browsable", "playable"}
+Paths: "spotify:home", "spotify:playlists", "spotify:playlist:<id>", "spotify:album:<id>", "spotify:artist:<id>",
+"spotify:saved_tracks", "spotify:saved_albums", "spotify:artists", "spotify:recent", "spotify:search?q=..&types=track,album";
+later "nas:artists", "nas:artist:<name>", "nas:album:<artist>/<album>", "nas:dir:<path>".
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Protocol
+from urllib.parse import parse_qs
+
+from amber.backend.spotify_api import SEARCH_TYPES, SpotifyApiError, SpotifyWeb
+
+BROWSABLE = ("album", "playlist", "artist", "folder")
+PLAYABLE = ("album", "playlist", "artist", "track")
+_SP_PATH = re.compile(r"^spotify:(playlist|album|artist):([A-Za-z0-9]{1,64})$")
+
+
+class BrowseError(Exception):
+    pass
+
+
+class BrowseProvider(Protocol):
+    async def browse(self, path: str, offset: int = 0) -> dict: ...
+    async def search(self, q: str, types: list[str], offset: int = 0) -> dict: ...
+
+
+def make_item(c: dict) -> dict | None:
+    """Spotify compact item -> shared Item (episodes show up as tracks; shows and unknown types are dropped)."""
+    t = "track" if c.get("type") == "episode" else c.get("type")
+    if t not in ("album", "playlist", "artist", "track"):
+        return None
+    return {"id": c["uri"], "uri": c["uri"], "type": t, "name": c.get("name", ""), "subtitle": c.get("subtitle", ""),
+            "image": c.get("image"), "duration_ms": c.get("duration_ms"), "browsable": t in BROWSABLE, "playable": t in PLAYABLE}
+
+
+def make_items(cs: list[dict] | None) -> list[dict]:
+    return [i for i in (make_item(c) for c in (cs or [])) if i]
+
+
+def make_page(title: str, items: list[dict] | None = None, next_offset: int | None = None, **extra: Any) -> dict:
+    return {"title": title, "items": items or [], "next_offset": next_offset, **{k: v for k, v in extra.items() if v is not None}}
+
+
+class SpotifyProvider:
+    TITLES = {"home": "SPOTIFY", "playlists": "PLAYLISTS", "saved_tracks": "LIKED SONGS", "saved_albums": "SAVED ALBUMS",
+              "artists": "FOLLOWED ARTISTS", "recent": "RECENTLY PLAYED"}
+
+    def __init__(self, web: SpotifyWeb):
+        self.web = web
+        self._cursors: dict[int, str] = {}            # followed artists are cursor-paged: map our offset -> `after`
+
+    @staticmethod
+    def parse(path: str) -> tuple[str, str | None, dict]:
+        """'spotify:album:ID' -> ('album', 'ID', {}); 'spotify:search?q=x&types=a,b' -> ('search', None, {q, types})."""
+        if not path.startswith("spotify:"):
+            raise BrowseError(f"not a Spotify path: {path!r}")
+        rest, _, query = path[len("spotify:"):].partition("?")
+        what, _, ident = rest.partition(":")
+        return what, ident or None, {k: v[0] for k, v in parse_qs(query).items()}
+
+    async def browse(self, path: str, offset: int = 0) -> dict:
+        what, ident, q = self.parse(path)
+        if what == "search":
+            return await self.search(q.get("q", ""), [t for t in q.get("types", "").split(",") if t], offset)
+        if what in ("playlist", "album", "artist") and not ident:
+            raise BrowseError(f"{path!r} needs an id")
+        after = None
+        if what == "artists" and offset:
+            after = self._cursors.get(offset)
+            if after is None:
+                offset = 0
+        r = await self.web.browse(what, ident, offset, after=after)
+        unavailable = r.get("unavailable") or None
+        if what == "home":
+            secs = [{"title": s["title"], "items": make_items(s["items"])} for s in r["sections"]]
+            return make_page(self.TITLES["home"], [], None, sections=secs, unavailable=unavailable)
+        nxt = r.get("next_offset")
+        if what == "artists":
+            items = make_items(r["items"])
+            if r.get("next_after"):
+                nxt = offset + len(items)
+                self._cursors[nxt] = r["next_after"]
+        else:
+            items = make_items(r["items"])
+        hdr = make_item(r["header"]) if r.get("header") else None
+        title = hdr["name"] if hdr else self.TITLES.get(what, what.upper())
+        return make_page(title, items, nxt, header=hdr, unavailable=unavailable)
+
+    async def search(self, q: str, types: list[str], offset: int = 0) -> dict:
+        types = [t for t in types if t in SEARCH_TYPES] or list(SEARCH_TYPES)
+        res = await self.web.search(q, types, offset)
+        secs = [{"title": t.upper() + "S", "items": make_items(res[t + "s"]["items"])} for t in types]
+        more = any(res[t + "s"]["next_offset"] is not None for t in types)
+        title = "SEARCH: " + q.strip().upper() if q.strip() else "SEARCH"
+        nxt = offset + 10 if more else None
+        if len(types) == 1:
+            return make_page(title, secs[0]["items"], nxt)
+        return make_page(title, [], nxt, sections=[s for s in secs if s["items"]])
+
+
+class NasProvider:
+    """Stub: built in S3 against MPD (paths "nas:artists", "nas:artist:<name>", "nas:album:<artist>/<album>", "nas:dir:<path>")."""
+
+    async def browse(self, path: str, offset: int = 0) -> dict:
+        return make_page("NAS", [], None)
+
+    async def search(self, q: str, types: list[str], offset: int = 0) -> dict:
+        return make_page("NAS SEARCH", [], None)
+
+
+class BrowseHub:
+    def __init__(self, providers: dict[str, BrowseProvider]):
+        self.providers = providers
+
+    def _provider(self, source: str) -> BrowseProvider:
+        p = self.providers.get(source)
+        if p is None:
+            raise BrowseError(f"unknown browse source {source!r}")
+        return p
+
+    async def open(self, path: str, offset: int = 0) -> dict:
+        if not isinstance(path, str) or ":" not in path:
+            raise BrowseError(f"bad browse path {path!r}")
+        return await self._provider(path.split(":", 1)[0]).browse(path, max(0, int(offset or 0)))
+
+    async def search(self, q: str, source: str, types: list[str] | None = None, offset: int = 0) -> dict:
+        return await self._provider(source).search(q or "", list(types or []), max(0, int(offset or 0)))
+
+
+def play_uri(path_or_uri: str) -> str:
+    """The Spotify uri to hand to Soloist for a browse path/uri (nas:* arrives in S3)."""
+    if isinstance(path_or_uri, str) and path_or_uri.startswith("nas:"):
+        raise BrowseError("NAS playback arrives in S3")
+    if not isinstance(path_or_uri, str) or not re.match(r"^spotify:[a-z]+(:[A-Za-z0-9_.-]+)+$", path_or_uri):
+        raise BrowseError(f"not playable: {path_or_uri!r}")
+    return path_or_uri
+
+
+__all__ = ["BrowseHub", "SpotifyProvider", "NasProvider", "BrowseError", "SpotifyApiError", "play_uri", "make_item", "make_page"]

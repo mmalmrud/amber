@@ -160,6 +160,10 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `transport.toggle` / `.play` / `.pause` / `.next` / `.prev` | | current source (MPD, or Soloist when the source is `spotify`) |
 | `transport.seek` | `{position}` (s) | Spotify only |
 | `spotify.play` | `{uri}` | `spotify:track|album|playlist|episode:<id>` via Soloist; selects source `spotify` (for browse screens) |
+| `spotify.auth_status` / `spotify.login` / `spotify.logout` | | Web API account: `{signed_in, display_name, scopes, unavailable, endpoints}`; login opens the sign-in window on the panel; logout deletes the token file |
+| `browse.open` | `{path, offset?}` | shared browser page `{title, items, next_offset, sections?, header?, unavailable?}`, see Browse below |
+| `browse.search` | `{q, source: spotify\|nas, types?, offset?}` | same Page shape |
+| `browse.play` | `{path or uri, from_item_id?}` | Spotify: Soloist `play {uri}`; `from_item_id` (a track inside a context) plays that track alone, since no context+start-track argument of Soloist is known |
 | `source.select` | `{source}` | `nas` / `spotify` / `bluetooth` / `youtube` |
 | `settings.set` | `{key, value}` | origin `ui`; reply result = apply level |
 | `dsp.bypass` | `{on}` | level-matched bypass |
@@ -183,6 +187,7 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
   "dsp": {"bypass":false,"preset":"flat","clipped":false,"headroom_db":0.0,"state":"running"},
   "display": {"power":"on"},
   "standby": false,
+  "spotify": {"signed_in":false,"display_name":null},
   "services": {"camilladsp":true,"mpd":false,"bluetooth":false,"spotify":false},
   "hardware": {"dac_present":false,"encoder":false,"headphone_detect":false}
 }
@@ -272,3 +277,28 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
   (no header is fine: local tools). The backend binds to 127.0.0.1 by default.
 - **TODO (milestone 5):** `/cal` must get its own LAN listener (separate aiohttp site/app, only open during the upload
   window, no `/ws`, no `/api`). Do not bind the main app to the LAN to make it work.
+
+
+## Spotify Web API and browse (milestone S2)
+
+- **Module** `backend/spotify_api.py` (`SpotifyWeb`): PKCE (S256) sign-in, token refresh and a small read-only aiohttp client.
+  No client secret. `data/secrets/spotify.env` holds `SPOTIFY_CLIENT_ID` and `SPOTIFY_REDIRECT_URI`
+  (`http://127.0.0.1:8080/spotify/callback`, registered in the developer app). Scopes: user-library-read, playlist-read-private,
+  playlist-read-collaborative, user-read-recently-played, user-follow-read, user-read-playback-state.
+- **Sign-in**: SYS > SPOTIFY ACCOUNT (or `spotify.login`) closes any stale window and opens a Chromium `--app` window for
+  `http://127.0.0.1:8080/spotify/login` (`apps.spotify_login`, app_id `chrome-127.0.0.1__spotify_login-*`; `apps.shell.app_id`
+  was tightened to `^chrome-127\.0\.0\.1__-` so the two are never confused). `/spotify/login` makes verifier + state (memory only,
+  10 min, one-shot) and 302s to accounts.spotify.com; `/spotify/callback` validates state, exchanges the code, stores tokens,
+  shows "Signed in — returning…" and the backend closes that window and focuses the shell.
+- **Tokens**: `data/secrets/spotify-token.json` (mode 600, atomic write): access_token, refresh_token, expires_at, scope (plus the
+  display name). Refreshed 60 s before expiry and once on a 401; a rejected refresh token signs out. Tokens, codes and the verifier
+  are never logged.
+- **Limits (Development Mode, Feb 2026 rules)**: search limit max 10 (paged by offset), `/playlists/{id}/items` (not `/tracks`);
+  removed: browse/new-releases/categories, artist top-tracks, multi-get albums/artists, users/{id}/playlists. 429 responses wait for
+  `Retry-After` (capped at 30 s, 3 retries). TTL cache: 60 s for library lists, recent and search, 10 min for albums, playlists, artists.
+  `/me/albums` and `/me/following` may answer 403/404: they return empty lists, are noted in `status()["unavailable"]` and in every
+  browse Page's `unavailable`, so the UI can hide those sections. `python -m amber.backend.spotify_api --probe` prints each endpoint's status.
+- **Browse layer** `backend/browse.py`: provider interface `browse(path, offset)` / `search(q, types, offset)` returning Pages of
+  Items (`id, uri, type, name, subtitle, image, duration_ms, browsable, playable`). Paths are namespaced (`spotify:home`,
+  `spotify:playlist:<id>`, `spotify:album:<id>`, `spotify:artist:<id>`, `spotify:saved_tracks|saved_albums|artists|recent|playlists`,
+  `spotify:search?q=&types=`). `SpotifyProvider` is built on `SpotifyWeb`; `NasProvider` is a stub for S3 (MPD, `nas:*` paths).

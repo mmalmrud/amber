@@ -283,7 +283,11 @@
     "user_agent": "mobile",
     "extension_id": "ggfldpaebcoockdlebljbhbnhajlcegj",
     "shell": {
-      "app_id": "^chrome-127\\.0\\.0\\.1__"
+      "app_id": "^chrome-127\\.0\\.0\\.1__-"
+    },
+    "spotify_login": {
+      "url": "http://127.0.0.1:8080/spotify/login",
+      "app_id": "^chrome-127\\.0\\.0\\.1__spotify_login-"
     },
     "spotify": {
       "mode": "soloist",

@@ -181,6 +181,18 @@ class Desktop:
         cmd = f"{tilde(a['launcher'])} --app={spec['url']}"
         return await self.sway.launch(cmd, spec["app_id"], APP_WS)
 
+    async def open_login(self) -> bool:
+        """Spotify Web API sign-in: an app window on the panel; the page redirects to accounts.spotify.com and back."""
+        a = self.cfg()["apps"]
+        spec = a["spotify_login"]
+        return await self.sway.launch(f"{tilde(a['launcher'])} --app={spec['url']}", spec["app_id"], APP_WS)
+
+    async def close_login(self) -> bool:
+        found = await self.sway.windows(self.cfg()["apps"]["spotify_login"]["app_id"])
+        for w in found:
+            await self.sway.msg(f"[con_id={w['con_id']}] kill")
+        return bool(found)
+
     async def home(self) -> bool:
         await self.osk("hide")
         ok = await self.sway.focus_window(self.cfg()["apps"]["shell"]["app_id"], SHELL_WS)
@@ -199,6 +211,14 @@ class MockDesktop:
     async def launch(self, app: str) -> bool:
         self.calls.append(("launch", app))
         log.info("mock-hw: would launch %s", app)
+        return True
+
+    async def open_login(self) -> bool:
+        self.calls.append(("open_login",))
+        return True
+
+    async def close_login(self) -> bool:
+        self.calls.append(("close_login",))
         return True
 
     async def home(self) -> bool:

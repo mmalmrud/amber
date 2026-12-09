@@ -65,7 +65,7 @@ export function createMock(store) {
     volume: { db: -30, min_db: -80, max_db: -6, muted: false, output: 'speakers' },
     output: { mode: 'sub_mono', headphones: false, label: LABEL.sub_mono },
     dsp: { bypass: false, preset: 'custom', clipped: false, headroom_db: -3, state: 'running' },
-    display: { power: 'on' }, standby: false,
+    display: { power: 'on' }, standby: false, spotify: { signed_in: false, display_name: null },
     services: { camilladsp: true, mpd: true, bluetooth: false }, hardware: { dac_present: false, encoder: false, headphone_detect: false },
   };
   const settings = { schema: SCHEMA, values: structuredClone(VALUES) };
@@ -84,6 +84,8 @@ export function createMock(store) {
   const setPath = (key, v) => { let o = settings.values; const p = key.split('.'); for (const k of p.slice(0, -1)) o = o[k] ??= {}; o[p.at(-1)] = v; };
 
   const handlers = {
+    'spotify.login': () => { st.spotify = { signed_in: true, display_name: 'Mock User' }; push(); },
+    'spotify.logout': () => { st.spotify = { signed_in: false, display_name: null }; push(); },
     'volume.set': a => { st.volume.db = Math.max(st.volume.min_db, Math.min(st.volume.max_db, a.db)); vol(); push(); },
     'volume.step': a => { handlers['volume.set']({ db: st.volume.db + a.steps }); },
     'volume.mute': a => { st.volume.muted = !!a.on; vol(); push(); },

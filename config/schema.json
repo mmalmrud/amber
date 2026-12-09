@@ -523,6 +523,18 @@
       "apply": "restart",
       "label": "sway app_id regex of the shell window"
     },
+    "apps.spotify_login.url": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "label": "Spotify Web API sign-in page (opened in an app window on the panel)"
+    },
+    "apps.spotify_login.app_id": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "label": "sign-in window app_id regex"
+    },
     "apps.spotify.url": {
       "type": "string",
       "ui": false,
