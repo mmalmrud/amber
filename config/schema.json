@@ -429,6 +429,32 @@
       "apply": "restart",
       "label": "DAC channel map (zero-based)"
     },
+    "hardware.test_output.enabled": {
+      "type": "bool",
+      "ui": false,
+      "apply": "restart",
+      "label": "Analog loopback test output (only without DAC)"
+    },
+    "hardware.test_output.device": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "label": "Test output ALSA device"
+    },
+    "hardware.test_output.pair": {
+      "type": "enum",
+      "values": ["mains", "vu", "sub", "headphones"],
+      "ui": false,
+      "apply": "restart",
+      "label": "Test output pair"
+    },
+    "hardware.test_output.format": {
+      "type": "enum",
+      "values": ["S16LE", "S32LE"],
+      "ui": false,
+      "apply": "restart",
+      "label": "Test output sample format"
+    },
     "hardware.gpio.encoder_a": {
       "type": "int",
       "ui": false,

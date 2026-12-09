@@ -264,6 +264,12 @@
         7
       ]
     },
+    "test_output": {
+      "enabled": false,
+      "device": "hdmi:CARD=vc4hdmi0,DEV=0",
+      "pair": "mains",
+      "format": "S16LE"
+    },
     "gpio": {
       "encoder_a": 17,
       "encoder_b": 27,

@@ -31,6 +31,9 @@ report instead of silently diverging.
   CamillaDSP's playback device is `type: File` writing to `/dev/null`, so the whole chain runs and
   CamillaDSP reports levels. When true, playback is ALSA `hardware.dac_device` (default
   `hw:sndrpihifiberry`), 8 channels.
+  Analog loopback rig (no DAC): `hardware.test_output.{enabled,device,pair,format}` makes playback a
+  2-channel ALSA device (default `hdmi:CARD=vc4hdmi0,DEV=0`) fed by a final 8->2 mixer that selects one
+  pair; the 8-channel processing is unchanged. See `tools/measure/README.md`.
 - **CamillaDSP:** v3.x pinned release binary (aarch64) in `deps/binaries.json`, installed to
   `/usr/local/bin/camilladsp`. Websocket on `127.0.0.1:1234`. Started with
   `-p 1234 -a 127.0.0.1 -s {{AMBER_ROOT}}/data/camilladsp-statefile.yml`; the statefile points

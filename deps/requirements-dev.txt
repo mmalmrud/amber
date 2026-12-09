@@ -6,3 +6,6 @@ pytest-asyncio==1.5.0
 #   pip install playwright && playwright install chromium
 # If the download is blocked, point AMBER_CHROME at an installed Chrome/Chromium binary.
 # playwright
+# tools/measure (loopback measurement; matplotlib is optional, only for --plot)
+numpy
+scipy

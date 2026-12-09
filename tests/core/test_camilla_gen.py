@@ -272,3 +272,58 @@ def test_rate_adjust_and_resampler(cfg):
     d = g.render(mod(cfg, hardware__dac_present=True), "sub_off")["devices"]
     assert d["playback"]["type"] == "Alsa" and d["enable_rate_adjust"] is True and d["resampler"] is None
     assert g._resampler({"resampler": "high"}, 44100, 48000) == {"type": "AsyncSinc", "profile": "Accurate"}
+
+
+# ------------------------------------------------------------------ analog loopback test output
+
+def with_test_output(cfg, **kw):
+    c = copy.deepcopy(cfg)
+    c["hardware"]["test_output"].update(enabled=True, **kw)
+    return c
+
+
+def test_test_output_off_by_default(cfg):
+    conf = g.render(cfg, "sub_off")
+    assert conf["devices"]["playback"]["type"] == "File"
+    assert "test_out" not in conf["mixers"]
+
+
+@pytest.mark.parametrize("pair,chs", [("mains", [0, 1]), ("vu", [2, 3]), ("sub", [4, 5]), ("headphones", [6, 7])])
+def test_test_output_selects_pair(cfg, pair, chs):
+    conf = g.render(with_test_output(cfg, pair=pair), "sub_stereo")
+    pb = conf["devices"]["playback"]
+    assert pb == {"type": "Alsa", "channels": 2, "device": "hdmi:CARD=vc4hdmi0,DEV=0", "format": "S16LE"}
+    m = conf["mixers"]["test_out"]
+    assert m["channels"] == {"in": 8, "out": 2}
+    assert [mp["sources"][0]["channel"] for mp in m["mapping"]] == chs
+    assert conf["pipeline"][-1] == {"type": "Mixer", "name": "test_out"}
+    assert conf["devices"]["enable_rate_adjust"] is True
+    # the 8-channel processing is unchanged
+    assert conf["mixers"]["to8"]["channels"]["out"] == 8
+    assert "gate_spk" in conf["filters"]
+
+
+def test_test_output_ignored_with_dac(cfg):
+    c = with_test_output(cfg)
+    c["hardware"]["dac_present"] = True
+    conf = g.render(c, "sub_off")
+    assert conf["devices"]["playback"]["channels"] == 8 and "test_out" not in conf["mixers"]
+
+
+@pytest.mark.skipif(not have_binary, reason="camilladsp binary not found")
+@pytest.mark.parametrize("fmt", ["S16LE", "S32LE"])
+@pytest.mark.parametrize("pair", ["mains", "vu", "sub", "headphones"])
+@pytest.mark.parametrize("mode", g.MODES)
+def test_camilladsp_accepts_test_output(cfg, tmp_path, mode, pair, fmt):
+    check_with_binary(g.render(with_test_output(cfg, pair=pair, format=fmt), mode), mode, tmp_path)
+
+
+def test_settings_cli_roundtrip(env, capsys):
+    assert settings._cli(["set", "hardware.test_output.enabled", "true"]) == 0
+    assert settings.get("hardware.test_output.enabled") is True
+    assert "Alsa" in (paths.GENERATED / "active.yml").read_text()
+    assert settings._cli(["set", "hardware.test_output.pair", "sub"]) == 0
+    assert settings._cli(["get", "hardware.test_output.pair"]) == 0
+    assert settings._cli(["set", "hardware.test_output.pair", "bogus"]) == 1
+    assert settings._cli(["unset", "hardware.test_output.enabled"]) == 0
+    assert settings.get("hardware.test_output.enabled") is False

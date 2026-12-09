@@ -354,3 +354,44 @@ def migrate(ask: Callable | None = None, answers: dict | None = None) -> Migrati
     _write_user(data, target)
     report.answers = dict(ctx.answers)
     return report
+
+
+def _regenerate() -> None:
+    from amber import camilla_gen
+    camilla_gen.write_all()
+
+
+def _cli(argv: list[str]) -> int:
+    """python -m amber.settings get <key> | set <key> <value> | unset <key>   (value is JSON, else a string)"""
+    import json
+    import sys
+    usage = "usage: python -m amber.settings get <key> | set <key> <json-or-string> | unset <key>"
+    try:
+        if len(argv) == 2 and argv[0] == "get":
+            print(json.dumps(get(argv[1])))
+        elif len(argv) == 3 and argv[0] == "set":
+            try:
+                value = json.loads(argv[2])
+            except ValueError:
+                value = argv[2]
+            level = set_value(argv[1], value, origin="cli")
+            _regenerate()
+            print(f"{argv[1]} = {json.dumps(get(argv[1]))} (apply: {level}; generated configs rewritten)")
+        elif len(argv) == 2 and argv[0] == "unset":
+            user = load_user()
+            _remove(user, argv[1])
+            write_user(user)
+            _regenerate()
+            print(f"{argv[1]} reset to default")
+        else:
+            print(usage, file=sys.stderr)
+            return 2
+    except (SettingsError, KeyError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(_cli(sys.argv[1:]))

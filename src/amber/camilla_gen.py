@@ -6,6 +6,8 @@ Signal flow (capture is the 2-channel ALSA loopback):
                -> mixer "to8" (2 -> 8)
                -> per-pair filters on the 8 outputs
                -> playback (8ch DAC, or File /dev/null when hardware.dac_present is false)
+  With no DAC and hardware.test_output.enabled, a final mixer "test_out" (8 -> 2) selects one pair
+  and playback is a 2-channel ALSA device (analog loopback measurement rig, see tools/measure).
 
 Output pairs (indices from hardware.channel_map): mains 0-1, VU feed 2-3, sub 4-5, headphones 6-7.
 
@@ -250,7 +252,15 @@ def render(cfg: dict, mode: str, *, headphones: bool = False) -> dict:
 
     # --- devices
     fmt = {16: "S16LE", 24: "S32LE"}[bits]
-    if cfg["hardware"]["dac_present"]:
+    test = cfg["hardware"]["test_output"]
+    test_out = not cfg["hardware"]["dac_present"] and test["enabled"]
+    if test_out:
+        pair = cmap[test["pair"]]
+        mixers["test_out"] = {"channels": {"in": 8, "out": 2}, "mapping": [
+            {"dest": i, "sources": [src(c)]} for i, c in enumerate(pair)]}
+        pipeline.append({"type": "Mixer", "name": "test_out"})
+        playback = {"type": "Alsa", "channels": 2, "device": test["device"], "format": test["format"]}
+    elif cfg["hardware"]["dac_present"]:
         playback = {"type": "Alsa", "channels": 8, "device": cfg["hardware"]["dac_device"], "format": fmt}
     else:
         playback = {"type": "File", "channels": 8, "filename": "/dev/null", "format": fmt}
@@ -262,7 +272,7 @@ def render(cfg: dict, mode: str, *, headphones: bool = False) -> dict:
         "volume_limit": float(audio["max_volume_db"]),
         # rate adjust keeps the loopback capture in sync with the DAC clock; a File playback
         # (no DAC) has no clock to follow
-        "enable_rate_adjust": bool(cfg["hardware"]["dac_present"]),
+        "enable_rate_adjust": bool(cfg["hardware"]["dac_present"] or test_out),
         "resampler": _resampler(audio, audio["sample_rate"], audio["sample_rate"]),
         "capture": {"type": "Alsa", "channels": 2, "device": cfg["services"]["loopback_capture"], "format": "S32LE"},
         "playback": playback,
