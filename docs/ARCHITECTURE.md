@@ -18,7 +18,7 @@ report instead of silently diverging.
 - **Compositor:** `sway` (no bar, no wallpaper). IPC via `swaymsg`. Started by autologin on tty1
   from the login user's `~/.bash_profile` hook (`exec sway` only on tty1 and only when
   `$WAYLAND_DISPLAY` is unset).
-- **Shell:** Chromium in `--app` kiosk mode at `http://127.0.0.1:8080/`, launched by sway's
+- **Shell:** Chromium in `--app` mode (not `--kiosk`, which forces fullscreen and hides the keyboard) at `http://127.0.0.1:8080/`, launched by sway's
   config (`exec`). Chromium profile: `{{AMBER_ROOT}}/data/chromium-profile`, disk cache in `/tmp`.
 - **Volume:** applied in CamillaDSP (main volume fader). The DAC8x has no hardware mixer.
   The backend keeps one remembered volume per output (speakers, headphones) and sets the
