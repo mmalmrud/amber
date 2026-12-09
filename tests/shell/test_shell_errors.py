@@ -125,7 +125,7 @@ def test_src_spotify_settings_show_account_and_engine(page):
     mock(page, "s.services.spotify = false")
     assert "OFFLINE" in page.locator("[data-row=link]").inner_text()
     page.click("text=< BACK")
-    page.wait_for_selector("text=POWER DOWN")
+    page.wait_for_selector(".srow")
     assert page.errors == []
 
 
@@ -140,7 +140,7 @@ def test_now_and_src_hints(page):
     assert "SPOTIFY ENGINE OFFLINE" in page.locator(".src .row", has_text="SPOTIFY").inner_text()
     mock(page, "s.services.spotify = true; s.services.spotify_paired = false")
     expect = "PAIR: CHOOSE 'AMBER' IN A SPOTIFY APP ONCE"
-    page.wait_for_function("t => document.querySelector('.src .row:nth-child(2)').textContent.includes(t)", arg=expect)
+    page.wait_for_function("t => document.querySelector('.src .srow:nth-child(2) .row').textContent.includes(t)", arg=expect)
     go_tab(page, "now")
     page.wait_for_function("t => document.querySelector('.artist').textContent === t", arg=expect)
     mock(page, "s.services.spotify_paired = true")

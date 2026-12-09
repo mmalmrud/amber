@@ -143,7 +143,7 @@ def test_row_and_edit_are_separate_focus_items_in_order(page):
         page.keyboard.press("ArrowRight")
     assert seen == [["NAS LIBRARY", "ROW"], ["NAS LIBRARY", "EDIT"], ["SPOTIFY", "ROW"], ["SPOTIFY", "EDIT"],
                     ["BLUETOOTH", "ROW"], ["BLUETOOTH", "EDIT"], ["YOUTUBE", "ROW"]]
-    page.keyboard.press("ArrowLeft"); page.keyboard.press("ArrowLeft")
+    page.keyboard.press("ArrowLeft")
     page.keyboard.press("Enter")                                            # BLUETOOTH EDIT
     page.wait_for_function("document.querySelector('.subhead .title')?.textContent === 'SRC / BLUETOOTH SETTINGS'")
 
