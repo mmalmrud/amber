@@ -27,10 +27,12 @@ export function setupInput(ctx) {
   store.onEvent((name, data) => {
     if (name === 'encoder') onDelta(data.delta);
     else if (name === 'encoder_push') onPush();
-    else if (name === 'encoder_long' || name === 'home') ctx.home();
+    else if (name === 'encoder_long') ctx.longpress();
+    else if (name === 'home') ctx.home();
   });
 
   addEventListener('keydown', e => {
+    if (e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;   // typing (search field): keys are text
     const k = e.key;
     if (k === 'ArrowRight') onDelta(1);
     else if (k === 'ArrowLeft') onDelta(-1);

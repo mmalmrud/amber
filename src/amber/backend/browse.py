@@ -41,6 +41,12 @@ def make_item(c: dict) -> dict | None:
             "image": c.get("image"), "duration_ms": c.get("duration_ms"), "browsable": t in BROWSABLE, "playable": t in PLAYABLE}
 
 
+def make_folder(path: str, name: str, subtitle: str = "") -> dict:
+    """A synthetic browsable row (library shortcuts on the home page)."""
+    return {"id": path, "uri": path, "type": "folder", "name": name, "subtitle": subtitle, "image": None,
+            "duration_ms": None, "browsable": True, "playable": False}
+
+
 def make_items(cs: list[dict] | None) -> list[dict]:
     return [i for i in (make_item(c) for c in (cs or [])) if i]
 
@@ -80,7 +86,12 @@ class SpotifyProvider:
         r = await self.web.browse(what, ident, offset, after=after)
         unavailable = r.get("unavailable") or None
         if what == "home":
-            secs = [{"title": s["title"], "items": make_items(s["items"])} for s in r["sections"]]
+            # "path" is the full list behind the section (the shell shows a few rows and an ALL row that opens it)
+            secs = [{"title": s["title"], "path": f"spotify:{s['id']}", "items": make_items(s["items"])} for s in r["sections"]]
+            lib = [make_folder("spotify:saved_tracks", "LIKED SONGS", "YOUR SAVED TRACKS")]
+            if "followed_artists" not in (unavailable or []):
+                lib.append(make_folder("spotify:artists", "FOLLOWED ARTISTS", "ARTISTS YOU FOLLOW"))
+            secs.append({"title": "LIBRARY", "items": lib})
             return make_page(self.TITLES["home"], [], None, sections=secs, unavailable=unavailable)
         nxt = r.get("next_offset")
         if what == "artists":
@@ -107,13 +118,15 @@ class SpotifyProvider:
 
 
 class NasProvider:
-    """Stub: built in S3 against MPD (paths "nas:artists", "nas:artist:<name>", "nas:album:<artist>/<album>", "nas:dir:<path>")."""
+    """Stub until the NAS milestone: one provider over MPD (paths "nas:artists", "nas:artist:<name>", "nas:album:<artist>/<album>",
+    "nas:dir:<path>"), see docs/ARCHITECTURE.md "NAS design". Until then every page is empty with a "NAS NOT CONFIGURED" section."""
+    NOT_CONFIGURED = "NAS NOT CONFIGURED"
 
     async def browse(self, path: str, offset: int = 0) -> dict:
-        return make_page("NAS", [], None)
+        return make_page("NAS", [], None, sections=[{"title": self.NOT_CONFIGURED, "items": []}])
 
     async def search(self, q: str, types: list[str], offset: int = 0) -> dict:
-        return make_page("NAS SEARCH", [], None)
+        return make_page("NAS SEARCH", [], None, sections=[{"title": self.NOT_CONFIGURED, "items": []}])
 
 
 class BrowseHub:

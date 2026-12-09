@@ -10,10 +10,12 @@ import { createNow } from './screens/now.js';
 import { createSrc } from './screens/src.js';
 import { createDsp } from './screens/dsp.js';
 import { createSys } from './screens/sys.js';
+import { createBrowse } from './screens/browse.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const TABS = ['now', 'src', 'dsp', 'sys'];
+const TAB_OF = { browse: 'src' };                       // browse/search screens live under SRC
 const route = { tab: 'now', sub: null };
 const ui = { busy: false, afterBusy: null };
 
@@ -21,15 +23,18 @@ const link = params.get('mock') && params.get('mock') !== '0' ? (await import('.
 const toastEl = $('toast'); let toastT;
 const ctx = {
   cmd: (n, a) => link.cmd(n, a),
-  go, home: () => go('now'), back: () => (route.sub ? go(route.tab) : go('now')),
+  go, route, home: () => go('now'),
+  back: () => (route.tab === 'browse' ? views.browse.back(false) : route.sub ? go(route.tab) : go('now')),
+  longpress: () => (route.tab === 'browse' ? views.browse.back(true) : go('now')),     // encoder long-press: back inside browse, else home
   toast(text) { toastEl.textContent = text; toastEl.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('show'), 2000); },
 };
 bindControls(ctx);
 const input = setupInput(ctx);
+ctx.syncInput = () => input.sync();            // screens that fill their list after load tell the input layer to (un)grab the encoder
 link.onopen = () => input.resend();
 store.onEvent((name, d) => { if (name === 'toast') ctx.toast(String(d.text || '')); else if (name === 'volume') showVolume(); });
 
-const views = { now: createNow(ctx), src: createSrc(ctx), dsp: createDsp(ctx, route, ui), sys: createSys(ctx, route) };
+const views = { now: createNow(ctx), src: createSrc(ctx), dsp: createDsp(ctx, route, ui), sys: createSys(ctx, route), browse: createBrowse(ctx) };
 let lastSig = null;
 
 function render(force) {
@@ -51,8 +56,9 @@ function go(tab, sub = null) {
   if (changedTab) focus.reset();
   else if (sub !== route.sub) focus.reset();
   route.tab = tab; route.sub = sub;
-  $('tabhl').style.transform = `translateX(${TABS.indexOf(tab) * 136}px)`;
-  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  const hl = TAB_OF[tab] || tab;
+  $('tabhl').style.transform = `translateX(${TABS.indexOf(hl) * 136}px)`;
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === hl));
   render(true);
   if (changedTab && motion() === 'full' && document.body.dataset.power !== 'off') wipe();
 }

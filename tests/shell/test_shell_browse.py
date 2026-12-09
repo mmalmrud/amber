@@ -1,0 +1,264 @@
+"""Browse + search screens in mock mode (S3): drill-down, infinite scroll, action sheet, encoder, search, empty states."""
+import functools
+import http.server
+import threading
+from pathlib import Path
+
+import pytest
+
+pw = pytest.importorskip("playwright.sync_api")
+from browser_helper import launch_chromium  # noqa: E402
+
+SHELL = Path(__file__).resolve().parents[2] / "shell"
+
+
+@pytest.fixture(scope="module")
+def server():
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(SHELL))
+    handler.log_message = lambda *a, **k: None
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with pw.sync_playwright() as p:
+        b = launch_chromium(p)
+        yield b
+        b.close()
+
+
+def open_page(browser, server, query="mock=1"):
+    pg = browser.new_page(viewport={"width": 960, "height": 544})
+    pg.errors = []
+    pg.on("console", lambda m: pg.errors.append(m.text) if m.type == "error" else None)
+    pg.on("pageerror", lambda e: pg.errors.append(str(e)))
+    pg.set_default_timeout(6000)
+    pg.goto(f"{server}/index.html?{query}")
+    pg.wait_for_selector(".now .title")
+    return pg
+
+
+@pytest.fixture()
+def page(browser, server):
+    pg = open_page(browser, server)
+    yield pg
+    pg.close()
+
+
+def enter_spotify(pg):
+    pg.click("[data-tab=src]")
+    pg.get_by_text("SPOTIFY").first.click()
+    pg.wait_for_selector(".brow")
+    pg.wait_for_timeout(350)                                            # the tab wipe clips hit-testing while it runs
+
+
+def open_chill(pg):
+    enter_spotify(pg)
+    pg.get_by_text("SEE ALL PLAYLISTS").click()
+    pg.locator(".brow", has_text="Chill").first.click()
+    pg.wait_for_selector(".bdetail")
+
+
+def plays(pg):
+    return pg.evaluate("window.amberMock.dev.plays")
+
+
+def test_nas_entry_is_greyed_and_does_nothing(page):
+    page.click("[data-tab=src]")
+    nas = page.locator(".src .row.nas")
+    assert "NAS NOT CONFIGURED" in nas.inner_text() and "NAS LIBRARY" in nas.inner_text()
+    nas.click()
+    page.wait_for_timeout(150)
+    assert page.locator(".src").count() == 1 and page.locator(".brow").count() == 0
+    assert "NAS NOT CONFIGURED" in page.inner_text("#toast")
+    assert page.evaluate("window.amberMock.state.now.source") == "nas"          # the source was not changed either
+    assert page.errors == []
+
+
+def test_home_sections_drill_down_and_breadcrumb(page):
+    enter_spotify(page)
+    assert page.evaluate("document.querySelector('.brow').offsetHeight") == 72
+    assert page.evaluate("document.querySelector('.bk').offsetHeight") >= 64
+    text = page.inner_text(".blist")
+    assert "RECENTLY PLAYED" in text and "Kind of Blue" in text
+    page.locator(".blist").evaluate("e => e.scrollTop = e.scrollHeight")
+    text = page.inner_text(".blist")
+    assert "SEE ALL SAVED ALBUMS" in text and "LIKED SONGS" in text and "FOLLOWED ARTISTS" in text
+    page.get_by_text("SEE ALL PLAYLISTS").click()
+    page.locator(".brow", has_text="Chill").first.click()
+    page.wait_for_selector(".bdetail")
+    assert page.inner_text(".crumb") == "SPOTIFY › PLAYLISTS › Chill"
+    assert "PLAY" in page.inner_text(".bdetail") and "SHUFFLE" in page.inner_text(".bdetail")
+    page.click(".bk")                                                     # BACK, one level
+    page.wait_for_selector(".brow")
+    assert page.inner_text(".crumb") == "SPOTIFY › PLAYLISTS"
+    page.click(".bk")
+    page.click(".bk")                                                     # from the root: SRC
+    assert page.locator(".src").count() == 1
+    assert page.errors == []
+
+
+def test_infinite_scroll_loads_next_page_and_covers_are_lazy(page):
+    open_chill(page)
+    assert page.locator(".brow.br-t").count() == 50
+    painted = page.evaluate("[...document.querySelectorAll('.brow .cv')].filter(c => c.getContext('2d').getImageData(0, 0, 56, 56).data.some(v => v)).length")
+    assert 0 < painted < 50                                               # only the visible rows were dithered
+    page.locator(".blist").evaluate("e => e.scrollTop = e.scrollHeight")
+    page.wait_for_function("document.querySelectorAll('.brow.br-t').length === 60")
+    page.locator(".blist").evaluate("e => e.scrollTop = e.scrollHeight")
+    page.wait_for_timeout(300)
+    assert page.locator(".brow.br-t").count() == 60
+    assert page.errors == []
+
+
+def test_track_tap_opens_action_sheet_with_source_actions(page):
+    open_chill(page)
+    page.locator(".brow.br-t").nth(2).click()
+    page.wait_for_selector(".sheet")
+    labels = page.locator(".sbtn").all_inner_texts()
+    assert labels == ["PLAY FROM HERE", "PLAY NOW", "PLAY NEXT", "ADD TO QUEUE"]    # nothing for remove/reorder on Spotify
+    assert page.evaluate("Math.min(...[...document.querySelectorAll('.sbtn')].map(b => b.offsetHeight))") >= 64
+    page.get_by_text("ADD TO QUEUE").click()
+    page.wait_for_selector(".sheet", state="detached")
+    assert plays(page)[-1] == {"uri": "spotify:track:t2", "action": "queue"}
+    assert "ADDED TO QUEUE" in page.inner_text("#toast")
+    page.locator(".brow.br-t").nth(4).click()
+    page.get_by_text("PLAY FROM HERE").click()
+    assert plays(page)[-1] == {"path": "spotify:playlist:chill", "action": "from_here", "from_item_id": "spotify:track:t4", "index": 4}
+    page.wait_for_selector("text=NOW PLAYING")                             # play actions go to NOW
+    assert page.errors == []
+
+
+def test_long_press_on_album_row_opens_sheet_and_tap_does_not(page):
+    enter_spotify(page)
+    row = page.locator(".brow", has_text="Kind of Blue").first
+    box = row.bounding_box()
+    page.mouse.move(box["x"] + 200, box["y"] + 30)
+    page.mouse.down()
+    page.wait_for_timeout(650)
+    page.mouse.up()
+    page.wait_for_selector(".sheet")
+    assert page.locator(".sbtn").all_inner_texts() == ["PLAY NOW", "SHUFFLE", "PLAY NEXT", "ADD TO QUEUE"]
+    page.get_by_text("ADD TO QUEUE").click()
+    assert plays(page)[-1] == {"uri": "spotify:album:al0", "action": "queue"}
+    assert "ADDED 9 TRACKS" in page.inner_text("#toast")
+    assert page.locator(".bdetail").count() == 0                           # the long-press did not also drill in
+    page.locator(".brow", has_text="Chill").first.click(position={"x": 100, "y": 30})   # a short tap on a browsable row drills in
+    page.wait_for_selector(".bdetail")
+    page.get_by_role("button", name="SHUFFLE").click()
+    assert plays(page)[-1] == {"uri": "spotify:playlist:chill", "action": "now", "shuffle": True}
+    assert page.errors == []
+
+
+def test_playlist_queue_cap_message(page):
+    enter_spotify(page)
+    page.get_by_text("SEE ALL PLAYLISTS").click()
+    row = page.locator(".brow", has_text="Chill").first
+    box = row.bounding_box()
+    page.mouse.move(box["x"] + 200, box["y"] + 30)
+    page.mouse.down()
+    page.wait_for_timeout(650)
+    page.mouse.up()
+    page.get_by_text("PLAY NEXT").click()
+    assert "FIRST 50" in page.inner_text("#toast")
+
+
+def test_encoder_rotates_highlight_pushes_and_long_press_goes_back(page):
+    enter_spotify(page)
+    assert page.evaluate("window.amberMock.grabbed()")
+    page.keyboard.press("ArrowDown")                                       # first turn reveals the cursor
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("document.querySelector('.brow.focus')?.dataset.uri") == "spotify:playlist:chill"
+    for _ in range(6):
+        page.keyboard.press("ArrowDown")
+    assert page.evaluate("(() => { const f = document.querySelector('.brow.focus'), l = document.querySelector('.blist').getBoundingClientRect(), r = f.getBoundingClientRect(); return r.top >= l.top && r.bottom <= l.bottom; })()")
+    page.keyboard.press("ArrowUp")
+    for _ in range(8):
+        page.keyboard.press("ArrowUp")
+    page.keyboard.press("Enter")                                           # push on a browsable row drills in
+    page.wait_for_selector(".bdetail")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")                                       # PLAY -> SHUFFLE -> first track? (cursor starts on PLAY)
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")                                           # push on a track opens the sheet
+    page.wait_for_selector(".sheet")
+    assert page.evaluate("document.querySelector('.sheet .focus') !== null")
+    page.evaluate("window.amberMock.event('encoder_long', {})")           # long-press closes the sheet first ...
+    page.wait_for_selector(".sheet", state="detached")
+    page.evaluate("window.amberMock.event('encoder_long', {})")           # ... then goes back one level
+    page.wait_for_function("document.querySelector('.crumb')?.textContent === 'SPOTIFY' && !document.querySelector('.bdetail')")
+    page.evaluate("window.amberMock.event('encoder_long', {})")           # at the root: home
+    page.wait_for_selector(".now .title")
+    assert page.errors == []
+
+
+def test_search_debounce_groups_more_and_recent_queries(page):
+    enter_spotify(page)
+    page.click("text=SEARCH")
+    page.wait_for_selector(".sfield")
+    page.wait_for_function("document.activeElement.classList.contains('sfield')")   # focus on entry: squeekboard pops up
+    assert "TYPE TO SEARCH" in page.inner_text(".blist")
+    assert page.locator(".stog.d").inner_text() == "NAS"
+    page.locator(".stog.d").click()
+    assert page.locator(".stog.on").inner_text() == "SPOTIFY" and "NOT CONFIGURED" in page.inner_text("#toast")
+    page.click(".sfield")
+    page.keyboard.type("miles", delay=40)                                  # typing must not trigger back/home keys
+    page.wait_for_timeout(250)
+    assert page.evaluate("window.amberMock.dev.searches.length") == 0     # debounced: nothing sent yet
+    page.wait_for_selector(".bsec")
+    sent = page.evaluate("window.amberMock.dev.searches")
+    assert len(sent) == 1 and sent[0]["q"] == "miles" and sent[0]["source"] == "spotify"
+    heads = page.locator(".bsec").all_inner_texts()
+    assert heads == ["TRACKS", "ALBUMS", "ARTISTS", "PLAYLISTS"]
+    assert page.locator(".brow.br-t").count() == 10
+    page.locator(".brow.all", has_text="MORE").first.click()               # MORE under TRACKS: next 10 for that type only
+    page.wait_for_function("document.querySelectorAll('.brow.br-t').length === 20")
+    assert page.evaluate("window.amberMock.dev.searches.at(-1)") == {"q": "miles", "source": "spotify", "types": ["track"], "offset": 10}
+    page.keyboard.press("Enter")
+    page.locator(".brow.br-b").first.click()                               # tapping a result remembers the query and drills in
+    page.wait_for_selector(".bdetail")
+    page.click(".bk")
+    page.wait_for_selector(".sfield")
+    page.fill(".sfield", "")
+    page.wait_for_function("document.querySelector('.blist').innerText.includes('RECENT SEARCHES')")
+    assert page.locator(".brow.q").all_inner_texts()[0].strip() == "miles"
+    assert page.evaluate("window.amberMock.dev.recent") == ["miles"]
+    page.fill(".sfield", "zzz")
+    page.wait_for_selector("text=NO RESULTS")
+    assert page.errors == []
+
+
+def test_not_signed_in_and_error_retry_and_unavailable_section(browser, server):
+    pg = open_page(browser, server, "mock=1&signed=0")
+    enter_spotify_signed_out(pg)
+    assert "NOT SIGNED IN" in pg.inner_text(".blist")
+    pg.click(".signin")                                                    # spotify.login -> signed in -> the page loads by itself
+    pg.wait_for_selector(".brow")
+    assert pg.inner_text(".crumb") == "SPOTIFY"
+    pg.close()
+
+    pg = open_page(browser, server)
+    pg.evaluate("window.amberMock.dev.fail = 'Spotify API unreachable: X'")
+    pg.click("[data-tab=src]")
+    pg.get_by_text("SPOTIFY").first.click()
+    pg.wait_for_selector(".brow.retry")
+    assert "COULD NOT LOAD" in pg.inner_text(".blist")
+    pg.click(".brow.retry")                                                # the retry row works
+    pg.wait_for_selector(".brow.br-b")
+    pg.close()
+
+    pg = open_page(browser, server)
+    pg.evaluate("window.amberMock.dev.unavailable = ['saved_albums']")
+    enter_spotify(pg)
+    assert "SAVED ALBUMS" not in pg.inner_text(".blist")                   # the unavailable section is hidden
+    assert pg.errors == []
+    pg.close()
+
+
+def enter_spotify_signed_out(pg):
+    pg.click("[data-tab=src]")
+    pg.get_by_text("SPOTIFY").first.click()
+    pg.wait_for_selector(".signin")

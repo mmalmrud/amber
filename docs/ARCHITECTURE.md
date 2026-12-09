@@ -163,7 +163,8 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `spotify.auth_status` / `spotify.login` / `spotify.logout` | | Web API account: `{signed_in, display_name, scopes, unavailable, endpoints}`; login opens the sign-in window on the panel; logout deletes the token file |
 | `browse.open` | `{path, offset?}` | shared browser page `{title, items, next_offset, sections?, header?, unavailable?}`, see Browse below |
 | `browse.search` | `{q, source: spotify\|nas, types?, offset?}` | same Page shape |
-| `browse.play` | `{path or uri, from_item_id?}` | Spotify: Soloist `play {uri}`; `from_item_id` (a track inside a context) plays that track alone, since no context+start-track argument of Soloist is known |
+| `browse.play` | `{path or uri, action?: now\|next\|queue\|from_here, shuffle?: bool, from_item_id?, index?}` | Spotify, see "Browse UI and queues (S3)": `now` = Soloist `play {uri}` (+ `set_shuffle` when `shuffle` is given); `next`/`queue` = `add_to_queue` (tracks; albums/playlists add their tracks, first 50; result `{added, capped}`); `from_here` = play the context `path`, skip to track `from_item_id` (`index` = its position), result `{mode: context\|alone}`. Without `action`, `from_item_id` alone plays that track |
+| `browse.recent_queries` | `{add?: q, clear?: true}` | the last 8 search queries, newest first (kept in `state.json`); `add` drops an entry the new one extends |
 | `source.select` | `{source}` | `nas` / `spotify` / `bluetooth` / `youtube` |
 | `settings.set` | `{key, value}` | origin `ui`; reply result = apply level |
 | `dsp.bypass` | `{on}` | level-matched bypass |
@@ -302,3 +303,51 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
   Items (`id, uri, type, name, subtitle, image, duration_ms, browsable, playable`). Paths are namespaced (`spotify:home`,
   `spotify:playlist:<id>`, `spotify:album:<id>`, `spotify:artist:<id>`, `spotify:saved_tracks|saved_albums|artists|recent|playlists`,
   `spotify:search?q=&types=`). `SpotifyProvider` is built on `SpotifyWeb`; `NasProvider` is a stub for S3 (MPD, `nas:*` paths).
+
+
+## Browse UI and queues (milestone S3)
+
+- **One browser, one queue per source.** The shell's BROWSE screen (route `browse`, under the SRC tab) and its search are the same
+  for every source; what differs is the queue. Spotify's queue is Spotify's own Connect queue (Soloist, shared with phones); NAS
+  will use the MPD queue. There is no mixed queue. The action sheet only offers what the source supports (`CAPS` in
+  `shell/js/screens/browse.js`): Spotify has PLAY NOW, PLAY NEXT, ADD TO QUEUE, PLAY FROM HERE (tracks inside an album/playlist) and,
+  for albums/playlists/artists, SHUFFLE. Remove and reorder do not exist for Spotify (no API) and are hidden; NAS will set `edit: true`.
+- **Shell.** `SRC > SPOTIFY` selects the source and opens `spotify:home`; the NAS row is greyed ("NAS NOT CONFIGURED"). Header: BACK
+  (64 px high), breadcrumb (`SPOTIFY › PLAYLISTS › CHILL`), SEARCH. Rows are 72 px: 56 px dithered cover (lazy, `IntersectionObserver`,
+  `ditherCover` in `dither.js`), name, dim subtitle, chevron (browsable) or duration (track). Home shows 5 rows per section and a
+  SEE ALL row; infinite scroll requests `next_offset` near the end. Album/playlist/artist pages start with a detail header (cover,
+  PLAY, SHUFFLE). Tap a browsable row = drill in; tap a track = action sheet; long-press (500 ms) any playable row = action sheet.
+  Encoder (via `input.grab`): rotate = highlight (auto-scroll), push = open / open the sheet, long-press = close the sheet, else back one
+  level, from the root home. Search: field (on-screen keyboard on focus), 400 ms debounce, SPOTIFY | NAS toggle (NAS greyed), groups
+  TRACKS/ALBUMS/ARTISTS/PLAYLISTS (10 each) with MORE per group (`types:[t]`, offset paging), recent queries when the field is empty.
+  States: not signed in = SIGN IN TO SPOTIFY (`spotify.login`; the page loads by itself once `state.spotify.signed_in` flips), error =
+  retry row, empty or unavailable sections are hidden. The home Page also carries per-section `path` and a LIBRARY section
+  (LIKED SONGS, FOLLOWED ARTISTS unless that endpoint is unavailable).
+- **Spotify actions (backend `controller._browse_play`).** Soloist command names/arguments used: `play {uri}`, `add_to_queue {uri}`,
+  `set_shuffle {shuffle: bool}`, `skip_next`. The last two argument names are unverified against Soloist (see the constants in the
+  code and check on the Pi). "Play next" is `add_to_queue`, because Spotify's queue always plays before the rest of the context.
+  Album/playlist queueing adds each track (one command each), capped at `QUEUE_CAP` = 50; the reply says `capped` and the shell tells the user.
+- **PLAY FROM HERE (Spotify).** Soloist `play` takes only a uri, so: `set_shuffle false`, `play` the context, wait for its first track,
+  then `skip_next` until `now.uri` equals the wanted track (at most `index + 5` skips when the position is known, never more than
+  `FROM_HERE_MAX_SKIPS` = 50; ~0.15 s settle between skips; runs in the background, the reply is immediate). Limits: tracks further in
+  than 50, or lists that are not an album/playlist (liked songs, search results), are played alone (`mode: alone`); a playlist with
+  duplicates stops at the first occurrence; if a skip never changes the track the attempt gives up with a toast.
+- **Mock mode** (`?mock=1`, add `&signed=0` for the signed-out state) fakes the whole library (`mock.js`: home, a 60-track playlist,
+  albums, artists, liked songs, search) and records calls in `window.amberMock.dev` for tests (`tests/shell/test_shell_browse.py`).
+
+## NAS design (postponed; `NasProvider` is a stub)
+
+One `NasProvider` over MPD, whichever way the files are reached. Paths `nas:artists`, `nas:artist:<name>`, `nas:album:<artist>/<album>`,
+`nas:dir:<path>` (folders), search through MPD `search`/`find` (types track/album/artist). Playback uses the MPD queue with full editing
+(`browse.play` actions map to `add`/`addid` + `play`, `play next` = `addid ... position = current+1`, remove = `deleteid`, reorder =
+`moveid`); the action sheet then sets `edit: true` and shows remove/move in the queue view. Three ways to reach the music (pick per
+installation, `nas.mode` setting):
+
+1. **SMB**: a cifs mount through systemd units (`mnt-nas.mount` + `mnt-nas.automount`, `x-systemd.automount,_netdev,ro`), credentials in
+   `data/secrets/nas-smb.cred` (mode 600, gitignored, `credentials=` option, never logged). MPD `music_directory` points at the mount.
+2. **NFS**: the same with an NFS systemd mount (`mnt-nas.mount`, `type=nfs`, `ro,soft,_netdev`), no credentials.
+3. **DLNA/UPnP**: MPD's `upnp` database plugin discovers the media server; nothing is mounted (browsing follows the server's own
+   tree, so `nas:dir` paths are UPnP container ids and album art comes from the server).
+
+Until built, `NasProvider` returns an empty Page with a single "NAS NOT CONFIGURED" section, the SRC row is greyed with that text and
+the search source toggle's NAS button is disabled; `play_uri` refuses `nas:` paths.

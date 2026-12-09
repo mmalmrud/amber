@@ -562,7 +562,10 @@ async def test_spotify_provider_pages(fake, env, env_file):
         await sign_in(w, fake)
         hub = BrowseHub({"spotify": SpotifyProvider(w), "nas": NasProvider()})
         home = await hub.open("spotify:home")
-        assert home["items"] == [] and [s["title"] for s in home["sections"]] == ["RECENTLY PLAYED", "YOUR PLAYLISTS", "SAVED ALBUMS"]
+        assert home["items"] == [] and [s["title"] for s in home["sections"]] == ["RECENTLY PLAYED", "YOUR PLAYLISTS", "SAVED ALBUMS", "LIBRARY"]
+        assert [s.get("path") for s in home["sections"]] == ["spotify:recent", "spotify:playlists", "spotify:saved_albums", None]
+        lib = home["sections"][-1]["items"]
+        assert [(i["uri"], i["browsable"], i["playable"]) for i in lib][0] == ("spotify:saved_tracks", True, False)
         pl = (await hub.open("spotify:playlists"))["items"][0]
         assert pl == {"id": "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M", "uri": "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M", "type": "playlist",
                       "name": "Evening Jazz", "subtitle": "Wizzler · 42 tracks", "image": "https://i.scdn.co/image/pl640",
@@ -581,7 +584,9 @@ async def test_spotify_provider_pages(fake, env, env_file):
         assert s1["title"] == "SEARCH: MILES" and s1["items"][0]["name"] == "So What" and s1["next_offset"] == 10
         s2 = await hub.open("spotify:search?q=miles&types=album,artist")
         assert [s["title"] for s in s2["sections"]] == ["ALBUMS", "ARTISTS"]
-        assert (await hub.open("nas:artists"))["items"] == [] and (await hub.search("x", "nas"))["items"] == []
+        nas = await hub.open("nas:artists")
+        assert nas["items"] == [] and nas["sections"] == [{"title": "NAS NOT CONFIGURED", "items": []}]
+        assert (await hub.search("x", "nas"))["items"] == []
         for bad in ("spotify:album", "spotify:wat"):
             with pytest.raises((BrowseError, sa.SpotifyApiError)):
                 await hub.open(bad)
@@ -604,8 +609,8 @@ async def test_browse_play_sends_uri_to_soloist(fake, env, env_file):
         ctrl.spotify = solo = Solo()
         await ctrl.handle_cmd(None, "browse.play", {"path": "spotify:album:al1"})
         await ctrl.handle_cmd(None, "browse.play", {"uri": "spotify:track:t1"})
-        await ctrl.handle_cmd(None, "browse.play", {"path": "spotify:album:al1", "from_item_id": "spotify:track:t2"})
-        assert solo.sent == [("play", {"uri": "spotify:album:al1"}), ("play", {"uri": "spotify:track:t1"}), ("play", {"uri": "spotify:track:t2"})]
+        await ctrl.handle_cmd(None, "browse.play", {"path": "spotify:playlist:pl1", "action": "now", "from_item_id": "spotify:track:t2"})
+        assert solo.sent == [("play", {"uri": "spotify:album:al1"}), ("play", {"uri": "spotify:track:t1"}), ("play", {"uri": "spotify:playlist:pl1"})]
         for bad in ({"path": "nas:album:a/b"}, {"path": "garbage"}, {}):
             with pytest.raises(CommandError):
                 await ctrl.handle_cmd(None, "browse.play", bad)

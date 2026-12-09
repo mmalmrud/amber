@@ -11,7 +11,7 @@ from amber import jsonio, paths
 
 log = logging.getLogger("amber.state")
 
-DEFAULT = {"speakers_db": None, "headphones_db": None, "source": "nas", "standby": False}
+DEFAULT = {"speakers_db": None, "headphones_db": None, "source": "nas", "standby": False, "recent_queries": []}
 
 
 def load() -> dict:

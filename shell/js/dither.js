@@ -64,3 +64,16 @@ export function showCover(canvas, url, progressive) {
   img.onerror = () => my === token && run(ph);
   img.src = url;
 }
+
+// Dither `url` (or the placeholder) into a fresh g x g canvas; resolves with it (never rejects). For lists: no shared state.
+export function ditherCover(url, g) {
+  return new Promise(res => {
+    const out = document.createElement('canvas'); out.width = out.height = g;
+    const done = src => { try { level(out, src, g); } catch { level(out, placeholder(), g); } res(out); };
+    if (!url) return done(placeholder());
+    const img = new Image();
+    if (/^https?:/i.test(url) && new URL(url).origin !== location.origin) img.crossOrigin = 'anonymous';
+    img.onload = () => done(img); img.onerror = () => done(placeholder());
+    img.src = url;
+  });
+}

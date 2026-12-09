@@ -57,6 +57,67 @@ function cover(seed) {                          // generated art so cover_url is
   return c.toDataURL('image/png');
 }
 
+
+// ---- fake Spotify library for the browse/search screens (same Page/Item shapes as backend/browse.py)
+const ARTISTS = ['Miles Davis', 'John Coltrane', 'Bill Evans', 'Nina Simone', 'Pink Floyd', 'Khruangbin', 'Sade',
+  'A Very Long Artist Name With Several Guest Collaborators And Orchestra'];
+const ALBUMS = ['Kind of Blue', 'A Love Supreme', 'Waltz for Debby', 'I Put a Spell on You', 'The Dark Side of the Moon', 'Con Todo El Mundo',
+  'Promise', 'An Extraordinarily Long Album Title That Will Never Fit In One Row Of The List'];
+const PLAYLISTS = [['chill', 'Chill', 60], ['jazz', 'Evening Jazz', 42], ['run', 'Morning Run', 25], ['focus', 'Deep Focus', 80], ['road', 'Road Trip', 33],
+  ['long', 'A Playlist With A Really Long Name That Must Truncate Properly In The List', 12], ['kids', 'Kids Dance Party', 18]];
+const WORDS = ['Blue', 'Green', 'Moon', 'River', 'Night', 'Train', 'Waltz', 'Autumn', 'Summer', 'Sky', 'Dream', 'Fire', 'Rain', 'Street', 'Light', 'Ocean'];
+let coverCache = {};
+const cv = seed => (coverCache[seed % 6] ??= cover(seed % 6));
+const mk = (type, id, name, subtitle, seed, extra = {}) => ({ id: `spotify:${type}:${id}`, uri: `spotify:${type}:${id}`, type, name, subtitle, image: cv(seed),
+  duration_ms: null, browsable: type !== 'track', playable: true, ...extra });
+const trk = (i, art = ARTISTS[i % 5]) => mk('track', 't' + i, `${WORDS[i % 16]} ${WORDS[(i * 7 + 3) % 16]}${i % 11 === 4 ? ' (Live At The Village Vanguard, Extended Remastered Version)' : ''}`,
+  `${art} · ${ALBUMS[i % 5]}`, i, { duration_ms: 90000 + ((i * 37919) % 300000) });
+const tracks = (n, art) => Array.from({ length: n }, (_, i) => trk(i, art));
+const albumItem = i => mk('album', 'al' + i, ALBUMS[i], ARTISTS[i % 5 === 3 ? 3 : i % 8] + ' · ' + (1955 + i * 6), i);
+const playlistItem = ([id, name, n], i) => mk('playlist', id, name, `Mock User · ${n} tracks`, i + 2);
+const artistItem = i => mk('artist', 'ar' + i, ARTISTS[i], i % 2 ? 'jazz, bebop' : 'rock, psychedelic', i, {});
+const slice = (all, offset, n = 50) => ({ items: all.slice(offset, offset + n), next_offset: offset + n < all.length ? offset + n : null });
+const NOT_CONFIGURED = { title: 'NAS', items: [], next_offset: null, sections: [{ title: 'NAS NOT CONFIGURED', items: [] }] };
+
+function browsePage(path, offset, mockState) {
+  const [ns, what, id] = path.split(':');
+  if (ns === 'nas') return NOT_CONFIGURED;
+  const unav = mockState.unavailable;
+  if (what === 'home') {
+    const secs = [{ title: 'RECENTLY PLAYED', path: 'spotify:recent', items: [albumItem(0), playlistItem(PLAYLISTS[0], 0), albumItem(4), albumItem(1), artistItem(3), albumItem(2)] },
+      { title: 'YOUR PLAYLISTS', path: 'spotify:playlists', items: PLAYLISTS.map(playlistItem) },
+      ...(unav.includes('saved_albums') ? [] : [{ title: 'SAVED ALBUMS', path: 'spotify:saved_albums', items: ALBUMS.map((_, i) => albumItem(i)) }]),
+      { title: 'LIBRARY', items: [{ id: 'spotify:saved_tracks', uri: 'spotify:saved_tracks', type: 'folder', name: 'LIKED SONGS', subtitle: 'YOUR SAVED TRACKS', image: null, browsable: true, playable: false },
+        { id: 'spotify:artists', uri: 'spotify:artists', type: 'folder', name: 'FOLLOWED ARTISTS', subtitle: 'ARTISTS YOU FOLLOW', image: null, browsable: true, playable: false }] }];
+    return { title: 'SPOTIFY', items: [], next_offset: null, sections: secs, unavailable: unav };
+  }
+  if (what === 'playlists') return { title: 'PLAYLISTS', ...slice(PLAYLISTS.map(playlistItem), offset), unavailable: unav };
+  if (what === 'playlist') {
+    const p = PLAYLISTS.find(x => x[0] === id) || PLAYLISTS[0];
+    return { title: p[1], header: playlistItem(p, 0), ...slice(tracks(p[2]), offset), unavailable: unav };
+  }
+  if (what === 'album') { const i = +id.slice(2) || 0; return { title: ALBUMS[i], header: albumItem(i), ...slice(tracks(9, ARTISTS[i % 8]).map((t, k) => ({ ...t, subtitle: ARTISTS[i % 8] })), offset), unavailable: unav }; }
+  if (what === 'artist') { const i = +id.slice(2) || 0; return { title: ARTISTS[i], header: artistItem(i), ...slice(ALBUMS.map((_, k) => albumItem(k)), offset), unavailable: unav }; }
+  if (what === 'saved_tracks') return { title: 'LIKED SONGS', ...slice(tracks(120), offset), unavailable: unav };
+  if (what === 'saved_albums') return { title: 'SAVED ALBUMS', ...slice(unav.includes('saved_albums') ? [] : ALBUMS.map((_, i) => albumItem(i)), offset), unavailable: unav };
+  if (what === 'artists') return { title: 'FOLLOWED ARTISTS', ...slice(ARTISTS.map((_, i) => artistItem(i)), offset), unavailable: unav };
+  if (what === 'recent') return { title: 'RECENTLY PLAYED', ...slice([albumItem(0), playlistItem(PLAYLISTS[0], 0), albumItem(4)], offset), unavailable: unav };
+  throw new Error('unknown browse target ' + path);
+}
+function searchPage(q, types, offset) {
+  const all = {
+    track: tracks(25).map((t, i) => ({ ...t, name: `${q.toUpperCase()} ${t.name}`.slice(0, 70) })),
+    album: ALBUMS.map((_, i) => albumItem(i)), artist: ARTISTS.map((_, i) => artistItem(i)).slice(0, 4), playlist: PLAYLISTS.map(playlistItem).slice(0, 3),
+  };
+  if (/^(zzz|nothing)/i.test(q)) return { title: 'SEARCH: ' + q.toUpperCase(), items: [], next_offset: null, sections: [] };
+  const ts = types?.length ? types : ['track', 'album', 'artist', 'playlist'];
+  const secs = ts.map(t => ({ title: t.toUpperCase() + 'S', items: all[t].slice(offset, offset + 10), next: offset + 10 < all[t].length ? offset + 10 : null }));
+  const more = secs.some(x => x.next != null);
+  const title = 'SEARCH: ' + q.toUpperCase();
+  if (ts.length === 1) return { title, items: secs[0].items, next_offset: secs[0].next };
+  return { title, items: [], next_offset: more ? offset + 10 : null, sections: secs.map(({ title: t, items }) => ({ title: t, items })) };
+}
+
 export function createMock(store) {
   let ti = 0, grabbed = false, timer;
   const volDb = { speakers: -30, headphones: -45 };
@@ -65,7 +126,8 @@ export function createMock(store) {
     volume: { db: -30, min_db: -80, max_db: -6, muted: false, output: 'speakers' },
     output: { mode: 'sub_mono', headphones: false, label: LABEL.sub_mono },
     dsp: { bypass: false, preset: 'custom', clipped: false, headroom_db: -3, state: 'running' },
-    display: { power: 'on' }, standby: false, spotify: { signed_in: false, display_name: null },
+    display: { power: 'on' }, standby: false,
+    spotify: new URLSearchParams(location.search).get('signed') === '0' ? { signed_in: false, display_name: null } : { signed_in: true, display_name: 'Mock User' },
     services: { camilladsp: true, mpd: true, bluetooth: false }, hardware: { dac_present: false, encoder: false, headphone_detect: false },
   };
   const settings = { schema: SCHEMA, values: structuredClone(VALUES) };
@@ -83,7 +145,32 @@ export function createMock(store) {
   const vol = () => store.event('volume', { db: st.volume.db });
   const setPath = (key, v) => { let o = settings.values; const p = key.split('.'); for (const k of p.slice(0, -1)) o = o[k] ??= {}; o[p.at(-1)] = v; };
 
+  const dev = { unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0 };
+  const sp = (name, f) => (a = {}) => {                       // browse commands: honour sign-in, a forced failure and a fake latency
+    if (!st.spotify.signed_in && !String(a.path || '').startsWith('nas:') && a.source !== 'nas') throw new Error('not signed in to Spotify');
+    if (dev.fail) { const m = dev.fail; dev.fail = null; throw new Error(m); }
+    const r = f(a);
+    return dev.delay ? new Promise(res => setTimeout(() => res(r), dev.delay)) : r;
+  };
   const handlers = {
+    'browse.open': sp('open', a => browsePage(a.path, a.offset || 0, dev)),
+    'browse.search': sp('search', a => { dev.searches.push({ ...a }); return a.source === 'nas' ? NOT_CONFIGURED : searchPage(a.q, a.types, a.offset || 0); }),
+    'browse.play': a => {
+      dev.plays.push({ ...a });
+      const uri = a.uri || a.path;
+      if (a.action === 'next' || a.action === 'queue') {
+        const n = /^spotify:(album|playlist):/.test(uri) ? (uri.includes('chill') ? 60 : 9) : 1;
+        return { action: a.action, added: Math.min(n, 50), capped: n > 50 };
+      }
+      st.now.source = 'spotify'; st.now.playing = true; sync(true);
+      return a.action === 'from_here' ? { action: 'from_here', mode: 'context' } : { action: 'now' };
+    },
+    'browse.recent_queries': a => {
+      const q = (a.add || '').trim();
+      if (a.clear) dev.recent = [];
+      if (q) dev.recent = [q, ...dev.recent.filter(x => x.toLowerCase() !== q.toLowerCase() && !q.toLowerCase().startsWith(x.toLowerCase()))].slice(0, 8);
+      return [...dev.recent];
+    },
     'spotify.login': () => { st.spotify = { signed_in: true, display_name: 'Mock User' }; push(); },
     'spotify.logout': () => { st.spotify = { signed_in: false, display_name: null }; push(); },
     'volume.set': a => { st.volume.db = Math.max(st.volume.min_db, Math.min(st.volume.max_db, a.db)); vol(); push(); },
@@ -119,7 +206,7 @@ export function createMock(store) {
     else if (e.key === 'w') { st.display.power = 'on'; push(); }
   });
 
-  window.amberMock = { state: st, settings, push, pushSettings, setHeadphones, loadTrack: i => { loadTrack(i); sync(true); }, grabbed: () => grabbed };
+  window.amberMock = { event: (n, d) => store.event(n, d), dev, state: st, settings, push, pushSettings, setHeadphones, loadTrack: i => { loadTrack(i); sync(true); }, grabbed: () => grabbed };
   return {
     onopen: null,
     start() {
@@ -129,7 +216,7 @@ export function createMock(store) {
     },
     cmd(name, args = {}) {
       const f = handlers[name]; if (!f) return Promise.reject(new Error('unknown cmd ' + name));
-      return Promise.resolve(f(args));
+      try { return Promise.resolve(f(args)); } catch (e) { return Promise.reject(e); }
     },
   };
 }

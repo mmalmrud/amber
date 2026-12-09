@@ -35,8 +35,8 @@ Spotify Connect device ("Amber", setting `spotify.device_name`); the Amber UI sh
 3. The installer downloads Soloist from Spotify's CDN onto the Pi (`~/.local/bin/soloist`; the binary is never part of this
    repo, per Spotify's terms) and enables the user unit `amber-soloist.service`.
 4. First pairing: open any Spotify app on the same network, tap the Connect devices button and choose "Amber". The session
-   is kept in `~/.local/share/soloist`. Playing from the app selects SPOTIFY on the player; SRC > SPOTIFY shows a hint
-   until browsing arrives.
+   is kept in `~/.local/share/soloist`. Playing from the app selects SPOTIFY on the player; SRC > SPOTIFY opens the library browser (below; it needs the
+   Web API sign-in).
 
 Soloist builds expire 90 days after their build date, so `amber-soloist-update.timer` (weekly and 5 min after boot) runs
 `python -m amber.soloist_update`: it downloads the current build, installs it atomically when it differs, and restarts
@@ -47,6 +47,27 @@ triggers the update at once. Status: `.venv/bin/python -m amber.soloist_update -
 Volume: Soloist is kept at 100 %; volume is applied in CamillaDSP. Moving the volume slider in the Spotify app is mapped to
 the DSP volume (`dB = min + (max - min) * (percent/100)^0.5` within the current output's limits) and Soloist is set back to
 100 %. The default sample rate is 44100 Hz (`audio.sample_rate`) so Spotify lossless and CD rips are not resampled.
+
+### Browsing, search and queues (S3)
+
+SRC > SPOTIFY opens the browser at your library: recently played, playlists, saved albums, liked songs, followed artists. Tap a
+row to open it, BACK (or an encoder long-press) goes up one level and from the top to SRC/home; the encoder rotates a highlight and push
+opens. Tap a track, or long-press any album/playlist/artist, for the action sheet; album, playlist and artist pages have PLAY and SHUFFLE.
+SEARCH (top right) searches Spotify by tracks, albums, artists and playlists (MORE loads ten more of a group); the last 8 searches are
+kept. The NAS entry is greyed ("NAS NOT CONFIGURED") until NAS browsing is built.
+
+Each source keeps its own queue; there is no mixed queue. For Spotify the queue is Spotify's own Connect queue, shared with your phone:
+
+| action | what it does on Spotify |
+|---|---|
+| PLAY NOW | plays the track, album, playlist or artist (SHUFFLE = same with shuffle on) |
+| PLAY NEXT | adds to Spotify's queue, which plays before the rest of the album/playlist (same as ADD TO QUEUE) |
+| ADD TO QUEUE | tracks; for an album/playlist every track is added, at most the first 50 (the screen says so) |
+| PLAY FROM HERE | tracks inside an album/playlist: plays the list from that track by skipping forward (up to 50 tracks in); further in, or from liked songs/search, the track plays alone |
+
+Removing or reordering the Spotify queue is not possible through Spotify's APIs, so those actions are not shown; use the Spotify app.
+Details and the planned NAS (MPD) design: `docs/ARCHITECTURE.md`. UI-only development: `shell/index.html?mock=1` has a fake library
+(`&signed=0` shows the signed-out screen).
 
 ### Spotify browsing: Web API sign-in (S2)
 

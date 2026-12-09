@@ -13,6 +13,9 @@ function paint() {
 }
 export const focus = {
   set(list) { items = list; idx = clamp(idx, 0, Math.max(0, items.length - 1)); paint(); },
+  index() { return idx; },
+  setIndex(i) { idx = clamp(i, 0, Math.max(0, items.length - 1)); paint(); },
+  show() { visible = true; paint(); },
   has() { return items.length > 0; },
   reset() { idx = 0; editing = false; visible = false; },
   hide() { if (visible) { visible = false; paint(); } },
