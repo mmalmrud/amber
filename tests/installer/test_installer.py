@@ -54,7 +54,7 @@ def test_template_substitution(env, capsys):
     sway = (env.root / "home/pi/.config/sway/config").read_text()
     assert "/home/pi/.config/amber/shell.sh" in sway and "{{" not in sway
     shell = env.root / "home/pi/.config/amber/shell.sh"
-    assert f"--user-data-dir={env.repo}/data/chromium-profile" in shell.read_text()
+    assert f"--user-data-dir={env.repo}/data/chromium-profile" in (shell.parent / "chromium.sh").read_text()
     assert shell.stat().st_mode & 0o111
     assert "48000" in (env.root / "home/pi/.config/pipewire/pipewire.conf.d/50-amber-loopback.conf").read_text()
     assert "music_directory    \"/home/pi/music\"" in (env.root / "home/pi/.config/mpd/mpd.conf").read_text()

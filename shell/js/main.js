@@ -61,6 +61,7 @@ function wipe() {
   w.animate([{ transform: 'translateX(0)', opacity: 1 }, { transform: 'translateX(954px)', opacity: 1 }, { transform: 'translateX(954px)', opacity: 0 }], { duration: 280, easing: 'ease-out' });
   v.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 280, easing: 'ease-out' });
 }
+$('kbd').addEventListener('click', () => ctx.cmd('osk.toggle').catch(() => {}));
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => go(b.dataset.tab, b.dataset.tab === route.tab ? null : null)));
 
 // Header status + volume overlay

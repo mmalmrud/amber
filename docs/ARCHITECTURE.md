@@ -163,8 +163,9 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `dsp.preset` | `{name}` | |
 | `display.wake` / `display.sleep` | | |
 | `input.grab` | `{on}` | when on, encoder rotate/push go to the page as events instead of volume/play-pause |
-| `app.launch` | `{app}` | `spotify` / `youtube` (milestone 6; stub) |
-| `app.home` | | focus the shell |
+| `app.launch` | `{app}` | `spotify` / `youtube`: focus the app's Chromium window or start it (see Apps below) |
+| `app.home` | | hide the keyboard, focus the shell window (encoder long-press does the same) |
+| `osk.show` / `osk.hide` / `osk.toggle` | | on-screen keyboard (wvkbd) |
 | `system.poweroff` | `{confirm:true}` | mute, stop, `systemctl poweroff` |
 
 ### State snapshot
@@ -193,6 +194,29 @@ for `dim`, and plays the power-on sweep on `on` after `off`. The idle timers liv
 Plain HTML/CSS/ES modules, no build step, no CDN (the Pi may be offline): fonts are vendored in
 `shell/fonts/`. 960x544 fixed canvas. `?mock=1` runs against an in-page fake backend so the UI
 can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
+
+## Apps, keyboard and the Spotify extension
+
+- One Chromium browser process, one profile (`data/chromium-profile`): `~/.config/amber/chromium.sh` (installed from
+  `system/home/.config/amber/`) adds the profile, `--load-extension=<repo>/shell/extension` (plus whatever the Debian
+  wrapper's `/usr/share/chromium/extensions/*` list holds, since Chromium keeps only the last `--load-extension`) and is
+  used by `shell.sh` and by `app.launch`. Windows opened with the same profile go to the running process, so login and
+  Widevine are shared.
+- `backend/wm.py`: `app.launch` runs `swaymsg -t get_tree`, matches the window by `app_id` regex (`apps.<app>.app_id`;
+  Chromium names `--app` windows `chrome-<host>__<path>-<profile>`, e.g. `chrome-open.spotify.com__-Default`, shell
+  `chrome-127.0.0.1__-Default`). Found: move to workspace 2, fullscreen, focus. Not found: `swaymsg exec chromium.sh
+  --app=<url>`, poll up to 15 s, then the same. `app.home` focuses the shell (workspace 1). One fullscreen window per
+  workspace is why shell and apps are on separate workspaces. SWAYSOCK is found in `/run/user/<uid>/sway-ipc.*.sock`.
+  Every lookup logs the matching windows and all app_ids (`journalctl -u amber-backend`).
+- Keyboard: `wvkbd-mobintl --hidden` is started by the sway config; the backend signals it with `pkill -x`:
+  SIGUSR2 show, SIGUSR1 hide, SIGRTMIN toggle. The shell header has a KBD button.
+- `POST /api/cmd {cmd,args}` accepts only `osk.show|hide|toggle` and `app.home`; `GET /api/apps/spotify` returns the
+  extension's settings (`filter`, `zoom`, `zoom_mode`, `osk_on_focus`). Both require no `Origin` (local tools) or
+  `chrome-extension://<apps.extension_id>` or the Spotify origins. The id is stable because `manifest.json` has a fixed `key`.
+- Extension (`shell/extension/`, MV3): the content script on `*.spotify.com` adds KBD/HOME buttons, applies
+  `apps.spotify.filter` to `html`, optionally CSS zoom, and shows the keyboard while a text field has focus; the service
+  worker does the backend calls and `chrome.tabs.setZoom` (`apps.spotify.zoom_mode`: `tabs` | `css` | `off`).
+  Debug: `chrome://extensions` is not reachable in kiosk; use `tools/screenshot.sh` and the backend log.
 
 ## Safety and robustness notes
 

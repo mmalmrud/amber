@@ -302,7 +302,7 @@ async def test_source_select_transport_and_misc_commands(ctrl):
     with pytest.raises(CommandError):
         await ctrl.handle_cmd(None, "source.select", {"source": "tape"})
     await ctrl.handle_cmd(None, "app.launch", {"app": "spotify"})
-    assert await events(ctrl, "toast")
+    assert ("launch", "spotify") in ctrl.desktop.calls
     with pytest.raises(CommandError):
         await ctrl.handle_cmd(None, "app.launch", {"app": "doom"})
     await ctrl.handle_cmd(None, "app.home", {})

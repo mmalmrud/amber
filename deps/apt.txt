@@ -14,6 +14,8 @@ rpi-eeprom
 # display: compositor and kiosk browser
 sway
 wlr-randr
+wvkbd
+grim
 chromium|chromium-browser
 # GL drivers and a fallback font (packages are installed without Recommends)
 libgl1-mesa-dri

@@ -11,7 +11,11 @@
         "sub_stereo"
       ],
       "label": "Output mode",
-      "value_labels": {"sub_off": "STEREO", "sub_mono": "2.1 MONO SUB", "sub_stereo": "2.2 STEREO SUB"}
+      "value_labels": {
+        "sub_off": "STEREO",
+        "sub_mono": "2.1 MONO SUB",
+        "sub_stereo": "2.2 STEREO SUB"
+      }
     },
     "sub.crossover_hz": {
       "type": "number",
@@ -443,14 +447,22 @@
     },
     "hardware.test_output.pair": {
       "type": "enum",
-      "values": ["mains", "vu", "sub", "headphones"],
+      "values": [
+        "mains",
+        "vu",
+        "sub",
+        "headphones"
+      ],
       "ui": false,
       "apply": "restart",
       "label": "Test output pair"
     },
     "hardware.test_output.format": {
       "type": "enum",
-      "values": ["S16LE", "S32LE"],
+      "values": [
+        "S16LE",
+        "S32LE"
+      ],
       "ui": false,
       "apply": "restart",
       "label": "Test output sample format"
@@ -486,6 +498,85 @@
       "min": 0,
       "max": 27,
       "label": "Headphone detect (placeholder pin)"
+    },
+    "apps.launcher": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "label": "Chromium launcher script"
+    },
+    "apps.extension_id": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "label": "Amber extension id (derived from manifest key)"
+    },
+    "apps.shell.app_id": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "label": "sway app_id regex of the shell window"
+    },
+    "apps.osk.process": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "label": "On-screen keyboard process name"
+    },
+    "apps.spotify.url": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "label": "spotify URL"
+    },
+    "apps.spotify.app_id": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "label": "spotify window app_id regex"
+    },
+    "apps.youtube.url": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "label": "youtube URL"
+    },
+    "apps.youtube.app_id": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "label": "youtube window app_id regex"
+    },
+    "apps.spotify.filter": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "label": "Spotify CSS filter (empty disables)"
+    },
+    "apps.spotify.zoom": {
+      "type": "number",
+      "ui": false,
+      "apply": "restart",
+      "min": 0.5,
+      "max": 3.0,
+      "label": "Spotify zoom factor"
+    },
+    "apps.spotify.zoom_mode": {
+      "type": "enum",
+      "ui": false,
+      "apply": "restart",
+      "values": [
+        "tabs",
+        "css",
+        "off"
+      ],
+      "label": "Spotify zoom method"
+    },
+    "apps.spotify.osk_on_focus": {
+      "type": "bool",
+      "ui": false,
+      "apply": "restart",
+      "label": "Show keyboard when a text field is focused"
     }
   }
 }

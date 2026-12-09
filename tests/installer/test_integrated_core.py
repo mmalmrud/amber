@@ -58,7 +58,7 @@ def test_two_runs_with_real_core(real_core_env, capsys):
     home = env.root / "home/pi/.config"
     assert "output HDMI-A-1 mode 960x544" in (home / "sway/config").read_text()
     shell = (home / "amber/shell.sh").read_text()
-    assert "--app=http://127.0.0.1:8080/" in shell and "--ozone-platform=wayland" in shell
+    assert "--app=http://127.0.0.1:8080/" in shell and "--ozone-platform=wayland" in (home / "amber/chromium.sh").read_text()
     assert 'device.name = "~alsa_card.*"' in (home / "wireplumber/wireplumber.conf.d/51-amber.conf").read_text()
     assert "default.clock.rate          = 48000" in (home / "pipewire/pipewire.conf.d/50-amber-loopback.conf").read_text()
     for unit in ("amber-backend", "camilladsp"):

@@ -101,7 +101,7 @@ export function createMock(store) {
     'display.wake': () => { if (st.display.power !== 'on') { st.display.power = 'on'; push(); } },
     'display.sleep': () => { st.display.power = 'off'; push(); },
     'input.grab': a => { grabbed = !!a.on; },
-    'app.launch': () => {}, 'app.home': () => {},
+    'app.launch': () => {}, 'app.home': () => {}, 'osk.toggle': () => {}, 'osk.show': () => {}, 'osk.hide': () => {},
     'system.poweroff': () => { setTimeout(() => { st.display.power = 'off'; push(); }, 1200); },
   };
   function setHeadphones(on) {

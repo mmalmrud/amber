@@ -11,6 +11,7 @@ from amber.backend.app import create_app
 from amber.backend.camilla import CamillaClient, MockCamilla
 from amber.backend.controller import Controller
 from amber.backend.inputs import EvdevInputs, MockInputs
+from amber.backend.wm import Desktop
 from amber.backend.mpd import MockMpd, MpdService
 
 
@@ -21,7 +22,8 @@ def build(mock: bool) -> Controller:
         ctrl = Controller(MockCamilla(), MockMpd(), poweroff=_log_poweroff)
         ctrl.inputs = MockInputs(ctrl.on_input)
     else:
-        ctrl = Controller(CamillaClient(svc["camilla_host"], svc["camilla_port"]), MpdService(svc["mpd_host"], svc["mpd_port"]))
+        ctrl = Controller(CamillaClient(svc["camilla_host"], svc["camilla_port"]), MpdService(svc["mpd_host"], svc["mpd_port"]),
+                          desktop=Desktop(settings.effective))
         ctrl.inputs = EvdevInputs(ctrl.on_input)
     return ctrl
 

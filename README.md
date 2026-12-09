@@ -23,6 +23,14 @@ The installer is safe to re-run: it only changes what differs and tells you if a
 cd ~/amber && git pull --ff-only && ./install.sh
 ```
 
+## Spotify on the player
+
+Tap SRC, then SPOTIFY: Spotify's web player opens full screen in amber colours. Tap the login fields; the on-screen
+keyboard appears (or use the KBD button, bottom right of the header or on the Spotify page). Log in once, the
+session lives in the shared Chromium profile. HOME (or an encoder long-press) returns to the Amber shell.
+Look and zoom: `apps.spotify.filter` / `apps.spotify.zoom` in `config/defaults.json` (or `data/settings.json`).
+Screenshot for debugging: `ssh pi ~/amber/tools/screenshot.sh`, then `scp pi:/tmp/amber-shot.png .`.
+
 ## Develop (no Pi needed)
 
 ```sh

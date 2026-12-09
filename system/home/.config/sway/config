@@ -6,3 +6,19 @@ output * bg #000000 solid_color
 output HDMI-A-1 mode 960x544
 seat * hide_cursor 1000
 exec {{AMBER_HOME}}/.config/amber/shell.sh
+
+# Every Chromium --app window (shell, Spotify, ...) is borderless and fullscreen. app_id is
+# chrome-<host>__<path>-<profile>, e.g. chrome-127.0.0.1__-Default and chrome-open.spotify.com__-Default.
+# sway allows one fullscreen window per workspace, so the shell lives on workspace 1 and apps on 2
+# (the backend moves/focuses windows by app_id: src/amber/backend/wm.py, patterns in config apps.*).
+for_window [app_id="^chrome-"] border none, fullscreen enable
+assign [app_id="^chrome-127\.0\.0\.1__"] workspace number 1
+assign [app_id="^chrome-(open|accounts)\.spotify\.com__"] workspace number 2
+assign [app_id="^chrome-www\.youtube\.com__"] workspace number 2
+focus_on_window_activation focus
+
+# On-screen keyboard (wvkbd), hidden until the backend signals it (SIGUSR2 show, SIGUSR1 hide, SIGRTMIN toggle).
+# Colours are RRGGBBAA: black background, dim amber keys, amber text. -L/-H = landscape/portrait height in px.
+exec wvkbd-mobintl --hidden -L 220 -H 220 --fn "DejaVu Sans Mono Bold 16" \
+    --bg 000000ff --fg 2a1c00ff --fg-sp 1a1200ff --press 5c3d00ff --press-sp 5c3d00ff \
+    --text ffb000ff --text-sp cc8c00ff

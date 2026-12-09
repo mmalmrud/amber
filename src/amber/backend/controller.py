@@ -21,6 +21,7 @@ from amber.backend.camilla import AUX1, AUX2, AUX3
 from amber.backend.idle import IdleConfig, IdleMachine
 from amber.backend.mpd import empty_now
 from amber.backend.volume import VolumeModel
+from amber.backend.wm import MockDesktop
 
 log = logging.getLogger("amber.controller")
 
@@ -57,8 +58,9 @@ class Controller:
     def __init__(self, camilla, mpd, *, clock: Callable[[], float] = time.monotonic, ramp_s: float = 0.45,
                  throttle_s: float = 0.1, dsp_min_interval_s: float = 0.2, state_delay_s: float = 1.0,
                  persist_delay_s: float = 1.0, poweroff_step_timeout_s: float = POWEROFF_STEP_TIMEOUT_S,
-                 poweroff: Callable[[], Any] | None = None, version: str | None = None):
+                 poweroff: Callable[[], Any] | None = None, version: str | None = None, desktop: Any = None):
         self.camilla, self.mpd = camilla, mpd
+        self.desktop = desktop or MockDesktop()
         self.inputs: Any = None
         self.clock = clock
         self.ramp_s, self.throttle_s, self.dsp_min_interval_s = ramp_s, throttle_s, dsp_min_interval_s
@@ -450,8 +452,20 @@ class Controller:
             await self._on_mpd(frag)
 
     async def app_home(self) -> None:
-        log.info("app.home (stub): focus the shell")
+        log.info("app.home: focus the shell")
         self.event("home")
+        await self._desktop("home")
+
+    async def _desktop(self, what: str, *args: str) -> bool:
+        """Desktop actions (sway, keyboard) are best effort: log and toast, never raise."""
+        try:
+            ok = await getattr(self.desktop, what)(*args)
+        except Exception as e:
+            log.warning("desktop %s %s failed: %s", what, args, e)
+            ok = False
+        if not ok:
+            log.warning("desktop %s %s did not succeed", what, args)
+        return ok
 
     async def _systemctl_poweroff(self) -> None:
         proc = await asyncio.create_subprocess_exec("systemctl", "poweroff")
@@ -509,9 +523,13 @@ class Controller:
         if cmd == "app.launch":
             if a["app"] not in APPS:
                 raise CommandError(f"unknown app {a['app']!r}")
-            log.info("app.launch %s (stub)", a["app"])
-            self.toast(f"{a['app'].upper()} NOT AVAILABLE YET")
+            await self.activity()
+            log.info("app.launch %s", a["app"])
+            if not await self._desktop("launch", a["app"]):
+                self.toast(f"{a['app'].upper()} DID NOT START")
             return None
+        if cmd in ("osk.show", "osk.hide", "osk.toggle"):
+            return await self._desktop("osk", cmd.split(".", 1)[1])
         if cmd == "app.home":
             await self.app_home()
             return None
