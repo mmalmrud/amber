@@ -1,8 +1,8 @@
 """Window management through sway IPC (`swaymsg`) and the on-screen keyboard (wvkbd) by signal.
 
 Pure helpers (find_windows, focus_commands, osk_signal) are unit-tested; Sway/Osk do the subprocess work.
-Shell and app windows live on different workspaces: sway allows one fullscreen window per workspace, so
-focusing a window also switches to its workspace.
+Shell and app windows live on different workspaces: sway fullscreen is never used (it hides the layer-shell
+keyboard); one tiled window per workspace fills the output, and focusing a window also switches to its workspace.
 """
 from __future__ import annotations
 
@@ -50,13 +50,9 @@ def app_ids(tree: dict) -> list[str]:
     return [w["app_id"] for w in find_windows(tree, "")]
 
 
-def focus_commands(con_id: int, workspace: str, fullscreen: bool = True) -> list[str]:
-    """sway commands that put a window on its workspace, fullscreen, and focused."""
-    cmds = [f"[con_id={con_id}] move container to workspace {workspace}"]
-    if fullscreen:
-        cmds.append(f"[con_id={con_id}] fullscreen enable")
-    cmds.append(f"[con_id={con_id}] focus")
-    return cmds
+def focus_commands(con_id: int, workspace: str) -> list[str]:
+    """sway commands that put a window on its workspace and focus it (no sway fullscreen: it hides wvkbd)."""
+    return [f"[con_id={con_id}] move container to workspace {workspace}", f"[con_id={con_id}] focus"]
 
 
 def find_sway_socket(uid: int | None = None) -> tuple[str | None, str | None]:
@@ -103,11 +99,11 @@ class Sway:
         log.info("windows matching %r: %s (all app_ids: %s)", pattern, found, app_ids(tree))
         return found
 
-    async def focus_window(self, pattern: str, workspace: str, fullscreen: bool = True) -> bool:
+    async def focus_window(self, pattern: str, workspace: str) -> bool:
         found = await self.windows(pattern)
         if not found:
             return False
-        for cmd in focus_commands(found[0]["con_id"], workspace, fullscreen):
+        for cmd in focus_commands(found[0]["con_id"], workspace):
             await self.msg(cmd)
         return True
 

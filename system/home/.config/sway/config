@@ -1,5 +1,9 @@
-# Amber kiosk: no bar, black background, one fullscreen Chromium.
+# Amber kiosk: no bar, black background, one Chromium window filling the output (no sway fullscreen: it hides wvkbd).
 default_border none
+default_floating_border none
+hide_edge_borders --i3 both
+gaps inner 0
+gaps outer 0
 focus_follows_mouse no
 output * bg #000000 solid_color
 # 960x544 if the panel offers it; otherwise sway keeps the preferred mode.
@@ -7,11 +11,11 @@ output HDMI-A-1 mode 960x544
 seat * hide_cursor 1000
 exec {{AMBER_HOME}}/.config/amber/shell.sh
 
-# Every Chromium --app window (shell, Spotify, ...) is borderless and fullscreen. app_id is
+# Every Chromium --app window (shell, Spotify, ...) is borderless and tiled (one per workspace, fills the output). app_id is
 # chrome-<host>__<path>-<profile>, e.g. chrome-127.0.0.1__-Default and chrome-open.spotify.com__-Default.
-# sway allows one fullscreen window per workspace, so the shell lives on workspace 1 and apps on 2
+# the shell lives on workspace 1 and apps on 2
 # (the backend moves/focuses windows by app_id: src/amber/backend/wm.py, patterns in config apps.*).
-for_window [app_id="^chrome-"] border none, fullscreen enable
+for_window [app_id="^chrome-"] border none
 assign [app_id="^chrome-127\.0\.0\.1__"] workspace number 1
 assign [app_id="^chrome-(open|accounts)\.spotify\.com__"] workspace number 2
 assign [app_id="^chrome-www\.youtube\.com__"] workspace number 2

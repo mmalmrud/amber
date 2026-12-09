@@ -204,9 +204,10 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
   Widevine are shared.
 - `backend/wm.py`: `app.launch` runs `swaymsg -t get_tree`, matches the window by `app_id` regex (`apps.<app>.app_id`;
   Chromium names `--app` windows `chrome-<host>__<path>-<profile>`, e.g. `chrome-open.spotify.com__-Default`, shell
-  `chrome-127.0.0.1__-Default`). Found: move to workspace 2, fullscreen, focus. Not found: `swaymsg exec chromium.sh
-  --app=<url>`, poll up to 15 s, then the same. `app.home` focuses the shell (workspace 1). One fullscreen window per
-  workspace is why shell and apps are on separate workspaces. SWAYSOCK is found in `/run/user/<uid>/sway-ipc.*.sock`.
+  `chrome-127.0.0.1__-Default`). Found: move to workspace 2, focus. Not found: `swaymsg exec chromium.sh
+  --app=<url>`, poll up to 15 s, then the same. `app.home` focuses the shell (workspace 1). Sway fullscreen is not used
+  (it hides the wvkbd layer-shell keyboard); one tiled borderless window per workspace fills the output, and
+  shell and apps stay on separate workspaces. SWAYSOCK is found in `/run/user/<uid>/sway-ipc.*.sock`.
   Every lookup logs the matching windows and all app_ids (`journalctl -u amber-backend`).
 - Keyboard: `wvkbd-mobintl --hidden` is started by the sway config; the backend signals it with `pkill -x`:
   SIGUSR2 show, SIGUSR1 hide, SIGRTMIN toggle. The shell header has a KBD button.

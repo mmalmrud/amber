@@ -38,8 +38,7 @@ def test_find_windows_by_default_patterns():
 
 def test_focus_commands():
     assert wm.focus_commands(11, "2") == ["[con_id=11] move container to workspace 2",
-                                          "[con_id=11] fullscreen enable", "[con_id=11] focus"]
-    assert wm.focus_commands(10, "1", fullscreen=False)[-1] == "[con_id=10] focus"
+                                          "[con_id=11] focus"]
 
 
 def test_osk_signals():
