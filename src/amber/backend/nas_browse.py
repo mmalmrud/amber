@@ -258,7 +258,9 @@ class NasProvider:
         return make_page(title, page, nxt, header=hdr, sections=None if page else self._empty_notice())
 
     # ---- DLNA
-    def _dlna_item(self, sid: str, o: dict) -> dict | None:
+    def _dlna_item(self, sid: str, o: dict, top: bool = False) -> dict | None:
+        if dlna.is_non_audio_container(o, top):
+            return None
         self.nas.dlna_objects[(sid, o["id"])] = o
         if len(self.nas.dlna_objects) > 6000:
             for k in list(self.nas.dlna_objects)[:1000]:
@@ -289,7 +291,7 @@ class NasProvider:
                     head = meta[0] if meta else None
         except (NasError, dlna.DlnaError) as e:
             raise BrowseError(str(e).upper()[:60]) from e
-        items = [i for i in (self._dlna_item(sid, o) for o in objs) if i]
+        items = [i for i in (self._dlna_item(sid, o, oid == "0") for o in objs) if i]
         nxt = offset + n if n and offset + n < total else None
         hdr = self._dlna_item(sid, head) if head and dlna.is_album_like(head) else None
         return make_page(title or (head["title"] if head else s["name"]), items, nxt, header=hdr, sections=None if items else self._empty_notice())
@@ -373,7 +375,8 @@ class NasProvider:
         out: dict[str, list[dict]] = {}
         for kind in ("track", "album", "artist"):
             objs, _n, _t = await c.search(dlna.search_criteria(q, kind), 0, 60)
-            out[kind] = [i for i in (self._dlna_item(sid, o) for o in objs) if i]
+            items = [i for i in (self._dlna_item(sid, o) for o in objs) if i]
+            out[kind] = [i for i in items if (i["type"] == "track") == (kind == "track")]      # tracks: audio items only; albums and artists: containers
         return out
 
     # ------------------------------------------------------------ playable tracks

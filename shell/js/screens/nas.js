@@ -139,7 +139,7 @@ export function createNas(ctx, route) {
   // ---------------------------------------------------------------- add: details
   function fieldRow(items, key, label, o = {}) {
     const f = flow;
-    const input = h('input', { class: 'sfield', type: o.password ? 'password' : 'text', maxlength: o.max || 120, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+    const input = h('input', { class: 'sfield' + (o.upper ? ' upper' : ''), type: o.password ? 'password' : 'text', maxlength: o.max || 120, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
       'aria-label': label.toLowerCase(), 'data-field': key, placeholder: o.hint || '', value: f.d[key] || '' });
     input.addEventListener('input', () => { f.d[key] = input.value; f.tested = false; if (f.msg) { f.msg = ''; f.bad = false; const m = root?.querySelector('[data-row=msg]'); if (m) m.textContent = ''; } syncButtons(); });
     input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
@@ -173,7 +173,7 @@ export function createNas(ctx, route) {
     const f = flow, discovered = f.type === 'dlna' && f.d.udn;
     const stack = [head(items, `SRC / NAS / ${NAME[f.type]}`)];
     const rows = [];
-    rows.push(fieldRow(items, 'name', 'NAME', { hint: 'OPTIONAL', max: 32 }));
+    rows.push(fieldRow(items, 'name', 'NAME', { hint: 'OPTIONAL', max: 32, upper: true }));
     if (f.type === 'dlna') {
       if (!discovered) rows.push(fieldRow(items, 'location', 'ADDRESS', { hint: 'http://192.168.1.10:8200/rootDesc.xml', max: 200 }));
     } else {

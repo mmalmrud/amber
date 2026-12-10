@@ -101,16 +101,19 @@ def _unescape_avahi(s: str) -> str:
 
 
 def parse_avahi(text: str) -> list[dict]:
-    """`avahi-browse -rtp _smb._tcp` -> [{name, host, port}] (resolved IPv4 lines, one per address, deduplicated)."""
+    """`avahi-browse -rtp _smb._tcp` -> [{name, host, port}]: one entry per service name (a host seen at several addresses, e.g. when this
+    device serves the share itself, keeps its LAN address), loopback addresses dropped."""
     out: dict[str, dict] = {}
     for line in text.splitlines():
         f = line.split(";")
         if len(f) < 9 or f[0] != "=" or f[2] != "IPv4":
             continue
         name, address, port = _unescape_avahi(f[3]), f[7], f[8]
-        if not HOST_RE.match(address):
+        if not HOST_RE.match(address) or address.startswith("127."):
             continue
-        out.setdefault(address, {"name": name[:48], "host": address, "hostname": f[6], "port": int(port) if port.isdigit() else None})
+        cur = out.get(name)
+        if cur is None or (cur["host"].startswith("169.254.") and not address.startswith("169.254.")):     # prefer a routable address over link-local
+            out[name] = {"name": name[:48], "host": address, "hostname": f[6], "port": int(port) if port.isdigit() else None}
     return list(out.values())
 
 
