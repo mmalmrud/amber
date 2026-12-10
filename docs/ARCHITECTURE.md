@@ -251,7 +251,7 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
                 "connected":false,"playing":false},
   "nas": {"servers":[{"id":"fileserver","name":"Fileserver","type":"smb","host":"nas.lan","detail":"Music","status":"ok"}],
           "scanning":false,"discovering":false,"discovered":[]},
-  "youtube": {"available":true,"running":false,"video":false,"video_hidden":false},
+  "youtube": {"available":true,"running":false,"video":false,"video_hidden":false,"error":null},
   "update": {"status":"idle","current":"a44826f","current_date":"2026-12-09","available":null,"behind":0,
              "last_checked":null,"error":null},
   "network": {"available":true,
@@ -504,6 +504,14 @@ Source `youtube` (`backend/youtube.py`, shell `screens/youtube_settings.js`, the
   redraws, STOP quits mpv and goes home, a tap in the gaps keeps the bar, a tap on the picture hides it. Hiding the video (HOME) also removes the
   bar. `youtube.stop` while a video is on screen goes home too. The hidden-video state and SHOW VIDEO are unchanged. Not checked on a device:
   that a sway touch reaches mpv as `MBTN_LEFT` with a valid `mouse-pos`.
+- **Stalled streams** (seen on the device: after a pause the stream froze with `paused-for-cache`/`core-idle`, time-pos stuck, NOW still "playing"): a
+  watchdog (every `watch_s` 1 s) looks at the current entry. Unpaused, loaded, time-pos not changed for `STALL_S` 8 s (the clock restarts at each
+  time-pos change, unpause and new file; an entry that has not started yet is left alone): `playlist-play-index <current>` + `pause=no`, which makes mpv
+  re-run ytdl and get a fresh stream URL (the queue and the entry's options stay); on `file-loaded` the saved position is restored with
+  `seek <pos> absolute`. At most `STALL_RETRIES` 2 reloads per entry (counted per video, forgotten on a new PLAY); then `youtube.error` =
+  `STREAM STALLED`, a toast and `now.playing` false, no loop; any new time-pos movement, transport or play clears it. Resuming (`play`/toggle)
+  after a pause longer than `RELOAD_AFTER_PAUSE_S` 60 s reloads first (the URL may have expired), without using up a retry. The stall check uses the
+  injectable clock; tests drive `_check_stall()` by hand. Snapshot `youtube.error` is null or `"STREAM STALLED"`.
 - **mpv away while its window is on screen** (found on the device: sway stayed on the empty app workspace, black panel): the service refocuses the
   shell (`Desktop.home`, workspace 1, via the `on_gone` callback) in one place for every way the window can disappear: mpv exit or crash (`pkill -9`,
   the IPC socket ends), `stop()` (source change, `youtube.stop`, STOP in the bar), and the window unmapping by itself (`vo-configured` goes false for

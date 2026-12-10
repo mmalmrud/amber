@@ -112,6 +112,8 @@ class FakeMpv:
             self._set_cur(max(self.cur() - 1, 0))
         elif n == "playlist-play-index":
             self._set_cur(cmd[1])
+            for w in self.writers:
+                w.write(json.dumps({"event": "file-loaded"}).encode() + b"\n")
         elif n == "playlist-remove":
             del self.playlist[cmd[1]]
         elif n == "playlist-move":
@@ -154,6 +156,7 @@ async def rig(tmp_path):
     changes = []
     svc = yt.YoutubeService(lambda: cfg, on_change=lambda: changes.append(1), desktop=desktop, ytdlp="/v/yt-dlp", mpv="/usr/bin/mpv",
                             sock=sock, run=run, spawn=spawn)
+    svc.watch_s = 3600                                  # the stall check is driven by hand with a fake clock
     svc.cfg_dict, svc.spawned, svc.runs, svc.fake, svc.desktop_, svc.changes = cfg, spawned, runs, fake, desktop, changes
     yield svc
     await svc.close()
@@ -725,3 +728,111 @@ async def test_youtube_stop_command_and_crash_focus_the_shell(ctrl, rig):
         w.close()
     await settle()
     assert len(homes_of(rig)) == 1 and ctrl.now["playing"] is False
+
+
+# ---------------------------------------------------------------- stalled streams: reload twice per entry, then STREAM STALLED
+async def stall_rig(rig):
+    t = [100.0]
+    rig.clock = lambda: t[0]
+    toasts = []
+    rig.on_error = toasts.append
+    await rig.play(f"youtube:video:{A}", "now", audio=True)
+    await rig.play(f"youtube:video:{B}", "queue", audio=True)
+    rig.fake.emit("pause", False)
+    rig.fake.emit("time-pos", 10.0)
+    await settle()
+    rig.fake.cmds.clear()
+    return t, toasts
+
+
+def reloads(rig):
+    return [c for c in rig.fake.cmds if c[0] == "playlist-play-index"]
+
+
+async def test_frozen_time_pos_reloads_the_entry_at_the_saved_position(rig):
+    t, toasts = await stall_rig(rig)
+    t[0] = 105
+    await rig._check_stall()
+    assert reloads(rig) == []                                           # not long enough yet
+    t[0] = 109
+    await rig._check_stall()
+    await settle()
+    assert reloads(rig) == [["playlist-play-index", 0]] and ["set_property", "pause", False] in rig.fake.cmds
+    assert ["seek", 10.0, "absolute"] in rig.fake.cmds                  # after file-loaded: back where it was
+    assert len(rig.fake.playlist) == 2                                  # the queue is untouched
+
+
+async def test_two_reloads_then_stream_stalled_state_and_toast(rig):
+    t, toasts = await stall_rig(rig)
+    for step in (109, 118):
+        t[0] = step
+        await rig._check_stall()
+        await settle()
+    assert len(reloads(rig)) == 2 and toasts == [] and rig.state()["error"] is None
+    t[0] = 127
+    await rig._check_stall()
+    assert len(reloads(rig)) == 2 and toasts == ["STREAM STALLED"] and rig.state()["error"] == "STREAM STALLED"
+    assert rig.now()["playing"] is False
+    t[0] = 200
+    await rig._check_stall()
+    assert toasts == ["STREAM STALLED"] and len(reloads(rig)) == 2        # no loop, no second toast
+    rig.fake.emit("time-pos", 11.0)                                     # it moves again (e.g. the user seeks): the error clears
+    await settle()
+    assert rig.state()["error"] is None
+
+
+async def test_a_paused_stream_is_not_a_stall(rig):
+    t, toasts = await stall_rig(rig)
+    rig.fake.emit("pause", True)
+    await settle()
+    t[0] = 400
+    await rig._check_stall()
+    assert reloads(rig) == [] and toasts == []
+
+
+async def test_progress_resets_the_stall_clock(rig):
+    t, _ = await stall_rig(rig)
+    t[0] = 106
+    rig.fake.emit("time-pos", 16.0)
+    await settle()
+    t[0] = 112                                                          # 12 s since the start but 6 s since the last progress
+    await rig._check_stall()
+    assert reloads(rig) == []
+
+
+async def test_long_pause_reloads_on_resume_short_pause_does_not(rig):
+    t, _ = await stall_rig(rig)
+    rig.fake.emit("pause", True)
+    await settle()
+    t[0] += 30
+    await rig.transport("play")
+    assert reloads(rig) == [] and ["set_property", "pause", False] in rig.fake.cmds
+    rig.fake.emit("pause", True)
+    await settle()
+    t[0] += 61
+    await rig.transport("toggle")
+    await settle()
+    assert reloads(rig) == [["playlist-play-index", 0]] and ["seek", 10.0, "absolute"] in rig.fake.cmds
+
+
+async def test_new_play_forgets_earlier_stalls(rig):
+    t, toasts = await stall_rig(rig)
+    for step in (109, 118, 127):
+        t[0] = step
+        await rig._check_stall()
+        await settle()
+    assert rig.state()["error"]
+    await rig.play(f"youtube:video:{C}", "now", audio=True)
+    assert rig.state()["error"] is None and rig._retries == {}
+
+
+async def test_stall_toast_reaches_the_controller_toast(ctrl, rig):
+    t, _ = await stall_rig(rig)
+    rig.on_error = ctrl.toast
+    sent = []
+    ctrl.event = lambda name, data=None: sent.append((name, data))
+    for step in (109, 118, 127):
+        t[0] = step
+        await rig._check_stall()
+        await settle()
+    assert any("STREAM STALLED" in str(x) for x in sent)
