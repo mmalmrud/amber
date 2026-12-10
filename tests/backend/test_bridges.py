@@ -222,3 +222,20 @@ async def test_a_unit_that_is_already_up_when_the_manager_first_syncs_is_restart
         mgr.systemd.units[unit] = {"active": "active", "sub": "running", "restarts": 0}
     await mgr.sync(P(cfg), {CODEC, DAC})
     assert mgr.systemd.calls == [("restart", PUNIT), ("restart", unit_name("usb-08bb-2902-usb1-1-2"))]
+
+
+async def test_a_bridge_that_keeps_underrunning_is_restarted(cfg, mgr):
+    await mgr.sync(P(cfg), {CODEC, DAC})
+    unit = unit_name("usb-08bb-2902-usb1-1-2")
+    t = {"now": 5100.0}
+    mgr.wall = lambda: t["now"]
+    await mgr.poll()
+    for n in (1, 2):                                    # one or two underruns: the card hiccuped, nothing to do
+        t["now"] += 5.0
+        mgr.systemd.xrun_count = n
+        await mgr.poll()
+    assert ("restart", unit) not in mgr.systemd.calls
+    t["now"] += 5.0
+    mgr.systemd.xrun_count = 3                          # three within a minute: the resampler's rate adjust has run away
+    await mgr.poll()
+    assert ("restart", unit) in mgr.systemd.calls and mgr.started[CODEC] == 5115.0

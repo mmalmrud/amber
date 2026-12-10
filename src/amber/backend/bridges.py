@@ -30,6 +30,7 @@ BASE_PORT = 1241                 # 1234 is the main instance; bridges take the n
 POLL_S = 5.0
 STUCK_POLLS = 3                  # polls (POLL_S apart) a bridge may sit inactive/stalled before it is restarted
 SYSTEMCTL_TIMEOUT_S = 15.0
+XRUN_RESTART = (3, 60.0)         # this many underruns within this many seconds: the rate adjust has run away, restart the bridge (it settles again)
 XRUN_WORDS = ("underrun", "xrun", "overrun", "Capture device is stalled")
 
 
@@ -123,6 +124,7 @@ class BridgeManager:
         self.info: dict[str, dict] = {}                # device id -> last status
         self._texts: dict[str, dict[str, str]] = {}    # device id -> files last written
         self._lock = asyncio.Lock()
+        self._xr_hist: dict[str, list[tuple[float, int]]] = {}   # device id -> (time, xruns) of the recent polls
         self._stuck: dict[str, int] = {}                 # device id -> consecutive polls with the bridge active but not processing
         self.settle_s = 2.0                              # sync() waits this long for the bridges to run (the caller unmutes behind them)
 
@@ -241,8 +243,19 @@ class BridgeManager:
                     await self.systemd.restart(unit)
                     self.started[dev] = self.wall()
                     self._stuck[dev] = 0
+                xruns = await self.systemd.xruns(unit, self.started.get(dev, self.wall()))
+                hist = self._xr_hist.setdefault(dev, [])
+                hist.append((self.wall(), xruns))
+                del hist[:-int(XRUN_RESTART[1] / POLL_S) - 2]
+                recent = [x for t, x in hist if self.wall() - t <= XRUN_RESTART[1]]
+                if sh["active"] == "active" and recent and xruns - recent[0] >= XRUN_RESTART[0] and self.wall() - self.started.get(dev, 0) > 30:
+                    log.warning("bridge %s underran %d times in %d s; restarting it", plan.slug, xruns - recent[0], XRUN_RESTART[1])
+                    await self.systemd.restart(unit)
+                    self.started[dev] = self.wall()
+                    hist.clear()
+                    xruns = 0
                 info = {"state": state, "unit": unit, "rate": plan.rate, "format": plan.format, "resample": plan.resample,
-                        "restarts": sh["restarts"], "xruns": await self.systemd.xruns(unit, self.started.get(dev, self.wall()))}
+                        "restarts": sh["restarts"], "xruns": xruns}
                 if probe:
                     info.update(buffer_level=probe.get("buffer_level"), rate_adjust=probe.get("rate_adjust"), load=probe.get("load"))
                 if info != self.info.get(dev):
