@@ -405,3 +405,20 @@ async def test_controller_ipconfig_errors(ctrl):
     for cmd in ("net.connect", "net.disconnect", "net.ipconfig"):
         with pytest.raises(CommandError, match="iface"):
             await ctrl.handle_cmd(None, cmd, {"iface": "tun0"})
+
+
+# ---- output captured from a real Pi (trixie, NetworkManager), read-only probe
+async def test_real_pi_output():
+    dev = "-t -f GENERAL.HWADDR,GENERAL.CONNECTION,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS device show "
+    b, _ = backend(**{
+        "-t -f DEVICE,TYPE,STATE,CONNECTION device": (0, "eth0:ethernet:connecting (getting IP configuration):Wired connection 1\nlo:loopback:connected (externally):lo\n"
+                                                      "wlan0:wifi:disconnected:\np2p-dev-wlan0:wifi-p2p:disconnected:\n"),
+        dev + "eth0": (0, "GENERAL.HWADDR:98:FE:54:88:40:6E\nGENERAL.CONNECTION:Wired connection 1\nIP4.GATEWAY:\n"),
+        dev + "wlan0": (0, "GENERAL.HWADDR:98:FE:54:88:40:70\nGENERAL.CONNECTION:--\nIP4.GATEWAY:\n"),
+        "-t -f NAME,UUID,TYPE connection show": (0, "Wired connection 1:cdf87fa8-5306-36c5-b61c-4252684e584f:802-3-ethernet\nlo:d2babec7-0ea3-41e0-9190-b08e13794ebf:loopback\n"
+                                                    "Micci:64041600-b98c-4af2-b0f6-416de0d0cf99:802-11-wireless\n"),
+        "-t -f ipv4.method connection show id Wired connection 1": (0, "ipv4.method:auto\n")})
+    st = await b.status()
+    assert st["ethernet"]["state"] == "connecting" and st["ethernet"]["connected"] is False and st["ethernet"]["mac"] == "98:FE:54:88:40:6E"
+    assert st["ethernet"]["gateway"] is None and st["ethernet"]["method"] == "dhcp"
+    assert st["wifi"]["state"] == "disconnected" and st["known"] == ["Micci"]
