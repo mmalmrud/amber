@@ -115,6 +115,7 @@ class Controller:
         self.desktop = desktop or MockDesktop()
         self.youtube = youtube or youtube_mod.YoutubeService(lambda: self.cfg, on_change=self._youtube_changed, desktop=self.desktop)
         self.youtube.on_change = self._youtube_changed
+        self.youtube.on_error = self.toast
         self.youtube.on_home, self.youtube.on_stop, self.youtube.on_gone = self.app_home, self.youtube.stop, self._youtube_window_gone
         self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web), "nas": self._nas_provider,
                                  "youtube": youtube_mod.YoutubeProvider(self.youtube)})

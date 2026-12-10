@@ -57,6 +57,10 @@ BUTTONS = (("home", 40, 420), ("play", 450, 830), ("stop", 860, 1240))      # na
 BAR_Y0, BAR_Y1 = 610, 700
 BINDINGS = (("MBTN_LEFT", "amber-tap"), ("MBTN_LEFT_DBL", "amber-home"), ("ESC", "amber-home"), ("BS", "amber-home"),
             ("MBTN_BACK", "amber-home"), ("XF86_BACK", "amber-home"))
+STALL_S = 8.0                                                                # unpaused and time-pos frozen this long: the stream died (an expired googlevideo URL, a dropped connection)
+STALL_RETRIES = 2                                                            # reloads per entry before giving up with STREAM STALLED
+RELOAD_AFTER_PAUSE_S = 60.0                                                  # resuming after a pause longer than this reloads first (the stream URL may have expired)
+STALL_TEXT = "STREAM STALLED"
 BAR_S = 4.0                                                                  # how long the bar stays after the last tap
 AMBER = "&H00B0FF&"                                                          # #FFB000 as ASS BGR
 
@@ -267,6 +271,15 @@ class YoutubeService:
         self.on_stop: Callable[[], Awaitable] | None = None   # STOP in the bar: quit mpv and go home
         self.on_gone: Callable[[], Awaitable] | None = None   # mpv's window disappeared (exit, crash, stop, end of video): refocus the shell
         self.gone_delay = 0.4                                  # a video -> video change may unmap the window for a moment
+        self.on_error: Callable[[str], Any] | None = None     # a toast for the user (the controller's)
+        self.watch_s, self.stall_s = 1.0, STALL_S
+        self.error: str | None = None                          # STREAM STALLED after the retries; cleared by the next play, transport or progress
+        self._last_adv = 0.0                                   # clock of the last time-pos change or unpause: stall detection
+        self._started = False                                  # time-pos has moved since this entry (re)loaded
+        self._paused_at: float | None = None
+        self._retries: dict[str, int] = {}
+        self._resume_at: float | None = None                   # seek here when the reloaded entry reports file-loaded
+        self._watch_task: asyncio.Task | None = None
         self.bar_s = BAR_S
         self._bar = False
         self._bar_timer: asyncio.TimerHandle | None = None
@@ -286,7 +299,7 @@ class YoutubeService:
         return bool(self.ytdlp and self.mpv)
 
     def state(self) -> dict:
-        return {"available": self.available(), "running": self.running, "video": self.video_active(), "video_hidden": self.video_hidden()}
+        return {"available": self.available(), "running": self.running, "video": self.video_active(), "video_hidden": self.video_hidden(), "error": self.error}
 
     # ------------------------------------------------------------ search
     async def search(self, q: str, offset: int = 0) -> tuple[list[dict], int | None]:
@@ -362,6 +375,11 @@ class YoutubeService:
             except YoutubeError:
                 await self._reap()
                 raise YoutubeError("MPV DID NOT START") from None
+            self._retries.clear()
+            self.error = self._paused_at = self._resume_at = None
+            self._started = False
+            if self._watch_task is None or self._watch_task.done():
+                self._watch_task = asyncio.get_running_loop().create_task(self._watch())
 
     async def _reap(self) -> None:
         proc, self.proc = self.proc, None
@@ -428,6 +446,11 @@ class YoutubeService:
             name, val = msg.get("name"), msg.get("data")
             if name == "time-pos":
                 if isinstance(val, (int, float)):
+                    if val != self._pos:
+                        self._last_adv, self._started = self.clock(), True
+                        if self.error:
+                            self.error = None
+                            self.on_change()
                     expect = self._pos + (self.clock() - self._pos_at if self._playing() else 0.0)
                     jumped = abs(val - expect) > DRIFT_S
                     self._pos, self._pos_at = float(val), self.clock()
@@ -435,6 +458,14 @@ class YoutubeService:
                         self.on_change()
                 return
             self.props[name] = val
+            if name == "pause":
+                if val:
+                    self._paused_at = self.clock()
+                else:
+                    self._last_adv = self.clock()                # the stall clock starts at the unpause
+            if name == "path":
+                self._started = False
+                self._last_adv = self.clock()
             if name == "vo-configured" and val:
                 self._spawn_task(self._show_window())
             if name == "vo-configured" and not val and self._video_shown:       # the window unmapped by itself (end of the video, an audio-only entry)
@@ -444,6 +475,10 @@ class YoutubeService:
             if name == "path" and val and self._hidden and self.ipc is not None:       # the next entry would bring the window back: keep it off
                 self._spawn_task(self.ipc.command("set_property", "vid", "no"))
             self.on_change()
+        elif ev == "file-loaded" and self._resume_at is not None:
+            pos, self._resume_at = self._resume_at, None
+            if pos > 1.0:
+                self._spawn_task(self._seek_back(pos))
         elif ev in ("seek", "playback-restart"):
             self._spawn_task(self._resync_pos())
         elif ev == "client-message":
@@ -518,6 +553,56 @@ class YoutubeService:
         except Exception:
             log.exception("home from the video failed")
 
+    async def _seek_back(self, pos: float) -> None:
+        try:
+            await self._need().command("seek", pos, "absolute")
+        except YoutubeError:
+            pass
+
+    # ------------------------------------------------------------ stalled streams
+    async def _watch(self) -> None:
+        while True:
+            await asyncio.sleep(self.watch_s)
+            try:
+                await self._check_stall()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("stall check failed")
+
+    async def _reload(self) -> None:
+        """Start the current playlist entry again at the saved position: mpv re-runs ytdl, which resolves a fresh stream URL (the
+        playlist and the entry's own options stay). The seek follows when mpv reports file-loaded."""
+        ipc = self._need()
+        idx = self.props.get("playlist-pos")
+        if not isinstance(idx, int) or idx < 0:
+            raise YoutubeError("NOTHING PLAYING")
+        self._resume_at = self._pos
+        self._started, self._last_adv, self._paused_at = False, self.clock(), None
+        await ipc.command("set_property", "pause", False)
+        await ipc.command("playlist-play-index", idx)
+
+    async def _check_stall(self) -> None:
+        """Unpaused with a loaded entry whose time-pos has not moved for `stall_s`: reload it (twice per entry), then say STREAM STALLED."""
+        if not self.running or self.error or self.props.get("pause") or not self.props.get("path") or self.props.get("idle-active"):
+            return
+        if not (self._started or self._retries.get(self._current_id() or "")):       # still loading (or reloaded and not moving yet: keep counting)
+            return
+        if self.clock() - self._last_adv < self.stall_s:
+            return
+        vid = self._current_id() or ""
+        n = self._retries.get(vid, 0)
+        if n >= STALL_RETRIES:
+            log.warning("stream of %s stalled for good after %d reloads", vid, n)
+            self.error = STALL_TEXT
+            self.on_change()
+            if self.on_error is not None:
+                self.on_error(STALL_TEXT)
+            return
+        self._retries[vid] = n + 1
+        log.warning("stream of %s stalled at %.0f s: reload %d of %d", vid, self._pos, n + 1, STALL_RETRIES)
+        await self._reload()
+
     async def _resync_pos(self) -> None:
         try:
             pos = await self.ipc.command("get_property", "time-pos") if self.ipc else None
@@ -562,7 +647,7 @@ class YoutubeService:
         return {"source": "youtube", "title": m.get("title") or str(self.props.get("media-title") or ""), "artist": m.get("channel") or "",
                 "album": "", "duration": float(dur) if isinstance(dur, (int, float)) else float(m.get("duration") or 0),
                 "position": self._pos + (self.clock() - self._pos_at if self._playing() else 0.0), "updated_at": self.wall(),
-                "playing": self._playing(), "cover_url": thumb_url(vid), "uri": f"youtube:video:{vid}"}
+                "playing": self._playing() and not self.error, "cover_url": thumb_url(vid), "uri": f"youtube:video:{vid}"}
 
     # ------------------------------------------------------------ playback
     async def play(self, uri: str, action: str = "now", audio: bool | None = None) -> dict:
@@ -575,6 +660,8 @@ class YoutubeService:
         idle = not self.props.get("path")
         if action == "now" or idle:
             self._hidden = False
+            self._retries.clear()
+            self.error = None
             await self.ipc.command("loadfile", watch_url(vid), "replace", -1, opts)
             await self.ipc.command("set_property", "pause", False)
         elif action == "next":
@@ -597,6 +684,11 @@ class YoutubeService:
         if action == "toggle":
             action = "pause" if self._playing() else "play"
         if action in ("play", "pause"):
+            self.error = None
+            if action == "play" and self._paused_at is not None and self.props.get("pause") and self.clock() - self._paused_at > RELOAD_AFTER_PAUSE_S:
+                log.info("resuming after a long pause: reloading the stream")
+                await self._reload()                         # the stream URL may have expired meanwhile
+                return
             await ipc.command("set_property", "pause", action == "pause")
         elif action == "next":
             await ipc.command("playlist-next")
@@ -648,6 +740,8 @@ class YoutubeService:
         self.on_change()
 
     async def close(self) -> None:
+        if self._watch_task is not None:
+            self._watch_task.cancel()
         for t in list(self._tasks):
             t.cancel()
         await self._reap()
