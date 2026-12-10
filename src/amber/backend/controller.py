@@ -105,6 +105,7 @@ class Controller:
         self.spotify_web.on_transfer = self._on_spotify_transfer
         self.spotify_web.local_activity = lambda: self.context_played
         self.login_close_delay_s = 1.5
+        self._mpd_up, self._nas_kick = False, None
         self.nas = nas_mod.NasManager(mpd)                  # SMB / NFS / DLNA servers (backend/nas.py)
         self.nas.on_change = self._nas_changed
         self._nas_provider = NasProvider(self.nas, mpd)
@@ -744,6 +745,12 @@ class Controller:
     async def _mpd_loop(self) -> None:
         await self._forever("mpd", self._mpd_step)
 
+    async def _nas_remount(self) -> None:
+        try:
+            await self.nas.poll()
+        except Exception:
+            log.exception("NAS re-mount after MPD came up failed")
+
     def _nas_changed(self) -> None:
         try:
             self.changed()
@@ -752,6 +759,11 @@ class Controller:
 
     async def _mpd_step(self) -> None:
         frag = await self.mpd.poll()
+        up = bool(getattr(self.mpd, "connected", True))
+        if up and not self._mpd_up and (self._nas_kick is None or self._nas_kick.done()):
+            # MPD came (back) up: it forgets its mounts when it restarts, so re-mount the NAS servers now, not at the next 15 s poll
+            self._nas_kick = asyncio.create_task(self._nas_remount())
+        self._mpd_up = up
         if frag is not None:
             sig = getattr(self.mpd, "queue_sig", None)
             if sig != self._nas_sig:                 # the MPD queue (or its mode / current song) changed, also from an MPD app

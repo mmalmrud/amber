@@ -275,6 +275,7 @@ class NasManager:
         self._dlna_at: dict[str, float] = {}
         self._art: dict[tuple[str, str], tuple[bytes, str]] = {}
         self._lock = asyncio.Lock()
+        self._mlock = asyncio.Lock()          # one mount / unmount / update at a time: libsmbclient inside MPD is not thread-safe, and MPD's update thread runs it too
         self.load()
         if mpd is not None:
             try:
@@ -511,7 +512,8 @@ class NasManager:
             s = self.get(sid)
             if s["type"] != "dlna":
                 try:
-                    await self.mpd.call("unmount", mount_name(sid))
+                    async with self._mlock:
+                        await self.mpd.call("unmount", mount_name(sid))
                 except MpdError as e:
                     log.info("unmount %s: %s", sid, e)
                 # the cache file is named after the storage uri, login included: take it with the server
@@ -540,7 +542,8 @@ class NasManager:
                 n += 1
                 continue
             try:
-                await self.mpd.call("update", mount_name(s["id"]))
+                async with self._mlock:
+                    await self.mpd.call("update", mount_name(s["id"]))
                 n += 1
             except MpdError as e:
                 self._set(s["id"], "error", self._scrub(s["id"], str(e))[:60].upper())
@@ -566,6 +569,11 @@ class NasManager:
         if s["type"] == "dlna":
             self._dlna_at.pop(sid, None)
             return await self._check_dlna(s)
+        async with self._mlock:                      # poll, add and rescan can reach this together: one mount at a time, and no double mount
+            await self._activate_locked(s)
+
+    async def _activate_locked(self, s: dict) -> None:
+        sid = s["id"]
         try:
             mounts = await self._mounts()
         except MpdError:

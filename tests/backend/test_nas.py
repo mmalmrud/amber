@@ -1,6 +1,7 @@
 """NAS source: parsers (avahi, showmount, smbclient, SSDP, DIDL-Lite), the server registry and secrets, mounts through MPD, browse, search,
 play actions and the MPD queue. Everything runs against fakes: MockMpd's in-memory library, a fake `run` for the helper programs and a fake
 `http` / `ssdp` for DLNA."""
+import asyncio
 import json
 import os
 import stat
@@ -11,7 +12,7 @@ from amber.backend import nas as N
 from amber.backend import nas_dlna as D
 from amber.backend.camilla import MockCamilla
 from amber.backend.controller import CommandError, Controller
-from amber.backend.mpd import MockMpd
+from amber.backend.mpd import MockMpd, MpdError
 
 pytestmark = pytest.mark.asyncio
 
@@ -330,6 +331,42 @@ async def test_remove_deletes_the_cache_file_named_after_the_login_uri(ctrl, tmp
     assert not (tmp_path / name).exists() and other.exists()
 
 
+async def test_mpd_restart_remounts_the_servers_at_once(ctrl):
+    """MPD aborts (libsmbclient) or restarts and forgets its mounts: when the backend sees it connected again it re-mounts without waiting for the 15 s poll."""
+    sid = await add_smb(ctrl, username="me", password="pw1")
+    assert "nas-" + sid in ctrl.mpd.lib.mounts
+    ctrl.mpd.connected = False
+    ctrl.mpd.lib.mounts.clear()
+    await ctrl._mpd_step()
+    assert ctrl.mpd.lib.mounts == {}
+    ctrl.mpd.connected = True
+    await ctrl._mpd_step()
+    await ctrl._nas_kick
+    assert "nas-" + sid in ctrl.mpd.lib.mounts and ctrl.snapshot()["nas"]["servers"][0]["status"] == "ok"
+
+
+async def test_mount_unmount_update_never_overlap(ctrl):
+    """libsmbclient inside MPD is not thread-safe: poll, rescan and remove must not send mount/update/unmount commands at the same time."""
+    sid = await add_smb(ctrl)
+    busy, worst, real = 0, 0, ctrl.mpd.lib.call
+
+    async def slow(name, *args):
+        nonlocal busy, worst
+        if name not in ("mount", "unmount", "update"):
+            return await real(name, *args)
+        busy += 1
+        worst = max(worst, busy)
+        await asyncio.sleep(0.02)
+        try:
+            return await real(name, *args)
+        finally:
+            busy -= 1
+    ctrl.mpd.lib.call = slow
+    ctrl.mpd.lib.mounts.clear()
+    await asyncio.gather(ctrl.nas.poll(), ctrl.nas.rescan(), ctrl.nas.rescan(sid), ctrl.nas.remove(sid))
+    assert worst == 1
+
+
 async def test_rescan_sets_scanning_until_mpd_is_done(ctrl):
     sid = await add_smb(ctrl)
     r = await ctrl.handle_cmd(None, "nas.rescan", {"id": sid})
@@ -367,6 +404,30 @@ async def test_browse_smb_library(ctrl):
     assert t["uri"] == f"nas:file:{sid}:Miles%20Davis/Kind%20of%20Blue/01%20So%20What.flac" and t["duration_ms"] == 545000 and t["image"].startswith("/nas/art?s=")
     albums = await ctrl.handle_cmd(None, "browse.open", {"path": f"nas:albums:{sid}"})
     assert [i["name"] for i in albums["items"]] == ["Kind of Blue", "Love Deluxe", "Sketches of Spain"]
+
+
+async def test_fake_mpd_behaves_like_the_real_one_for_or_and_grouped_lists(ctrl):
+    """Pi finding with MPD 0.24: no OR in filters (ACK "'AND' expected"), and a grouped list folds repeated keys: {albumartist: X, album: [A, B]}."""
+    await add_smb(ctrl)
+    with pytest.raises(MpdError, match="'AND' expected"):
+        await ctrl.mpd.call("find", '((base "nas-fileserver") AND ((artist == "a") OR (albumartist == "a")))')
+    rows = await ctrl.mpd.call("list", "album", '(base "nas-fileserver")', "group", "albumartist")
+    assert rows == [{"albumartist": "Miles Davis", "album": ["Kind of Blue", "Sketches of Spain"]}, {"albumartist": "Sade", "album": "Love Deluxe"}]
+
+
+async def test_browse_artist_matches_artist_or_albumartist_with_two_queries(ctrl):
+    ctrl.mpd.lib.storages[SMB_URI] = [*SONGS,
+        song("Various/Comp/01 Guest.flac", "Guest Spot", "Sade", "Compilation", 1, albumartist="Various Artists"),
+        song("Various/Comp/02 Other.flac", "Other", "Someone Else", "Compilation", 2, albumartist="Various Artists")]
+    sid = await add_smb(ctrl)
+    sade = await ctrl.handle_cmd(None, "browse.open", {"path": f"nas:artist:{sid}:Sade"})
+    assert [i["name"] for i in sade["items"]] == ["Compilation", "Love Deluxe"]
+    va = await ctrl.handle_cmd(None, "browse.open", {"path": f"nas:artist:{sid}:Various%20Artists"})
+    assert [i["name"] for i in va["items"]] == ["Compilation"]
+    comp = await ctrl.handle_cmd(None, "browse.open", {"path": va["items"][0]["uri"]})
+    assert [i["name"] for i in comp["items"]] == ["Guest Spot", "Other"]
+    found = await ctrl.handle_cmd(None, "browse.search", {"source": "nas", "q": "various"})
+    assert [s["title"] for s in found["sections"]] == ["ARTISTS"] and found["sections"][0]["items"][0]["name"] == "Various Artists"
 
 
 async def test_browse_folders_and_two_servers(ctrl):

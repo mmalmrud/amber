@@ -75,6 +75,8 @@ def action_for(rel: str, ctx: Context):
         ctx.user_units_changed = True
         if name in OWN_USER_UNITS:                    # not the oneshot update service: restarting it would run an update
             ctx.user_restart.add(name)
+        elif rel.startswith("home/.config/systemd/user/mpd.service.d/"):
+            ctx.user_restart.add("mpd.service")       # Restart= is read when the service starts
     elif rel.startswith("home/.config/mpd/"):
         ctx.user_restart.add("mpd.service")
     elif rel.startswith(("home/.config/pipewire/", "home/.config/wireplumber/")):

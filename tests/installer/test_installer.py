@@ -61,6 +61,12 @@ def test_template_substitution(env, capsys):
     assert (env.root / "home/pi/music").is_dir()
 
 
+def test_mpd_unit_is_restarted_on_failure(env, capsys):
+    run(env.make(), capsys)
+    conf = (env.root / "home/pi/.config/systemd/user/mpd.service.d/amber.conf").read_text()
+    assert "Restart=on-failure" in conf and "RestartSec=2" in conf and "[Service]" in conf
+
+
 def test_mpd_dirs_that_can_hold_nas_logins_are_private(env, capsys):
     run(env.make(), capsys)
     d = env.root / "home/pi/.config/mpd"
