@@ -417,7 +417,7 @@ async def test_ipconfig_without_carrier_only_saves_the_profile():
 
 async def test_ipconfig_wifi_needs_a_connection():
     b, _ = ip_backend(wifi_state="disconnected")
-    with pytest.raises(NetworkError, match="CONNECT FIRST"):
+    with pytest.raises(NetworkError, match="CONNECT TO A WI-FI NETWORK FIRST"):
         await b.ipconfig("wifi", "dhcp")
 
 
@@ -462,7 +462,7 @@ async def test_controller_ipconfig_errors(ctrl):
     with pytest.raises(CommandError, match="BAD ADDRESS"):
         await ctrl.handle_cmd(None, "net.ipconfig", {"iface": "wifi", "method": "static", "address": "nope", "prefix": 24})
     await ctrl.handle_cmd(None, "net.disconnect", {"iface": "wifi"})
-    with pytest.raises(CommandError, match="CONNECT FIRST"):
+    with pytest.raises(CommandError, match="CONNECT TO A WI-FI NETWORK FIRST"):
         await ctrl.handle_cmd(None, "net.ipconfig", {"iface": "wifi", "method": "dhcp"})
     for cmd in ("net.connect", "net.disconnect", "net.ipconfig"):
         with pytest.raises(CommandError, match="iface"):
@@ -484,3 +484,10 @@ async def test_real_pi_output():
     assert st["ethernet"]["state"] == "connecting" and st["ethernet"]["connected"] is False and st["ethernet"]["mac"] == "98:FE:54:88:40:6E"
     assert st["ethernet"]["gateway"] is None and st["ethernet"]["method"] == "dhcp"
     assert st["wifi"]["state"] == "disconnected" and st["known"] == ["Micci"]
+
+
+async def test_ipconfig_wifi_on_an_activating_profile():
+    b, run = ip_backend(wifi_state="connecting (configuring)")
+    b._run.replies["-t -f DEVICE,STATE,CON-UUID device"] = (0, f"wlan0:connecting (getting IP configuration):{UUID_WIFI}\neth0:disconnected:\n")
+    await b.ipconfig("wifi", "static", "192.168.1.60", 24, "192.168.1.1")
+    assert ("connection", "modify", "uuid", UUID_WIFI, "ipv4.method", "manual", "ipv4.addresses", "192.168.1.60/24", "ipv4.gateway", "192.168.1.1", "ipv4.dns", "") in run.calls

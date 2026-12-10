@@ -333,7 +333,7 @@ class NmcliBackend:
         dev = await self._dev(iface)
         uuid = await self._profile_uuid(dev, iface)
         if not uuid:
-            raise NetworkError("NOT CONNECTED: CONNECT FIRST" if iface == "wifi" else "NO ETHERNET PROFILE")
+            raise NetworkError("CONNECT TO A WI-FI NETWORK FIRST" if iface == "wifi" else "NO ETHERNET PROFILE")
         if cfg["method"] == "dhcp":
             args = ["ipv4.method", "auto", "ipv4.addresses", "", "ipv4.gateway", "", "ipv4.dns", ""]
         else:
@@ -438,7 +438,7 @@ class MockNetworkBackend:
         if iface not in self.ip:
             raise NetworkError("UNKNOWN INTERFACE")
         if iface == "wifi" and not self.active:
-            raise NetworkError("NOT CONNECTED: CONNECT FIRST")
+            raise NetworkError("CONNECT TO A WI-FI NETWORK FIRST")
         if cfg["method"] == "dhcp":
             self.ip[iface] = {"method": "dhcp", "ip": "192.168.1.50" if iface == "wifi" else "192.168.1.60", "prefix": 24,
                               "gateway": "192.168.1.1", "dns": ["192.168.1.1"]}
