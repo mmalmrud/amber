@@ -18,6 +18,7 @@ from amber.backend.wm import Desktop
 from amber.backend.network import MockNetworkBackend, NetworkService, NmcliBackend
 from amber.backend.mpd import MockMpd, MpdService
 from amber.backend.spotify import SoloistClient
+from amber.backend.youtube import MockYoutube
 from amber.backend.updates import MockUpdates, UpdateService
 
 
@@ -30,7 +31,8 @@ def build(mock: bool, network=None) -> Controller:
     cfg = settings.effective()
     svc = cfg["services"]
     if mock:
-        ctrl = Controller(MockCamilla(), MockMpd(), poweroff=_log_poweroff, reboot=_log_reboot, restart=_log_restart)
+        ctrl = Controller(MockCamilla(), MockMpd(), poweroff=_log_poweroff, reboot=_log_reboot, restart=_log_restart,
+                          youtube=MockYoutube(lambda: ctrl.cfg))
         ctrl.inputs = MockInputs(ctrl.on_input)
         ctrl.bridges = MockBridges()
     else:

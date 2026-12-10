@@ -1,0 +1,434 @@
+"""YouTube source: yt-dlp search (fake JSON output), mpv control over a fake IPC socket, the queue, controller integration."""
+import asyncio
+import json
+
+import pytest
+import pytest_asyncio
+
+from amber.backend import youtube as yt
+from amber.backend.browse import BrowseError
+from amber.backend.camilla import MockCamilla
+from amber.backend.controller import CommandError, Controller
+from amber.backend.mpd import MockMpd
+from amber.backend.queue import QueueError
+from amber.backend.wm import MockDesktop
+
+pytestmark = pytest.mark.asyncio
+A, B, C = "aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"
+
+
+def entry(vid, title="T", ch="CH", dur=120.0):
+    return {"id": vid, "title": title, "channel": ch, "duration": dur, "url": f"https://www.youtube.com/watch?v={vid}"}
+
+
+def ytdlp_out(*ids):
+    return json.dumps({"entries": [entry(v, f"title {v[0]}") for v in ids] + [{"id": "UC1234", "title": "a channel"}]})
+
+
+class FakeProc:
+    returncode = None
+
+    def kill(self):
+        self.returncode = -9
+
+    async def wait(self):
+        return self.returncode
+
+
+class FakeMpv:
+    """Just enough of mpv's JSON IPC: playlist, pause, time-pos, observed properties."""
+
+    def __init__(self, path):
+        self.path, self.cmds, self.playlist, self.pause, self.pos = path, [], [], False, 0.0
+        self.observed, self.writers, self.server, self.proc = set(), [], None, FakeProc()
+
+    async def start(self):
+        self.server = await asyncio.start_unix_server(self._client, self.path)
+
+    async def _client(self, r, w):
+        self.writers.append(w)
+        while line := await r.readline():
+            msg = json.loads(line)
+            cmd = msg["command"]
+            self.cmds.append(cmd)
+            data = await self.handle(cmd)
+            w.write(json.dumps({"request_id": msg["request_id"], "error": "success", "data": data}).encode() + b"\n")
+            await w.drain()
+            if cmd[0] == "quit":
+                w.close()
+
+    def emit(self, name, data):
+        for w in self.writers:
+            w.write(json.dumps({"event": "property-change", "name": name, "data": data}).encode() + b"\n")
+
+    def cur(self):
+        return next((i for i, e in enumerate(self.playlist) if e.get("current")), -1)
+
+    def _set_cur(self, i):
+        for k, e in enumerate(self.playlist):
+            e.pop("current", None)
+            if k == i:
+                e["current"] = True
+        self.emit("path", self.playlist[i]["filename"] if 0 <= i < len(self.playlist) else None)
+        self.emit("playlist-pos", i)
+        self.emit("playlist-count", len(self.playlist))
+
+    async def handle(self, cmd):
+        n = cmd[0]
+        if n == "observe_property":
+            self.observed.add(cmd[2])
+        elif n == "loadfile":
+            url, flag = cmd[1], cmd[2]
+            e = {"filename": url, "id": len(self.cmds)}
+            if flag == "replace":
+                self.playlist = [e]
+                self._set_cur(0)
+            elif flag == "append":
+                self.playlist.append(e)
+            elif flag == "insert-next":
+                self.playlist.insert(self.cur() + 1, e)
+            self.emit("playlist-count", len(self.playlist))
+        elif n == "set_property":
+            if cmd[1] == "pause":
+                self.pause = cmd[2]
+                self.emit("pause", cmd[2])
+        elif n == "get_property":
+            return self.playlist if cmd[1] == "playlist" else self.pos
+        elif n == "playlist-next":
+            self._set_cur(min(self.cur() + 1, len(self.playlist) - 1))
+        elif n == "playlist-prev":
+            self._set_cur(max(self.cur() - 1, 0))
+        elif n == "playlist-play-index":
+            self._set_cur(cmd[1])
+        elif n == "playlist-remove":
+            del self.playlist[cmd[1]]
+        elif n == "playlist-move":
+            e = self.playlist.pop(cmd[1])
+            self.playlist.insert(cmd[2] - (1 if cmd[2] > cmd[1] else 0), e)
+        elif n == "playlist-clear":
+            self.playlist = [e for e in self.playlist if e.get("current")]
+        elif n == "seek":
+            self.pos = cmd[1]
+        elif n == "quit":
+            self.proc.returncode = 0
+            for w in self.writers:
+                w.close()
+        return None
+
+
+@pytest_asyncio.fixture
+async def rig(tmp_path):
+    sock = str(tmp_path / "mpv.sock")
+    fake = FakeMpv(sock)
+    spawned, runs = [], []
+
+    async def spawn(*args, **kw):                        # "starting mpv" = its socket appears (the service removes a stale one first)
+        spawned.append((args, kw))
+        if fake.server is not None:
+            fake.server.close()
+        fake.proc, fake.writers, fake.playlist = FakeProc(), [], []
+        await fake.start()
+        return fake.proc
+
+    async def run(*args, timeout=0):
+        runs.append(args)
+        q = args[-1]
+        n = int(q.split("ytsearch")[1].split(":")[0])
+        ids = ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"] + [f"id{i:09d}" for i in range(n)]
+        return 0, ytdlp_out(*ids[:n]), ""
+
+    cfg = {"youtube": {"default_mode": "video", "max_height": 720}}
+    desktop = MockDesktop()
+    changes = []
+    svc = yt.YoutubeService(lambda: cfg, on_change=lambda: changes.append(1), desktop=desktop, ytdlp="/v/yt-dlp", mpv="/usr/bin/mpv",
+                            sock=sock, run=run, spawn=spawn)
+    svc.cfg_dict, svc.spawned, svc.runs, svc.fake, svc.desktop_, svc.changes = cfg, spawned, runs, fake, desktop, changes
+    yield svc
+    await svc.close()
+    if fake.server is not None:
+        fake.server.close()
+
+
+async def settle():
+    for _ in range(5):
+        await asyncio.sleep(0.01)
+
+
+# ---------------------------------------------------------------- pure helpers
+async def test_parse_search_keeps_videos_only():
+    items = yt.parse_search(ytdlp_out(A, B))
+    assert [i["uri"] for i in items] == [f"youtube:video:{A}", f"youtube:video:{B}"]
+    assert items[0]["name"] == "title a" and items[0]["subtitle"] == "CH" and items[0]["duration_ms"] == 120000
+    assert items[0]["image"] == f"https://i.ytimg.com/vi/{A}/mqdefault.jpg" and items[0]["playable"] and not items[0]["browsable"]
+    with pytest.raises(yt.YoutubeError):
+        yt.parse_search("not json")
+
+
+async def test_format_caps_height_and_prefers_vp9_av1():
+    f = yt.format_for(540, False)
+    assert "height<=?540" in f and "vp0?9|av01" in f and f.endswith("/best")
+    assert yt.format_for(540, True) == "bestaudio/best"
+
+
+async def test_mpv_args_use_the_amber_sink_and_pinned_volume():
+    a = yt.mpv_args("/usr/bin/mpv", "/run/s", "/v/yt-dlp", 480)
+    assert "--audio-device=pipewire/amber_loopback" in a and "--volume=100" in a and "--input-ipc-server=/run/s" in a
+    assert any("height<=?480" in x for x in a) and "--script-opts=ytdl_hook-ytdl_path=/v/yt-dlp" in a
+
+
+async def test_video_id_validation():
+    assert yt.video_id(f"youtube:video:{A}") == A
+    for bad in ("youtube:video:short", "spotify:track:x", None, "youtube:video:aaaaaaaaaaa; rm"):
+        with pytest.raises(BrowseError):
+            yt.video_id(bad)
+
+
+# ---------------------------------------------------------------- search
+async def test_search_pages_slice_a_growing_ytsearch(rig):
+    items, nxt = await rig.search("miles  davis", 0)
+    assert len(items) == 10 and nxt == 10
+    assert rig.runs[0][-1] == "ytsearch10:miles davis" and "--flat-playlist" in rig.runs[0] and "-J" in rig.runs[0]
+    items, nxt = await rig.search("x", 10)
+    assert rig.runs[-1][-1] == "ytsearch20:x" and len(items) == 10 and nxt == 20
+    assert [i["uri"] for i in items][0] != [i["uri"] for i in (await rig.search("x", 0))[0]][0]       # the second page, not the first again
+    assert await rig.search("x", 50) == ([], None) and await rig.search("   ") == ([], None)
+
+
+async def test_search_failure_and_timeout_are_errors(rig):
+    async def bad(*a, timeout=0):
+        return 1, "", "ERROR: Sign in to confirm"
+    rig._run = bad
+    with pytest.raises(yt.YoutubeError, match="UPDATE"):
+        await rig.search("x")
+
+    async def slow(*a, timeout=0):
+        raise yt.YoutubeError("YOUTUBE SEARCH TIMED OUT")
+    rig._run = slow
+    with pytest.raises(yt.YoutubeError, match="TIMED OUT"):
+        await rig.search("x")
+
+
+async def test_real_run_times_out_and_kills(tmp_path):
+    with pytest.raises(yt.YoutubeError, match="TIMED OUT"):
+        await yt.real_run("sleep", "5", timeout=0.2)
+    rc, out, _ = await yt.real_run("echo", "hi")
+    assert rc == 0 and out.strip() == "hi"
+
+
+async def test_provider_shapes_sections_and_flat_pages(rig):
+    p = yt.YoutubeProvider(rig)
+    page = await p.search("q", [], 0)
+    assert page["sections"][0]["title"] == "VIDEOS" and len(page["sections"][0]["items"]) == 10
+    flat = await p.search("q", ["video"], 10)
+    assert len(flat["items"]) == 10 and flat["next_offset"] == 20 and "sections" not in flat
+    assert (await p.browse("youtube:home"))["title"] == "YOUTUBE"
+    with pytest.raises(BrowseError):
+        await p.browse("youtube:nope")
+
+
+# ---------------------------------------------------------------- mpv
+async def test_play_spawns_mpv_and_reports_now(rig):
+    await rig.search("q")
+    r = await rig.play(f"youtube:video:{A}", "now", audio=False)
+    await settle()
+    assert r == {"action": "now", "added": 1, "audio": False} and rig.spawned[0][0][0] == "/usr/bin/mpv"
+    assert rig.fake.observed >= {"pause", "path", "duration"}
+    load = next(c for c in rig.fake.cmds if c[0] == "loadfile")
+    assert load[1] == f"https://www.youtube.com/watch?v={A}" and load[2] == "replace" and "vid=" not in load[4] and "ytdl-format=%" in load[4]
+    n = rig.now()
+    assert n["title"] == "title a" and n["artist"] == "CH" and n["duration"] == 120 and n["cover_url"].endswith(f"/vi/{A}/mqdefault.jpg")
+    assert n["source"] == "youtube" and n["uri"] == f"youtube:video:{A}" and rig.changes
+
+
+async def test_audio_only_sets_vid_no_and_default_mode_applies(rig):
+    await rig.play(f"youtube:video:{A}", "now", audio=True)
+    assert "vid=%2%no" in next(c for c in rig.fake.cmds if c[0] == "loadfile")[4] and "bestaudio" in rig.fake.cmds[-2][4]
+    rig.cfg_dict["youtube"]["default_mode"] = "audio"
+    await rig.play(f"youtube:video:{B}", "now")                         # no explicit flag: the setting decides
+    assert "vid=%2%no" in [c for c in rig.fake.cmds if c[0] == "loadfile"][-1][4]
+
+
+async def test_max_height_setting_reaches_the_format(rig):
+    rig.cfg_dict["youtube"]["max_height"] = 540
+    await rig.play(f"youtube:video:{A}", "now", audio=False)
+    assert "height<=?540" in next(c for c in rig.fake.cmds if c[0] == "loadfile")[4]
+    assert any("height<=?540" in x for x in rig.spawned[0][0])
+
+
+async def test_queue_actions_next_and_append(rig):
+    await rig.play(f"youtube:video:{A}", "now", audio=True)
+    await rig.play(f"youtube:video:{B}", "queue", audio=True)
+    await rig.play(f"youtube:video:{C}", "next", audio=True)
+    ids = [e["filename"][-11:] for e in rig.fake.playlist]
+    assert ids == [A, C, B]
+    q = await yt.YoutubeQueue(rig).get()
+    assert q["current"]["uri"] == f"youtube:video:{A}" and [i["uri"][-11:] for i in q["upcoming"]] == [C, B]
+    assert q["capabilities"]["remove"] and q["upcoming"][0]["index"] == 0 and q["previous"] == []
+
+
+async def test_queue_edit_jump_remove_move_clear(rig):
+    for v in (A, B, C):
+        await rig.play(f"youtube:video:{v}", "queue" if v != A else "now", audio=True)
+    q = yt.YoutubeQueue(rig)
+    await q.move(0, 1)                                                  # B and C swap
+    assert [e["filename"][-11:] for e in rig.fake.playlist] == [A, C, B]
+    await q.remove(index=0)
+    assert [e["filename"][-11:] for e in rig.fake.playlist] == [A, B]
+    await q.jump(index=0)
+    assert rig.fake.cur() == 1
+    got = await q.get()
+    assert got["current"]["uri"][-11:] == B and [i["uri"][-11:] for i in got["previous"]] == [A] and got["previous"][0]["index"] == -1
+    await q.clear()
+    assert len(rig.fake.playlist) == 1
+    with pytest.raises(QueueError):
+        await q.remove(index=5)
+
+
+async def test_queue_empty_when_mpv_is_not_running(rig):
+    q = await yt.YoutubeQueue(rig).get()
+    assert q["current"] is None and q["upcoming"] == []
+
+
+async def test_transport(rig):
+    await rig.play(f"youtube:video:{A}", "now", audio=True)
+    await rig.play(f"youtube:video:{B}", "queue", audio=True)
+    await rig.transport("pause")
+    assert rig.fake.pause is True
+    await rig.transport("toggle")
+    await settle()
+    assert rig.fake.pause is False
+    await rig.transport("next")
+    await settle()
+    assert rig.fake.cur() == 1
+    await rig.transport("prev")                                         # position is ~0: the previous entry
+    assert rig.fake.cur() == 0
+    await rig.seek(42)
+    assert rig.fake.pos == 42 and ["seek", 42.0, "absolute"] in rig.fake.cmds
+    with pytest.raises(yt.YoutubeError):
+        await rig.transport("rewind")
+
+
+async def test_transport_without_mpv_says_nothing_playing(rig):
+    with pytest.raises(yt.YoutubeError, match="NOTHING PLAYING"):
+        await rig.transport("toggle")
+
+
+async def test_video_window_is_shown_when_vo_configures_and_hidden_by_home(rig):
+    await rig.play(f"youtube:video:{A}", "now", audio=False)
+    rig.fake.emit("vo-configured", True)
+    await settle()
+    assert ("show_player",) in rig.desktop_.calls
+    assert await rig.hide_video() is True and ["set_property", "vid", "no"] in rig.fake.cmds
+    rig.fake.emit("vo-configured", False)
+    await settle()
+    assert await rig.hide_video() is False                              # audio only now: nothing to hide
+
+
+async def test_stop_quits_mpv_and_clears_now(rig):
+    await rig.play(f"youtube:video:{A}", "now", audio=True)
+    await rig.stop()
+    assert ["quit"] in rig.fake.cmds and rig.now() is None and not rig.running
+    await rig.play(f"youtube:video:{B}", "now", audio=True)             # starts a fresh mpv
+    assert len(rig.spawned) == 2
+
+
+async def test_mpv_dying_is_noticed(rig):
+    await rig.play(f"youtube:video:{A}", "now", audio=True)
+    before = len(rig.changes)
+    for w in rig.fake.writers:
+        w.close()
+    await settle()
+    assert rig.ipc is None and rig.now() is None and len(rig.changes) > before
+
+
+async def test_missing_binaries(rig):
+    rig.mpv = None
+    with pytest.raises(yt.YoutubeError, match="NOT INSTALLED"):
+        await rig.play(f"youtube:video:{A}", "now")
+    assert rig.state()["available"] is False
+
+
+async def test_position_drift_notifies_but_steady_playback_does_not(rig):
+    await rig.play(f"youtube:video:{A}", "now", audio=True)
+    rig.fake.emit("pause", False)
+    rig.fake.emit("idle-active", False)
+    await settle()
+    rig.fake.emit("time-pos", 1.0)
+    await settle()
+    n = len(rig.changes)
+    rig.fake.emit("time-pos", 1.1)
+    await settle()
+    assert len(rig.changes) == n
+    rig.fake.emit("time-pos", 60.0)
+    await settle()
+    assert len(rig.changes) > n and rig.now()["position"] >= 60
+
+
+# ---------------------------------------------------------------- controller
+@pytest_asyncio.fixture
+async def ctrl(env, rig):
+    c = Controller(MockCamilla(), MockMpd(), youtube=rig, desktop=rig.desktop_)
+    rig.cfg = lambda: c.cfg
+    rig.on_change = c._youtube_changed
+    yield c
+
+
+async def test_browse_play_selects_youtube_and_fills_now(ctrl, rig):
+    await ctrl.handle_cmd(None, "browse.search", {"q": "x", "source": "youtube"})
+    r = await ctrl.handle_cmd(None, "browse.play", {"uri": f"youtube:video:{A}", "action": "now", "audio": True})
+    await settle()
+    assert r["audio"] is True and ctrl.now["source"] == "youtube" and ctrl.now["uri"] == f"youtube:video:{A}" and ctrl.now["playing"] is True
+    assert ctrl.snapshot()["youtube"]["available"] is True
+    q = await ctrl.handle_cmd(None, "queue.get", {"source": "youtube"})
+    assert q["current"]["uri"] == f"youtube:video:{A}"
+    await ctrl.handle_cmd(None, "browse.play", {"uri": f"youtube:video:{B}", "action": "queue"})
+    assert (await ctrl.handle_cmd(None, "queue.get", {"source": "youtube"}))["upcoming"][0]["uri"][-11:] == B
+
+
+async def test_browse_play_validates(ctrl):
+    for a in ({"uri": "youtube:video:bad", "action": "now"}, {"uri": f"youtube:video:{A}", "action": "from_here"},
+              {"uri": f"youtube:video:{A}", "action": "now", "audio": "yes"}):
+        with pytest.raises(CommandError):
+            await ctrl.handle_cmd(None, "browse.play", a)
+
+
+async def test_transport_seek_and_stop_through_the_controller(ctrl, rig):
+    await ctrl.handle_cmd(None, "browse.play", {"uri": f"youtube:video:{A}", "action": "now", "audio": True})
+    await ctrl.handle_cmd(None, "transport.pause", {})
+    assert rig.fake.pause is True
+    await ctrl.handle_cmd(None, "transport.seek", {"position": 30})
+    assert rig.fake.pos == 30
+    await ctrl.handle_cmd(None, "youtube.stop", {})
+    await settle()
+    assert ctrl.now["title"] == "" and ctrl.now["playing"] is False
+
+
+async def test_home_hides_the_video_and_focuses_the_shell(ctrl, rig):
+    await ctrl.handle_cmd(None, "browse.play", {"uri": f"youtube:video:{A}", "action": "now", "audio": False})
+    rig.fake.emit("vo-configured", True)
+    await settle()
+    await ctrl.handle_cmd(None, "app.home", {})
+    assert ["set_property", "vid", "no"] in rig.fake.cmds and ("home",) in rig.desktop_.calls
+
+
+async def test_leaving_youtube_stops_mpv(ctrl, rig):
+    await ctrl.handle_cmd(None, "browse.play", {"uri": f"youtube:video:{A}", "action": "now", "audio": True})
+    await ctrl.handle_cmd(None, "source.select", {"source": "nas"})
+    assert ["quit"] in rig.fake.cmds and ctrl.now["source"] == "nas"
+
+
+async def test_search_error_is_a_command_error(ctrl, rig):
+    async def bad(*a, timeout=0):
+        return 1, "", "boom"
+    rig._run = bad
+    with pytest.raises(CommandError):
+        await ctrl.handle_cmd(None, "browse.search", {"q": "x", "source": "youtube"})
+
+
+async def test_settings_keys_exist(ctrl):
+    s = ctrl.cfg["youtube"]
+    assert s == {"default_mode": "video", "max_height": 720}
+    await ctrl.handle_cmd(None, "settings.set", {"key": "youtube.max_height", "value": 480})
+    assert ctrl.cfg["youtube"]["max_height"] == 480
+    with pytest.raises(CommandError):
+        await ctrl.handle_cmd(None, "settings.set", {"key": "youtube.max_height", "value": 1080})

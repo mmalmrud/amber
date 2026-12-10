@@ -38,6 +38,7 @@ const SCHEMA = {
   'bluetooth.device_name': { type: 'string', label: 'Bluetooth device name', ui: true, apply: 'live', min_len: 1, max_len: 32 },
   'bluetooth.pair_window_s': { type: 'int', min: 30, max: 300, step: 10, unit: 's', label: 'Pairing window', ui: true, apply: 'live' },
   'bluetooth.auto_source': { type: 'bool', label: 'Switch to Bluetooth when a phone starts playing', ui: true, apply: 'live' },
+  'youtube.default_mode': E(['video', 'audio'], 'YouTube default mode'), 'youtube.max_height': E([480, 540, 720], 'YouTube max resolution', { unit: 'p' }),
   'system.auto_update': { type: 'bool', label: 'Automatic updates', ui: true, apply: 'live' },
   // outputs (schema 3): objects {device, channels, trim_db, delay_ms, mute}; vu, extra_enabled, bridge_latency_ms, multi_device and the registry are not editable (ui:false)
   devices: { type: 'object', check: 'devices', ui: false, apply: 'live', label: 'Audio device registry' },
@@ -83,6 +84,7 @@ const VALUES = {
   display: { brightness: 100, glow: 'medium', scanlines: 'low', motion: 'full', dim_after_min: 2, dim_level: 35, off_after_min: 10, standby_after_min: 30 },
   hardware: { dac_present: false },
   bluetooth: { enabled: true, device_name: 'Amber', pair_window_s: 120, auto_source: true },
+  youtube: { default_mode: 'video', max_height: 720 },
   system: { auto_update: false },
   outputs: { mains: outObj(PRIMARY, [0, 1]), vu: outObj(PRIMARY, [2, 3]), sub: outObj(PRIMARY, [4, 5]), headphones: outObj(PRIMARY, [6, 7]),
     extra: {}, extra_enabled: true, bridge_latency_ms: 15, multi_device: 'amber_multi' },
@@ -203,6 +205,15 @@ function browsePage(path, offset, mockState) {
   if (what === 'recent') return { title: 'RECENTLY PLAYED', ...slice([albumItem(0), playlistItem(PLAYLISTS[0], 0), albumItem(4)], offset), unavailable: unav };
   throw new Error('unknown browse target ' + path);
 }
+// ---- fake YouTube search (same shapes as backend/youtube.py: videos, 10 per page, 30 in all)
+const ytVid = n => 'mockvid' + String(n).padStart(4, '0');            // 11 characters, like a video id
+const ytItem = (q, i) => ({ id: 'youtube:video:' + ytVid(i), uri: 'youtube:video:' + ytVid(i), type: 'track', kind: 'video', name: `${q.toUpperCase()} VIDEO ${i}`,
+  subtitle: 'MOCK CHANNEL', image: null, duration_ms: (180 + i) * 1000, browsable: false, playable: true });
+const ytSeen = new Map();
+function youtubeSearch(q, types, offset) {
+  const items = Array.from({ length: 10 }, (_, k) => ytItem(q, offset + k)), _ = items.forEach(t => ytSeen.set(t.uri, t)), next = offset + 10 < 30 ? offset + 10 : null, title = 'SEARCH: ' + q.toUpperCase();
+  return types && types.length ? { title, items, next_offset: next } : { title, items: [], next_offset: next, sections: [{ title: 'VIDEOS', items }] };
+}
 function searchPage(q, types, offset) {
   const all = {
     track: tracks(25).map((t, i) => ({ ...t, name: `${q.toUpperCase()} ${t.name}`.slice(0, 70) })),
@@ -243,7 +254,7 @@ export function createMock(store) {
     spotify: spotifyState(new URLSearchParams(location.search).get('signed') !== '0'),
     bluetooth: { available: true, pairing: { active: false, until: null }, connected: false, playing: false,
       devices: [{ addr: 'AA:BB:CC:00:11:22', name: 'Mock Phone', paired: true, connected: false, trusted: true }, { addr: 'AA:BB:CC:33:44:55', name: 'Kitchen Tablet With A Rather Long Name', paired: true, connected: false, trusted: true }] },
-    nas: { servers: [], scanning: false, discovering: false, discovered: [] },
+    nas: { servers: [], scanning: false, discovering: false, discovered: [] }, youtube: { available: true, running: false, video: false },
     update: { status: 'idle', current: 'a44826f', current_date: '2026-12-09', available: null, behind: 0, last_checked: null, error: null },
     // ?net=off: no NetworkManager, ?net=eth: Ethernet only, ?net=none: nothing connected
     network: null,
@@ -303,13 +314,18 @@ export function createMock(store) {
     st.nas.servers.push({ id: 'fileserver', name: 'Fileserver', type: 'smb', host: '192.168.1.20', detail: 'Music', status: nasMode === 'offline' ? 'offline' : 'ok', ...(nasMode === 'offline' ? { error: 'CANNOT REACH THE SERVER' } : {}) });
     if (nasMode === '1') st.nas.servers.push({ id: 'minidlna', name: 'MiniDLNA', type: 'dlna', host: '192.168.1.50', detail: '', status: 'ok' });
   }
-  const mq = { spotify: freshSpotifyQueue(params.get('queue') === 'empty'), nas: { list: [], cur: null, random: false, repeat: 'off', n: 0 } };
+  const mq = { spotify: freshSpotifyQueue(params.get('queue') === 'empty'), nas: { list: [], cur: null, random: false, repeat: 'off', n: 0 }, youtube: { list: [], cur: null } };
   function queuePayload(src) {
     if (src === 'nas') {
       const q = mq.nas, rowOf = (t, i, o) => ({ ...t, id: t.qid, origin: 'queue', index: i, jumpable: true, browsable: false, playable: true, ...o });
       const cur = q.cur == null ? null : rowOf(q.list[q.cur], null);
       return { source: 'nas', current: cur, previous: q.cur == null ? [] : q.list.slice(0, q.cur).map((t, i, a) => rowOf(t, i - a.length)),
         upcoming: q.list.slice(q.cur == null ? 0 : q.cur + 1).map((t, i) => rowOf(t, i)), capabilities: CAPS.nas, modes: { random: q.random, repeat: q.repeat } };
+    }
+    if (src === 'youtube') {
+      const q = mq.youtube, rowOf = (t, i) => ({ ...t, id: t.uri + '#' + i, origin: 'queue', index: i, jumpable: true });
+      return { source: 'youtube', current: q.cur == null ? null : { ...rowOf(q.list[q.cur], null), jumpable: false }, previous: q.cur == null ? [] : q.list.slice(0, q.cur).map((t, i, a) => rowOf(t, i - a.length)),
+        upcoming: q.list.slice(q.cur == null ? 0 : q.cur + 1).map((t, i) => rowOf(t, i)), capabilities: { remove: false, move: false, clear: false, jump: false, add: true } };
     }
     if (src !== 'spotify') return { source: src, current: null, previous: [], upcoming: [], capabilities: { remove: false, move: false, clear: false, jump: false, add: false }, note: 'NO QUEUE FOR THIS SOURCE' };
     const q = mq.spotify, n = st.now;
@@ -340,7 +356,7 @@ export function createMock(store) {
   const needNet = () => { if (!nm.avail) throw new Error('NETWORK MANAGER NOT AVAILABLE'); };
   const btPairEnd = () => { clearTimeout(btTimer); st.bluetooth.pairing = { active: false, until: null }; push(); };
   const sp = (name, f) => (a = {}) => {                       // browse commands: honour sign-in, a forced failure and a fake latency
-    if (!st.spotify.signed_in && !String(a.path || '').startsWith('nas:') && a.source !== 'nas') throw new Error('not signed in to Spotify');
+    if (!st.spotify.signed_in && !/^(nas|youtube):/.test(String(a.path || '')) && a.source !== 'nas' && a.source !== 'youtube') throw new Error('not signed in to Spotify');
     if (dev.fail) { const m = dev.fail; dev.fail = null; throw new Error(m); }
     const r = f(a);
     return dev.delay ? new Promise(res => setTimeout(() => res(r), dev.delay)) : r;
@@ -386,11 +402,18 @@ export function createMock(store) {
       netSync();
     },
     'browse.open': sp('open', a => browsePage(a.path, a.offset || 0, { ...dev, st })),
-    'browse.search': sp('search', a => { dev.searches.push({ ...a }); return a.source === 'nas' ? nasSearch(a.q, a.types, a.offset || 0, st) : searchPage(a.q, a.types, a.offset || 0); }),
+    'browse.search': sp('search', a => { dev.searches.push({ ...a }); return a.source === 'youtube' ? youtubeSearch(a.q, a.types, a.offset || 0) : a.source === 'nas' ? nasSearch(a.q, a.types, a.offset || 0, st) : searchPage(a.q, a.types, a.offset || 0); }),
     'browse.play': a => {
       dev.plays.push({ ...a });
       const uri = a.uri || a.path;
       if (String(uri).startsWith('nas:')) return nasPlay(a, uri);
+      if (String(uri).startsWith('youtube:')) {
+        const q = mq.youtube, t = ytSeen.get(uri) || ytItem('mock', +String(uri).slice(-4));
+        if (a.action === 'next' || a.action === 'queue') { if (q.cur != null) { q.list.splice(a.action === 'next' ? q.cur + 1 : q.list.length, 0, t); pushQueue('youtube'); return { action: a.action, added: 1, audio: !!a.audio }; } }
+        q.list = [t]; q.cur = 0;
+        Object.assign(st.now, { source: 'youtube', title: t.name, artist: t.subtitle, album: '', duration: t.duration_ms / 1000, position: 0, playing: true, cover_url: null, uri });
+        sync(true); pushQueue('youtube'); return { action: 'now', added: 1, audio: !!a.audio };
+      }
       if (a.action === 'next' || a.action === 'queue') {
         const n = /^spotify:(album|playlist):/.test(uri) ? (uri.includes('chill') ? 60 : 9) : 1;
         mq.spotify.queued.push(...Array.from({ length: Math.min(n, 50) }, (_, k) => trk(40 + mq.spotify.queued.length + k)));
@@ -406,6 +429,8 @@ export function createMock(store) {
       if (q) dev.recent = [q, ...dev.recent.filter(x => x.toLowerCase() !== q.toLowerCase() && !q.toLowerCase().startsWith(x.toLowerCase()))].slice(0, 8);
       return [...dev.recent];
     },
+    'youtube.stop': () => { Object.assign(mq.youtube, { list: [], cur: null }); Object.assign(st.now, { title: '', artist: '', playing: false }); sync(true); pushQueue('youtube'); },
+    'youtube.video': () => {},
     'queue.get': a => queuePayload(a.source || st.now.source),
     'queue.jump': a => {
       dev.queueCalls.push({ cmd: 'jump', ...a });

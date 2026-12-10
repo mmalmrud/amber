@@ -10,6 +10,7 @@ import { authBanner, authState, netDown } from '../banner.js';
 // What each source's queue supports. Spotify: one Connect queue shared with phones, no remove/reorder. NAS: the MPD queue, full editing.
 export const CAPS = {
   spotify: { name: 'SPOTIFY', root: 'spotify:home', ready: true, now: true, next: true, queue: true, shuffle: true, fromHere: true, edit: false },
+  youtube: { name: 'YOUTUBE', root: 'youtube:home', search: true, ready: true, now: true, next: true, queue: true, shuffle: false, fromHere: false, edit: true },
   nas: { name: 'NAS', root: 'nas:home', get ready() { return (store.state?.nas?.servers?.length || 0) > 0; }, now: true, next: true, queue: true, shuffle: true, fromHere: true, edit: true },
 };
 const HOME_ROWS = 5, LONG_MS = 500, DEBOUNCE_MS = 400, SEARCH_PAGE = 10, GROUPS = ['track', 'album', 'artist', 'playlist'];
@@ -36,8 +37,9 @@ export function createBrowse(ctx) {
   function openRoot(source = 'spotify') {
     const caps = CAPS[source];
     if (!caps?.ready) return toast(`${(caps?.name || source).toUpperCase()} NOT CONFIGURED`);
-    if (stack.length && srcOf(stack[0].path) === source) return show(stack.at(-1));          // resume where we left
-    stack = [frame({ kind: 'page', path: caps.root, label: caps.name })];
+    if (stack.length && (stack[0].source || srcOf(stack[0].path)) === source) return show(stack.at(-1));          // resume where we left
+    // YOUTUBE has no library to browse: its root is the search
+    stack = [caps.search ? frame({ kind: 'search', source, q: '', groups: null, recent: [], label: 'SEARCH' }) : frame({ kind: 'page', path: caps.root, label: caps.name })];
     show(stack[0]);
   }
   function open(item) {
@@ -82,7 +84,7 @@ export function createBrowse(ctx) {
       input = h('input', { class: 'sfield', type: 'text', placeholder: 'SEARCH', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: cur.q });
       input.addEventListener('input', () => { cur.q = input.value; clearTimeout(searchTimer); searchTimer = setTimeout(() => runSearch(cur.q), DEBOUNCE_MS); });
       input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); clearTimeout(searchTimer); runSearch(cur.q, true); remember(cur.q); } });
-      const tog = ['spotify', 'nas'].map(s => {
+      const tog = ['spotify', 'nas', 'youtube'].map(s => {
         const ok = CAPS[s].ready;
         return h('button', { class: 'btn stog' + (cur.source === s ? ' on' : '') + (ok ? '' : ' d'), 'data-source': s,
           onclick: () => (ok ? (cur.source = s, runSearch(cur.q, true), head2()) : toast(`${CAPS[s].name} NOT CONFIGURED`)) }, CAPS[s].name);
@@ -305,7 +307,12 @@ export function createBrowse(ctx) {
   function actionsFor(item, f, index) {
     const caps = CAPS[srcOf(item.uri)] || {}, a = [];
     const add = (label, args, extra = {}) => a.push({ label, args, ...extra });
-    if (item.type === 'track') {
+    if (item.kind === 'video') {                                    // YouTube: the video, or only its sound; the default mode is a setting
+      add('PLAY', { uri: item.uri, action: 'now', audio: false }, { go: true });
+      add('PLAY AUDIO ONLY', { uri: item.uri, action: 'now', audio: true }, { go: true });
+      add('PLAY NEXT', { uri: item.uri, action: 'next' });
+      add('ADD TO QUEUE', { uri: item.uri, action: 'queue' });
+    } else if (item.type === 'track') {
       if (caps.fromHere && IN_CONTEXT.test(f.path || '') && f.kind === 'page') add('PLAY FROM HERE', { path: f.path, action: 'from_here', from_item_id: item.uri, index }, { go: true });
       add('PLAY NOW', { uri: item.uri, action: 'now' }, { go: true });
       if (caps.next) add('PLAY NEXT', { uri: item.uri, action: 'next' });
