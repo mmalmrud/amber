@@ -246,18 +246,21 @@ S32_LE; its entry is never rewritten by a scan except `last_seen`) or `extra`. `
 `{device: <registry id>, channels: [zero-based, on that device], trim_db (-40..12), delay_ms (0..500), mute}`. mains, vu, headphones need 2
 channels, sub 1-2, extras 1-2 (at most 4, names `[a-z][a-z0-9_]*`, e.g. `extra1` = a stereo pair of more speakers in the room). Defaults: the
 factory layout on the primary, mains 1-2, VU 3-4, sub 5-6, headphones 7-8 (`outputs.extra` empty). Other keys: `outputs.extra_enabled`
-(false; renders the extras), `outputs.multi_device` (`amber_multi`, the ALSA playback name once extras are rendered on a real DAC). Only trim,
+(true; the MASTER SWITCH: off, extras are never rendered and no bridge runs; on, they run by themselves while an extra output is mapped to a
+connected card, see "Output bridges"), `outputs.multi_device` (`amber_multi`, base name of the ALSA multi PCMs), `outputs.bridge_latency_ms`
+(15, delay added to the primary's outputs while extras run). Only trim,
 delay and mute are per output; EQ, volume and the Aux gates are shared. Output modes `sub_off|sub_mono|sub_stereo` are a recipe over the
 `mains`/`sub` outputs (a one-channel sub always gets the mono sum). Everything validates without the hardware present: an output whose device
-is unplugged is just disconnected, and unregistered or non-primary outputs are skipped by the generator while the flag is off.
+is unplugged is just disconnected, and outputs on a device that is not active (see below) are skipped by the generator.
 
-**Generator** (`camilla_gen.layout`, `render`): the destination array has `primary.channels` channels (8) at `0..N-1`; with `outputs.extra_enabled`
-each other device that has an output gets a block after it (registry channels, at least what its outputs use, in order of the output names), the
-channels of the later ALSA `multi` of primary + Loopback2. The mixer is `to<N>` (`to8` today), the playback has N channels (`outputs.multi_device`
-when N exceeds the primary channels and a DAC is fitted). Per output: `out_<name>_trim` (Gain with `mute`) and `out_<name>_delay` (Delay),
+**Generator** (`camilla_gen.layout`, `render`): the destination array has `primary.channels` channels (8) at `0..N-1`; every other device that has an
+output AND is in the `active` set passed to `render` gets a block of 2 channels after it (in order of the output names; only the first two channels
+of an extra card can be mapped). `active=None` means none. The mixer is `to<N>` (`to8` today), the playback has N channels; with blocks it is the ALSA
+multi PCM `<outputs.multi_device>_<primary channels>_<extra cards>` (see "Output bridges"), and with the HDMI test output the `test_out` mixer
+passes the blocks through behind its 2-channel mixdown. Per output: `out_<name>_trim` (Gain with `mute`) and `out_<name>_delay` (Delay),
 emitted only when not neutral, after the speaker/headphone gate and before limiter and dither. Extra outputs follow the speaker gate (Aux1) and
 the static `headphones=True` mute like the speakers. Trim, delay and mute changes touch only filters and the pipeline, never `devices:`, so they are
-applied in place (see "DSP screen and apply strategy"). With today's settings (flag off) the YAML is byte-identical to the one before schema 3:
+applied in place (see "DSP screen and apply strategy"). With today's settings (no extra mapped) the YAML is byte-identical to the one before schema 3:
 `tests/core/test_render_regression.py` compares it with `tests/fixtures/render_baseline.json`, rendered by the pre-refactor code (f79d9b2) for the
 defaults, the Pi's HDMI test-output settings and busier ones. `ValueError` for two outputs on one channel, a channel beyond the primary's count, or
 zero/several primaries.
@@ -273,9 +276,62 @@ rates, formats union; capture flag) and `/sys/class/sound/cardN/device/..` (idVe
 dependency; without the socket the rescan alone works). The Loopback card is ignored, HDMI is listed with `kind: hdmi`. The controller (`on_devices`)
 registers every new USB card as an unassigned `extra` (no auto-routing), updates name/card_id/capabilities of extras, stamps `last_seen`, and emits
 the snapshot. If a device that has outputs routed (or the primary) disappears: toast `<NAME> DISCONNECTED` (`... CONNECTED` on return), `connected`
-false, nothing else: the DSP config, the primary path and the other devices keep running (an extra's data just goes into the bridge's loopback leg, see
-`docs/spikes/outputs-spike.md` section 5; the bridges, a main-playback error handling for a vanished primary, the OUTPUTS screen and LINE IN are
-later steps).
+false; what else happens is in "Output bridges". The OUTPUTS screen, main-playback error handling for a vanished primary and LINE IN are later steps.
+
+### Output bridges (extra USB cards)
+
+The routing chain while at least one extra output is mapped to a connected card (`outputs.extra_enabled` on):
+
+```
+ players -> PipeWire "Amber" -> Loopback (card 10) -> MAIN CamillaDSP :1234  (preamp, EQ, Volume, gates, per-output trim/delay/mute)
+   mixer to<N>: primary channels 0..P-1, then 2 channels per extra card
+   playback: ALSA multi  amber_multi_<P>_<K>   (P = 8 with the DAC8x, 2 with the HDMI test output; K = extra cards)
+     leg 0  hw:Loopback2,1,0   P channels   -> bridge 0  hw:Loopback2,0,0 -> primary card (hw:sndrpihifiberry | hdmi:CARD=vc4hdmi0,DEV=0)
+     leg k  hw:Loopback2,1,k   2 channels   -> bridge k  hw:Loopback2,0,k -> USB card k (hw:CARD=<id>,DEV=0), at ITS clock
+   without extras: main -> primary card directly, exactly as before (same devices, same config text)
+```
+
+Why this shape (docs/spikes/outputs-spike.md, section 9): a `multi` of the primary card and a loopback leg slaved with `timer_source` is stable but
+makes aloop ignore `PCM Rate Shift`, so the bridge could not follow its card's clock (35 ppm drift, rate adjust pinned). All legs are therefore
+slaves of the free-running card `Loopback2` (`snd-aloop index=10,11 id=Loopback,Loopback2 pcm_substreams=1,5`, `system/etc/modprobe.d`; card 10 is
+unchanged), and the primary gets a bridge too. Cost: about 78 ms more latency on every output while extras run, and the primary depends on its
+bridge process then.
+
+**Bridge** = `amber-bridge@<slug>.service` (system template, `User=` login user, `Nice=-10`, `LimitRTPRIO=95`, `Restart=on-failure`, never enabled),
+running `camilladsp -p <port> data/generated/bridge-<slug>.yml`. The slug is the device id lowercased (`usb-08bb-2902-usb1-1-2`, `alsa-sndrpihifiberry`).
+The backend writes `bridge-<slug>.yml` and `bridge-<slug>.env` (`AMBER_BRIDGE_PORT`, from 1241 up, stable per device) from `camilla_gen.bridge_plans` /
+`render_bridge`, then starts the unit (a polkit rule, `51-amber-bridges.rules`, lets only `amber-bridge@*` be managed). Config: capture the leg (S32LE, or
+S16LE for a 16-bit output / the test output), playback the card in the best of S32/S24/S24_3/S16, `enable_rate_adjust` (aloop rate shift), samplerate =
+the main rate if the card has it else the lowest rate above it with a `Synchronous` resampler (`capture_samplerate` = main rate), TPDF dither
+(`Flat`, 16 bit) only when a 24/32-bit leg goes to a 16-bit card. No volume, EQ, trim or delay in a bridge: all of that is the main instance's.
+`/etc/alsa/conf.d/60-amber-multi.conf` (installer, `camilla_gen.multi_asound`) defines the multi PCMs for 2/8 primary channels and 1..4 extra cards.
+
+**Lifecycle** (`backend/bridges.py` `BridgeManager`, driven by `Controller._sync_bridges` from `apply_dsp` and `on_devices`):
+- active set = extra devices that have a mapped output, are connected, with the master switch on and an ALSA primary (DAC, or the HDMI test output).
+- Turning on (first active device): duck (mute, as for every device change), main `set_config` (devices change: one reopen, about 1 s), start the
+  bridges (primary's first), wait up to 2 s until they report running, then the levels are re-applied and unmuted.
+- Turning off (mapping removed, master switch off): duck, the bridges stop FIRST (the primary's bridge releases the card), then the main config goes
+  back to the direct output, which is byte-identical to the one before.
+- Further changes of the active set reopen the legs, so all bridges restart behind the new main config. Trim, delay and mute changes are filter
+  parameters, applied in place (10 to 30 ms) without touching any bridge.
+- A card unplugged: the hot-plug scan stops ITS bridge. While audio plays the main config stays as it is (the leg has no reader, the primary and the
+  other bridges run on, the toast `<NAME> DISCONNECTED` already exists); at the next idle moment (`tick`) the block is dropped. Replug: the bridge starts.
+- A bridge that is active but `inactive`/`stalled` for 3 polls (15 s) is restarted; a dead unit restarts by systemd (`Restart=on-failure`).
+- `outputs.bridge_latency_ms` (default 15, the measured lag of the CODEC's playback buffer behind the HDMI test output) is added as a Delay to every
+  output of the primary device while extras run; per-output `delay_ms` trims the rest.
+
+**Commands**: `{"type":"cmd","cmd":"outputs.set_extra","args":{"name":"rear","device":"usb:08bb:2902@usb1/1-2","channels":[0,1],"trim_db":-3,"delay_ms":0,"mute":false}}`
+(a new output needs `device` and `channels`; the other fields of an existing one keep their value) and `outputs.remove_extra {name}`. Both go through
+`settings.stage_value("outputs.extra")` (schema checks) plus: the device is registered and not the primary, its channels exist (stereo cards: 0..1) and
+no channel is used twice. The mapping is saved in settings.json like any setting.
+
+**State**: every entry of `state.devices` has `bridge`: `null` (no bridge for it) or `{unit, rate, state, ...}` with `state` `starting | running | error |
+stopped` (`stopped` + `reason: disconnected` for a mapped card that is not there), and while the unit exists `format`, `resample`, `restarts` (systemd
+NRestarts), `xruns` (underrun/stall lines in the unit's journal since it started) and from its websocket `buffer_level`, `rate_adjust`, `load`.
+
+**Installer**: writes the modprobe options (convergent: it compares them with `/sys/module/snd_aloop/parameters` on every run and reloads the module
+only when `/api/state` says nothing is playing: stop backend, bridges, camilladsp and the user audio units, `modprobe -r/+`, then the usual restarts,
+backend last; otherwise a warning and "reboot needed"), the multi asound file, the unit template and the polkit rule.
 
 ## Shell (web UI)
 
