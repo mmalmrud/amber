@@ -9,6 +9,7 @@ from aiohttp import web
 from amber import settings
 from amber.backend.app import create_app
 from amber.backend.bluetooth import BluetoothService, DbusFastBus, MockBluetooth
+from amber.backend.bridges import BridgeManager, MockBridges
 from amber.backend.camilla import CamillaClient, MockCamilla
 from amber.backend.controller import Controller
 from amber.backend.hardware import DeviceWatcher
@@ -29,12 +30,14 @@ def build(mock: bool) -> Controller:
     if mock:
         ctrl = Controller(MockCamilla(), MockMpd(), poweroff=_log_poweroff)
         ctrl.inputs = MockInputs(ctrl.on_input)
+        ctrl.bridges = MockBridges()
     else:
         ctrl = Controller(CamillaClient(svc["camilla_host"], svc["camilla_port"]), MpdService(svc["mpd_host"], svc["mpd_port"]),
                           desktop=Desktop(settings.effective),
                           spotify=SoloistClient("127.0.0.1", cfg["spotify"]["ws_port"]) if cfg["spotify"]["enabled"] else None)
         ctrl.inputs = EvdevInputs(ctrl.on_input)
         ctrl.devices = DeviceWatcher(ctrl.on_devices)
+        ctrl.bridges = BridgeManager()
     if cfg["bluetooth"]["enabled"]:
         # the live settings (ctrl.cfg), so bluetooth.pair_window_s changes apply to the next window
         ctrl.bluetooth = (MockBluetooth(ctrl.on_bluetooth_change, lambda: ctrl.cfg) if mock

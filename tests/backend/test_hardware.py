@@ -7,6 +7,7 @@ import pytest_asyncio
 
 from amber import paths, settings
 from amber.backend import hardware
+from amber.backend.bridges import MockBridges
 from amber.backend.camilla import MockCamilla
 from amber.backend.controller import Client, Controller
 from amber.backend.mpd import MockMpd
@@ -199,7 +200,7 @@ async def test_state_devices_before_any_scan(ctrl):
     d = ctrl.snapshot()["devices"]
     assert d == [{"id": "alsa:sndrpihifiberry", "name": "HiFiBerry DAC8x", "card_id": "sndrpihifiberry", "channels": 8,
                   "rates": [44100, 48000, 88200, 96000, 176400, 192000], "formats": ["S32_LE"], "connected": False, "role": "primary",
-                  "kind": "platform", "capture": False, "outputs": ["mains", "vu", "sub", "headphones"]}]
+                  "kind": "platform", "capture": False, "outputs": ["mains", "vu", "sub", "headphones"], "bridge": None}]
     json.dumps(d)
 
 
@@ -269,3 +270,212 @@ async def test_primary_entry_is_never_rewritten_by_a_scan(ctrl, tree):
     p = ctrl.cfg["devices"]["alsa:sndrpihifiberry"]
     assert (p["name"], p["channels"], p["role"]) == ("HiFiBerry DAC8x", 8, "primary")
     assert {d["id"]: d for d in ctrl.snapshot()["devices"]}["alsa:sndrpihifiberry"]["connected"] is True
+
+
+# ------------------------------------------------------------------ extra outputs: bridges and the main config
+
+CID = "usb:08bb:2902@usb1/1-2"
+PUNIT = "amber-bridge@alsa-sndrpihifiberry.service"
+CUNIT = "amber-bridge@usb-08bb-2902-usb1-1-2.service"
+
+
+@pytest_asyncio.fixture
+async def bctrl(ctrl, tree):
+    """The Pi's situation: no DAC, the HDMI test output is the primary clock, the Behringer is plugged in."""
+    ctrl.bridges = MockBridges(wall=lambda: 1_800_000_000.0)
+    ctrl.clock = lambda: 1000.0
+    settings.stage_value(ctrl._user, "hardware.test_output.enabled", True, origin="cli")
+    ctrl._refresh_cfg()
+    await ctrl.apply_dsp()
+    codec(tree)
+    await ctrl.devices.rescan()
+    await settle(ctrl)
+    return ctrl
+
+
+def calls(c):
+    return c.bridges.systemd.calls
+
+
+def playback(c):
+    return c.camilla.config["devices"]["playback"]
+
+
+async def map_rear(c, **kw):
+    return await c.handle_cmd(None, "outputs.set_extra", {"name": "rear", "device": CID, "channels": [0, 1], **kw})
+
+
+@pytest.mark.asyncio
+async def test_nothing_mapped_changes_nothing(bctrl):
+    assert calls(bctrl) == [] and bctrl._active == set()
+    assert {d["id"]: d for d in bctrl.snapshot()["devices"]}[CID]["bridge"] is None
+    assert playback(bctrl) == {"type": "Alsa", "channels": 2, "device": "hdmi:CARD=vc4hdmi0,DEV=0", "format": "S16LE"}   # straight to the output
+
+
+@pytest.mark.asyncio
+async def test_mapping_a_connected_card_switches_to_the_legs_and_starts_both_bridges(bctrl):
+    r = await map_rear(bctrl, trim_db=-3, delay_ms=2)
+    await settle(bctrl)
+    assert r["output"] == {"device": CID, "channels": [0, 1], "trim_db": -3.0, "delay_ms": 2.0, "mute": False}
+    assert bctrl._active == {CID}
+    assert playback(bctrl) == {"type": "Alsa", "channels": 4, "device": "amber_multi_2_1", "format": "S16LE"}
+    assert calls(bctrl) == [("start", PUNIT), ("start", CUNIT)]
+    f = bctrl.camilla.config["filters"]
+    assert f["out_rear_trim"]["parameters"]["gain"] == -3.0 and f["out_rear_delay"]["parameters"]["delay"] == 2.0
+    b = {d["id"]: d for d in bctrl.snapshot()["devices"]}[CID]
+    assert b["outputs"] == ["rear"] and b["bridge"]["state"] in ("starting", "running") and b["bridge"]["rate"] == 44100
+    prim = {d["id"]: d for d in bctrl.snapshot()["devices"]}["alsa:sndrpihifiberry"]
+    assert prim["bridge"]["unit"] == PUNIT
+
+
+@pytest.mark.asyncio
+async def test_switch_mutes_around_the_reopen_and_bridges_start_before_the_unmute(bctrl):
+    bctrl.camilla.log = log = []
+    orig_mute, orig_cfg, orig_start = bctrl.camilla.set_main_mute, bctrl.camilla.set_config, bctrl.bridges.systemd.start
+
+    async def mute(on):
+        log.append(("mute", on)); await orig_mute(on)
+
+    async def cfg(c):
+        log.append(("set_config",)); return await orig_cfg(c)
+
+    async def start(u):
+        log.append(("start", u)); return await orig_start(u)
+    bctrl.camilla.set_main_mute, bctrl.camilla.set_config, bctrl.bridges.systemd.start = mute, cfg, start
+    bctrl._audio_until = 1000.0 + 60                                    # audible: the dip is ducked
+    await map_rear(bctrl)
+    await settle(bctrl)
+    kinds = [e[0] if e[0] != "mute" else ("mute", e[1]) for e in log]
+    assert kinds[0] == ("mute", True) and kinds.index("set_config") < kinds.index("start")
+    assert kinds[-1] == ("mute", False) and kinds.index("start") < len(kinds) - 1       # unmuted last, behind the started bridges
+
+
+@pytest.mark.asyncio
+async def test_mapping_while_the_card_is_absent_waits_for_it(bctrl, tree):
+    tree.unplug(2)
+    await bctrl.devices.rescan()
+    await settle(bctrl)
+    before = bctrl.camilla.config
+    await map_rear(bctrl)
+    await settle(bctrl)
+    assert bctrl._active == set() and calls(bctrl) == [] and bctrl.camilla.config == before
+    assert {d["id"]: d for d in bctrl.snapshot()["devices"]}[CID]["bridge"] == {"unit": None, "rate": None, "state": "stopped", "reason": "disconnected"}
+    codec(tree)
+    await bctrl.devices.rescan()
+    await settle(bctrl)
+    assert bctrl._active == {CID} and [c[0] for c in calls(bctrl)] == ["start", "start"]
+    assert bctrl.camilla.config != before and playback(bctrl)["device"] == "amber_multi_2_1"
+
+
+@pytest.mark.asyncio
+async def test_removing_the_mapping_returns_to_the_exact_old_config_and_stops_the_bridges_first(bctrl):
+    base = bctrl.camilla.config
+    await map_rear(bctrl)
+    await settle(bctrl)
+    assert bctrl.camilla.config != base
+    order = []
+    orig_cfg, orig_stop = bctrl.camilla.set_config, bctrl.bridges.systemd.stop
+
+    async def cfg(c):
+        order.append("set_config"); return await orig_cfg(c)
+
+    async def stop(u):
+        order.append("stop"); return await orig_stop(u)
+    bctrl.camilla.set_config, bctrl.bridges.systemd.stop = cfg, stop
+    await bctrl.handle_cmd(None, "outputs.remove_extra", {"name": "rear"})
+    await settle(bctrl)
+    assert bctrl._active == set() and bctrl.camilla.config == base          # today's config, byte for byte
+    assert order == ["stop", "stop", "set_config"]                           # the primary's bridge releases the card before the main reopens it
+    assert bctrl.cfg["outputs"]["extra"] == {}
+
+
+@pytest.mark.asyncio
+async def test_unplug_mid_play_keeps_the_main_config_stops_the_bridge_and_reverts_when_idle(bctrl, tree):
+    await map_rear(bctrl)
+    await settle(bctrl)
+    applied = bctrl._applied
+    bctrl._audio_until = 1000.0 + 60                                   # audio is playing
+    tree.unplug(2)
+    await bctrl.devices.rescan()
+    await settle(bctrl)
+    assert toasts(bctrl) == ["USB AUDIO CODEC DISCONNECTED"]
+    assert bctrl._applied == applied and bctrl._active == {CID}        # mains untouched, the leg just has no reader
+    assert calls(bctrl)[-1] == ("stop", CUNIT) and ("stop", PUNIT) not in calls(bctrl)      # only the card's bridge went
+    assert {d["id"]: d for d in bctrl.snapshot()["devices"]}[CID]["bridge"]["state"] == "stopped"
+    await bctrl.tick()
+    await settle(bctrl)
+    assert bctrl._applied == applied                                    # still audible
+    bctrl._audio_until = 0.0                                            # music stops
+    await bctrl.tick()
+    await settle(bctrl)
+    assert bctrl._active == set() and bctrl._applied != applied         # now the block goes (one reopen while silent)
+    assert ("stop", PUNIT) in calls(bctrl)
+
+
+@pytest.mark.asyncio
+async def test_replug_restarts_the_card_bridge(bctrl, tree):
+    await map_rear(bctrl)
+    await settle(bctrl)
+    bctrl._audio_until = 1000.0 + 60                                   # playing: the block stays while the card is away
+    tree.unplug(2)
+    await bctrl.devices.rescan()
+    await settle(bctrl)
+    codec(tree)
+    await bctrl.devices.rescan()
+    await settle(bctrl)
+    assert calls(bctrl) == [("start", PUNIT), ("start", CUNIT), ("stop", CUNIT), ("start", CUNIT)] and bctrl._active == {CID}
+
+
+@pytest.mark.asyncio
+async def test_master_switch_off_stops_everything(bctrl):
+    await map_rear(bctrl)
+    await settle(bctrl)
+    settings.stage_value(bctrl._user, "outputs.extra_enabled", False, origin="cli")
+    await bctrl.after_setting("outputs.extra_enabled")
+    await settle(bctrl)
+    assert bctrl._active == set() and [c[0] for c in calls(bctrl)[-2:]] == ["stop", "stop"]
+    assert playback(bctrl)["device"] == "hdmi:CARD=vc4hdmi0,DEV=0"
+
+
+@pytest.mark.asyncio
+async def test_set_extra_validation(bctrl):
+    from amber.backend.controller import CommandError
+    cmd = bctrl.handle_cmd
+    with pytest.raises(CommandError, match="not a known device"):
+        await cmd(None, "outputs.set_extra", {"name": "x", "device": "usb:dead:beef@usb1/9-9", "channels": [0, 1]})
+    with pytest.raises(CommandError, match="primary"):
+        await cmd(None, "outputs.set_extra", {"name": "x", "device": "alsa:sndrpihifiberry", "channels": [0, 1]})
+    with pytest.raises(CommandError, match="output channel"):
+        await cmd(None, "outputs.set_extra", {"name": "x", "device": CID, "channels": [0, 2]})
+    with pytest.raises(CommandError):
+        await cmd(None, "outputs.set_extra", {"name": "x", "device": CID, "channels": [0, 1], "trim_db": 99})
+    with pytest.raises(CommandError):
+        await cmd(None, "outputs.set_extra", {"name": "Bad Name", "device": CID, "channels": [0, 1]})
+    with pytest.raises(CommandError, match="needs device and channels"):
+        await cmd(None, "outputs.set_extra", {"name": "x"})
+    await cmd(None, "outputs.set_extra", {"name": "a", "device": CID, "channels": [0, 1]})
+    with pytest.raises(CommandError, match="share channel"):
+        await cmd(None, "outputs.set_extra", {"name": "b", "device": CID, "channels": [1]})
+    with pytest.raises(CommandError, match="no extra output"):
+        await cmd(None, "outputs.remove_extra", {"name": "nope"})
+    assert set(bctrl.cfg["outputs"]["extra"]) == {"a"}
+
+
+@pytest.mark.asyncio
+async def test_set_extra_keeps_unspecified_fields_and_a_trim_change_leaves_the_bridges_alone(bctrl):
+    await map_rear(bctrl, trim_db=-6, delay_ms=3)
+    await settle(bctrl)
+    await bctrl.handle_cmd(None, "outputs.set_extra", {"name": "rear", "mute": True})
+    await settle(bctrl)
+    o = bctrl.cfg["outputs"]["extra"]["rear"]
+    assert o == {"device": CID, "channels": [0, 1], "trim_db": -6.0, "delay_ms": 3.0, "mute": True}
+    assert bctrl.camilla.config["filters"]["out_rear_trim"]["parameters"]["mute"] is True
+    assert [c[0] for c in calls(bctrl)] == ["start", "start"]           # no restart: only filter parameters changed
+
+
+@pytest.mark.asyncio
+async def test_extra_mapping_is_saved(bctrl):
+    await map_rear(bctrl, trim_db=-2)
+    await bctrl.flush_settings()
+    user = settings.load_user()
+    assert user["outputs"]["extra"]["rear"]["trim_db"] == -2.0

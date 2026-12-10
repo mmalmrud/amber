@@ -17,6 +17,7 @@ import time
 from typing import Any, Callable
 
 from amber import camilla_gen, paths, settings
+from amber.backend import bridges as bridges_mod
 from amber.backend import engine as engine_mod
 from amber.backend import state as state_store
 from amber.backend.camilla import AUX1, AUX2, AUX3
@@ -113,6 +114,8 @@ class Controller:
         self.inputs: Any = None
         self.devices: Any = None                 # hardware.DeviceWatcher (or None: no hot-plug detection)
         self._cards: list = []                   # the cards of its last scan
+        self.bridges: Any = None                 # bridges.BridgeManager (None: no bridges)
+        self._active: set[str] = set()           # extra devices whose output block the main config renders (see _compute_active)
         self._devices_seen = False               # the first scan only fills the registry, it does not toast
         self.clock = clock
         self.ramp_s, self.throttle_s, self.dsp_min_interval_s = ramp_s, throttle_s, dsp_min_interval_s
@@ -169,9 +172,14 @@ class Controller:
     # ------------------------------------------------------------ lifecycle
     async def start(self) -> None:
         try:
-            await asyncio.to_thread(camilla_gen.write_all, self.cfg)
+            await asyncio.to_thread(camilla_gen.write_all, self.cfg, set(self._active))
         except OSError as e:
             log.error("could not write generated CamillaDSP configs: %s", e)
+        if self.devices is not None and self.bridges is not None:
+            try:                                   # know the cards before the first config, so extras are not rendered, dropped and rendered again
+                self._cards = await asyncio.to_thread(self.devices.scan_now)
+            except Exception:
+                log.exception("initial device scan failed")
         await self.apply_dsp(force=True)
         self._tasks = [asyncio.create_task(self._camilla_loop()), asyncio.create_task(self._mpd_loop()),
                        asyncio.create_task(self._tick_loop())]
@@ -180,6 +188,9 @@ class Controller:
         if self.devices is not None:
             self.devices.on_change = self.on_devices
             self._tasks.append(asyncio.create_task(self.devices.run()))
+        if self.bridges is not None:
+            self.bridges.on_change = self.changed
+            self._tasks.append(asyncio.create_task(self._forever("bridges", self.bridges.poll, bridges_mod.POLL_S)))
         if self.bluetooth is not None:
             self._tasks.append(asyncio.create_task(self._bluetooth_start()))
         if self.spotify is not None:
@@ -198,6 +209,7 @@ class Controller:
         await self.flush_settings()
         await self.writer.flush(self._persisted())
         await self.camilla.close()
+        # the bridge units are left running on purpose: a backend restart must not interrupt the extra outputs
         await self.mpd.close()
         if self.spotify is not None:
             await self.spotify.close()
@@ -336,13 +348,16 @@ class Controller:
                              "rates": list(c.rates) if c and c.rates else list(d["rates"]),
                              "formats": list(c.formats) if c and c.formats else list(d["formats"]),
                              "connected": c is not None, "role": d["role"], "kind": d.get("kind") or (c.kind if c else "platform" if did.startswith("alsa:") else "usb"),
-                             "capture": bool(c and c.capture), "outputs": routed.get(did, [])})
+                             "capture": bool(c and c.capture), "outputs": routed.get(did, []), "bridge": self._bridge_status(did)})
         for did, c in cards.items():
             if did not in self.cfg["devices"]:
                 out_list.append({"id": did, "name": c.name, "card_id": c.card_id, "channels": c.channels, "rates": list(c.rates),
                                  "formats": list(c.formats), "connected": True, "role": None, "kind": c.kind, "capture": c.capture,
-                                 "outputs": routed.get(did, [])})
+                                 "outputs": routed.get(did, []), "bridge": self._bridge_status(did)})
         return out_list
+
+    def _bridge_status(self, device: str) -> dict | None:
+        return self.bridges.status(device) if self.bridges is not None else None
 
     async def on_devices(self, cards: list, added: list, removed: list) -> None:
         """DeviceWatcher callback. Registers new USB cards as unassigned extras, stamps last_seen, toasts when a device
@@ -384,6 +399,8 @@ class Controller:
             else:
                 await self.after_setting("devices")
                 return
+        if self.bridges is not None:
+            await self.apply_dsp()                    # cards came or went: bridges start/stop, the main config follows when it must
         self.changed()
 
     def _bt_state(self) -> dict:
@@ -455,12 +472,14 @@ class Controller:
             unmuted after the rebuild, so the filter state reset does not click;
           * device level (rate, device, chunksize, volume limit...: ~1 s of restart): muted first, levels re-asserted after."""
         async with self._dsp_lock:
-            rendered = camilla_gen.render(self.cfg, self.cfg["output"]["mode"])
+            was_active, self._active = self._active, self._compute_active()
+            rendered = camilla_gen.render(self.cfg, self.cfg["output"]["mode"], active=self._active)
             old, reloaded, mode = self._applied, False, "inplace"
             dip = self._dip_pending
             if not force and rendered == old:
                 self.dsp_stats["skipped"] += 1
                 self._dip_pending = False
+                await self._sync_bridges()
                 self.changed()
                 return
             self._dip_pending = False
@@ -472,6 +491,8 @@ class Controller:
                 mode = "restart"
             if duck:
                 await self._duck(True)
+            if restart and was_active and not self._active:
+                await self._sync_bridges()          # back to the direct output: the primary's bridge releases the card first
             t0 = time.perf_counter()
             ok = await self.camilla.set_config(rendered)
             ms = (time.perf_counter() - t0) * 1000
@@ -487,6 +508,8 @@ class Controller:
                     log.error("CamillaDSP rejected the new config (%s); keeping the previous one",
                               self.camilla.config_error)
                     self.toast("DSP CONFIG REJECTED")
+            if ok and (force or restart):
+                await self._sync_bridges(restart=restart)  # the legs were reopened: every bridge restarts behind them, still muted
             if force or restart:
                 await self.apply_levels()                  # after a (re)start every level is re-asserted, unmuting last
             else:
@@ -494,7 +517,34 @@ class Controller:
                     await self._set_vu_comp()              # in place: faders survive; only the VU compensation depends on the config
                 if duck:
                     await self._duck(False)
+            await self._sync_bridges()
         self.changed()
+
+    def _audible(self) -> bool:
+        return self.clock() < self._audio_until and not (self.volume.muted or self.idle.standby)
+
+    def _compute_active(self) -> set[str]:
+        """Extra devices whose output block the main config renders: mapped to a CONNECTED card (and the master switch
+        outputs.extra_enabled on). A card that vanishes keeps its block while audio is audible, so the main chain is not
+        reopened mid-song: the bridge just stops and the leg has no reader; the block goes at the next idle moment."""
+        if self.bridges is None or not self.cfg["outputs"]["extra_enabled"]:
+            return set()
+        mapped = set(camilla_gen.extra_devices(self.cfg))
+        present = {c.id for c in self._cards}
+        active = mapped & present
+        if self._audible():
+            active |= (self._active & mapped)
+        return active
+
+    async def _sync_bridges(self, restart: bool = False) -> None:
+        """Bring the bridge units in line with the mapped outputs and the connected cards (`restart`: the main instance reopened
+        its loopback legs, so the bridges reading them start again). While extras run the primary has a bridge too: it counts as
+        present, its card being the main output (the DAC, or the HDMI test output)."""
+        if self.bridges is None:
+            return
+        plans = camilla_gen.bridge_plans(self.cfg, self._active)
+        present = {c.id for c in self._cards} | {p.device for p in plans if p.role == "primary"}
+        await self.bridges.sync(plans, present, set(camilla_gen.extra_devices(self.cfg)), restart=restart)
 
     async def _duck(self, down: bool) -> None:
         """Mute (down) / restore (up) the main fader around a config change. Only the MUTE flag is used, never the
@@ -511,7 +561,7 @@ class Controller:
 
     def _write_generated(self) -> None:
         try:
-            camilla_gen.write_all(self.cfg)
+            camilla_gen.write_all(self.cfg, set(self._active))
         except OSError as e:
             log.error("could not write generated configs: %s", e)
 
@@ -535,9 +585,9 @@ class Controller:
         self._persist_handle = asyncio.get_running_loop().call_later(
             self.persist_delay_s, lambda: self._spawn(self.flush_settings()))
 
-    def _persist_blocking(self, user: dict, cfg: dict) -> None:
+    def _persist_blocking(self, user: dict, cfg: dict, active: set[str] | None = None) -> None:
         settings.write_user(user)
-        camilla_gen.write_all(cfg)
+        camilla_gen.write_all(cfg, active)
 
     async def flush_settings(self) -> None:
         if self._persist_handle:
@@ -548,7 +598,7 @@ class Controller:
                 return
             self._settings_dirty = False
             try:
-                await asyncio.to_thread(self._persist_blocking, copy.deepcopy(self._user), self.cfg)
+                await asyncio.to_thread(self._persist_blocking, copy.deepcopy(self._user), self.cfg, set(self._active))
             except OSError as e:
                 self._settings_dirty = True
                 log.error("could not save settings: %s", e)
@@ -625,6 +675,8 @@ class Controller:
     async def tick(self) -> None:
         await self.dispatch_idle(self.idle.tick())
         await self._update_playing()
+        if self.bridges is not None and self._compute_active() != self._active:      # a vanished card's block goes once audio is idle
+            self.schedule_dsp()
 
     async def _update_playing(self) -> None:
         playing = bool(self.now["playing"]) or self.clock() < self._audio_until
@@ -1027,6 +1079,10 @@ class Controller:
             return None
         if cmd == "settings.set":
             return await self.set_setting(a["key"], a["value"])
+        if cmd == "outputs.set_extra":
+            return await self.set_extra_output(a)
+        if cmd == "outputs.remove_extra":
+            return await self.remove_extra_output(a["name"])
         if cmd == "dsp.bypass":
             return await self.set_setting("dsp.bypass", bool(a["on"]))
         if cmd == "dsp.preset":
@@ -1301,6 +1357,53 @@ class Controller:
             self._dip_pending = True
         await self.after_setting(key)
         return level
+
+    async def set_extra_output(self, a: dict) -> dict:
+        """outputs.set_extra {name, device, channels[, trim_db, delay_ms, mute]}: map (or change) an extra speaker output on a
+        registered USB card. Unspecified fields of an existing output keep their value. Validated by the settings system (the
+        `outputs.extra` check) plus: the device is a registered non-primary card, its channels exist, no channel is used twice."""
+        name = a["name"]
+        cur = self.cfg["outputs"]["extra"].get(name)
+        new = {"device": a.get("device", cur["device"] if cur else None), "channels": a.get("channels", cur["channels"] if cur else None),
+               "trim_db": a.get("trim_db", cur["trim_db"] if cur else 0.0), "delay_ms": a.get("delay_ms", cur["delay_ms"] if cur else 0.0),
+               "mute": a.get("mute", cur["mute"] if cur else False)}
+        if new["device"] is None or new["channels"] is None:
+            raise CommandError("outputs.set_extra needs device and channels for a new output")
+        if "trim_db" in new and isinstance(new["trim_db"], int) and not isinstance(new["trim_db"], bool):
+            new["trim_db"] = float(new["trim_db"])
+        if isinstance(new["delay_ms"], int) and not isinstance(new["delay_ms"], bool):
+            new["delay_ms"] = float(new["delay_ms"])
+        dev = self.cfg["devices"].get(new["device"])
+        if dev is None:
+            raise CommandError(f"{new['device']!r} is not a known device (plug the card in once so it is registered)")
+        if dev["role"] == "primary":
+            raise CommandError("extra outputs go to other cards than the primary; use the fixed outputs for the primary")
+        if isinstance(new["channels"], list) and new["channels"] and max(new["channels"]) >= int(dev["channels"]):
+            raise CommandError(f"{dev['name']} has {dev['channels']} output channel(s)")
+        extra = copy.deepcopy(self.cfg["outputs"]["extra"])
+        extra[name] = new
+        trial = copy.deepcopy(self.cfg)
+        trial["outputs"]["extra"] = extra
+        staged = copy.deepcopy(self._user)
+        settings.stage_value(staged, "outputs.extra", extra, origin="cli")          # raises SettingsError -> CommandError
+        try:
+            camilla_gen.layout(settings.deep_merge(self._defaults, staged), set(camilla_gen.extra_devices(trial)))
+        except ValueError as e:
+            raise CommandError(str(e)) from e
+        self._user = staged
+        await self.after_setting("outputs.extra")
+        return {"name": name, "output": new}
+
+    async def remove_extra_output(self, name: str) -> dict:
+        extra = copy.deepcopy(self.cfg["outputs"]["extra"])
+        if name not in extra:
+            raise CommandError(f"no extra output {name!r}")
+        del extra[name]
+        staged = copy.deepcopy(self._user)
+        settings.stage_value(staged, "outputs.extra", extra, origin="cli")
+        self._user = staged
+        await self.after_setting("outputs.extra")
+        return {"name": name}
 
     async def set_preset(self, name: str) -> str:
         presets = self.cfg["dsp"]["presets"]
