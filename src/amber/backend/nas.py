@@ -242,8 +242,13 @@ async def http_request(method: str, url: str, body: bytes | None = None, headers
     import aiohttp
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as s:
         async with s.request(method, url, data=body, headers=headers) as r:
-            data = await r.content.read(limit)
-            return r.status, data
+            # read the whole body (content.read(n) returns only what is buffered: real servers send several chunks)
+            data = bytearray()
+            async for chunk in r.content.iter_chunked(65536):
+                data += chunk
+                if len(data) > limit:
+                    raise NasError("THE MEDIA SERVER SENT TOO MUCH DATA")
+            return r.status, bytes(data)
 
 
 class NasManager:
