@@ -101,16 +101,19 @@ def _unescape_avahi(s: str) -> str:
 
 
 def parse_avahi(text: str) -> list[dict]:
-    """`avahi-browse -rtp _smb._tcp` -> [{name, host, port}] (resolved IPv4 lines, one per address, deduplicated)."""
+    """`avahi-browse -rtp _smb._tcp` -> [{name, host, port}]: one entry per service name (a host seen at several addresses, e.g. when this
+    device serves the share itself, keeps its LAN address), loopback addresses dropped."""
     out: dict[str, dict] = {}
     for line in text.splitlines():
         f = line.split(";")
         if len(f) < 9 or f[0] != "=" or f[2] != "IPv4":
             continue
         name, address, port = _unescape_avahi(f[3]), f[7], f[8]
-        if not HOST_RE.match(address):
+        if not HOST_RE.match(address) or address.startswith("127."):
             continue
-        out.setdefault(address, {"name": name[:48], "host": address, "hostname": f[6], "port": int(port) if port.isdigit() else None})
+        cur = out.get(name)
+        if cur is None or (cur["host"].startswith("169.254.") and not address.startswith("169.254.")):     # prefer a routable address over link-local
+            out[name] = {"name": name[:48], "host": address, "hostname": f[6], "port": int(port) if port.isdigit() else None}
     return list(out.values())
 
 
@@ -242,8 +245,13 @@ async def http_request(method: str, url: str, body: bytes | None = None, headers
     import aiohttp
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as s:
         async with s.request(method, url, data=body, headers=headers) as r:
-            data = await r.content.read(limit)
-            return r.status, data
+            # read the whole body (content.read(n) returns only what is buffered: real servers send several chunks)
+            data = bytearray()
+            async for chunk in r.content.iter_chunked(65536):
+                data += chunk
+                if len(data) > limit:
+                    raise NasError("THE MEDIA SERVER SENT TOO MUCH DATA")
+            return r.status, bytes(data)
 
 
 class NasManager:
@@ -270,6 +278,7 @@ class NasManager:
         self._dlna_at: dict[str, float] = {}
         self._art: dict[tuple[str, str], tuple[bytes, str]] = {}
         self._lock = asyncio.Lock()
+        self._mlock = asyncio.Lock()          # one mount / unmount / update at a time: libsmbclient inside MPD is not thread-safe, and MPD's update thread runs it too
         self.load()
         if mpd is not None:
             try:
@@ -506,7 +515,8 @@ class NasManager:
             s = self.get(sid)
             if s["type"] != "dlna":
                 try:
-                    await self.mpd.call("unmount", mount_name(sid))
+                    async with self._mlock:
+                        await self.mpd.call("unmount", mount_name(sid))
                 except MpdError as e:
                     log.info("unmount %s: %s", sid, e)
                 # the cache file is named after the storage uri, login included: take it with the server
@@ -535,7 +545,8 @@ class NasManager:
                 n += 1
                 continue
             try:
-                await self.mpd.call("update", mount_name(s["id"]))
+                async with self._mlock:
+                    await self.mpd.call("update", mount_name(s["id"]))
                 n += 1
             except MpdError as e:
                 self._set(s["id"], "error", self._scrub(s["id"], str(e))[:60].upper())
@@ -561,6 +572,11 @@ class NasManager:
         if s["type"] == "dlna":
             self._dlna_at.pop(sid, None)
             return await self._check_dlna(s)
+        async with self._mlock:                      # poll, add and rescan can reach this together: one mount at a time, and no double mount
+            await self._activate_locked(s)
+
+    async def _activate_locked(self, s: dict) -> None:
+        sid = s["id"]
         try:
             mounts = await self._mounts()
         except MpdError:

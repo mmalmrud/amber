@@ -18,7 +18,7 @@ def _unq(s: str) -> str:
 
 def parse_filter(text: str):
     """MPD filter expression -> predicate(song). Supports (TAG == "v"), (TAG != "v"), (TAG contains "v"), (TAG starts_with "v"),
-    (base "dir"), AND, OR and nested parentheses (what the NAS code sends)."""
+    (base "dir"), AND and nested parentheses. Like MPD 0.24 there is no OR (it answers ACK "'AND' expected")."""
     pos = 0
 
     def ws():
@@ -37,15 +37,14 @@ def parse_filter(text: str):
             pos += 1
             left = expr()
             ws()
-            while text.startswith("AND", pos) or text.startswith("OR", pos):
-                op = "AND" if text.startswith("AND", pos) else "OR"
-                pos += len(op)
+            while text.startswith("AND", pos):
+                pos += 3
                 right = expr()
                 a, b = left, right
-                left = (lambda s, a=a, b=b: a(s) and b(s)) if op == "AND" else (lambda s, a=a, b=b: a(s) or b(s))
+                left = lambda s, a=a, b=b: a(s) and b(s)
                 ws()
             if not text.startswith(")", pos):
-                raise MpdError("bad filter")
+                raise MpdError("'AND' expected" if text.startswith("OR", pos) else "bad filter")
             pos += 1
             return left
         raise MpdError("bad filter")
@@ -229,7 +228,18 @@ class FakeMpdLibrary:
                 continue
             seen.add(key)
             out.append({**{g: s.get(g, "") for g in groups}, tag: s[tag]})
-        return sorted(out, key=lambda r: tuple(str(r.get(k, "")).lower() for k in (*groups, tag)))
+        out.sort(key=lambda r: tuple(str(r.get(k, "")).lower() for k in (*groups, tag)))
+        if not groups:
+            return out
+        # grouped output as python-mpd2 returns it: one dict per group, repeated values of the listed tag folded into a list
+        merged: list[dict] = []
+        for r in out:
+            if merged and all(merged[-1][g] == r[g] for g in groups):
+                cur = merged[-1][tag]
+                merged[-1][tag] = [*cur, r[tag]] if isinstance(cur, list) else [cur, r[tag]]
+            else:
+                merged.append(dict(r))
+        return merged
 
     def c_addid(self, uri, pos=None):
         return {"id": self._new(uri, None if pos is None else int(pos))["id"]}

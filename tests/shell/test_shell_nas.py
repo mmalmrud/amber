@@ -145,6 +145,7 @@ def test_add_nfs_with_export_picker_and_dlna_discovered(page):
     page.wait_for_selector(".nsrv")
     page.locator(".nsrv", has_text="LIVING ROOM").click()
     assert page.locator("[data-key=location]").count() == 0             # a discovered device needs no address
+    assert "upper" in page.locator("[data-field=name]").get_attribute("class").split()       # the name is kept as the server gave it, shown upper-case like everywhere
     page.click("[data-act=save]")
     page.wait_for_function("document.querySelectorAll('[data-server]').length === 2")
     add = [c for c in calls(page) if c["cmd"] == "add"][-1]
@@ -200,6 +201,15 @@ def test_offline_server_is_marked_and_browse_says_why(browser, server):
     pg.wait_for_selector(".neterr")
     assert "CANNOT REACH THE SERVER" in pg.inner_text(".neterr") and "SPOTIFY" not in pg.inner_text(".neterr")
     pg.close()
+
+
+def test_src_tab_from_a_browsed_page_goes_to_the_source_list(nas):
+    go_src(nas)
+    nas.locator(".src .row", has_text="NAS LIBRARY").click()
+    nas.wait_for_function("document.querySelector('#view').innerText.includes('FILESERVER')")
+    nas.click("[data-tab=src]")
+    nas.wait_for_selector(".src")
+    assert nas.locator(".src .row", has_text="NAS LIBRARY").count() == 1
 
 
 # ------------------------------------------------------------------ browse, play, queue

@@ -661,6 +661,28 @@
       "apply": "live",
       "label": "Switch to Bluetooth when a phone starts playing"
     },
+    "youtube.default_mode": {
+      "type": "enum",
+      "ui": true,
+      "apply": "live",
+      "values": [
+        "video",
+        "audio"
+      ],
+      "label": "YouTube default mode"
+    },
+    "youtube.max_height": {
+      "type": "enum",
+      "ui": true,
+      "apply": "live",
+      "values": [
+        480,
+        540,
+        720
+      ],
+      "unit": "p",
+      "label": "YouTube max resolution"
+    },
     "system.auto_update": {
       "type": "bool",
       "ui": true,

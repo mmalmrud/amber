@@ -10,7 +10,7 @@ pw = pytest.importorskip("playwright.sync_api")
 from browser_helper import launch_chromium  # noqa: E402
 
 SHELL = Path(__file__).resolve().parents[2] / "shell"
-TITLES = {"NAS": "SRC / NAS SERVERS", "SPOTIFY": "SRC / SPOTIFY SETTINGS", "BLUETOOTH": "SRC / BLUETOOTH SETTINGS"}
+TITLES = {"NAS": "SRC / NAS SERVERS", "SPOTIFY": "SRC / SPOTIFY SETTINGS", "BLUETOOTH": "SRC / BLUETOOTH SETTINGS", "YOUTUBE": "SRC / YOUTUBE SETTINGS"}
 
 
 @pytest.fixture(scope="module")
@@ -51,11 +51,10 @@ def srow(pg, name):
     return pg.locator(".srow", has_text=name)
 
 
-def test_edit_on_nas_spotify_bluetooth_not_youtube(page):
+def test_edit_on_every_source(page):
     for name in TITLES:
         assert srow(page, name).locator(".edit").inner_text() == "EDIT", name
-    assert srow(page, "YOUTUBE").locator(".edit").count() == 0
-    assert page.locator(".srow").count() == 4 and page.locator(".edit").count() == 3
+    assert page.locator(".srow").count() == 4 and page.locator(".edit").count() == 4
 
 
 def test_edit_opens_settings_and_back_returns(page):
@@ -136,12 +135,13 @@ def test_active_row_has_black_edit(page):
 def test_row_and_edit_are_separate_focus_items_in_order(page):
     seen = []
     page.keyboard.press("ArrowRight")                                       # first turn only reveals the cursor
-    for _ in range(7):
+    for _ in range(8):
         seen.append(page.evaluate("""() => { const f = document.querySelector('.focus'); if (!f) return null;
             const r = f.closest('.srow'); return [r.innerText.split('\\n')[0].trim().replace('> ', ''), f.classList.contains('edit') ? 'EDIT' : 'ROW']; }"""))
         page.keyboard.press("ArrowRight")
     assert seen == [["NAS LIBRARY", "ROW"], ["NAS LIBRARY", "EDIT"], ["SPOTIFY", "ROW"], ["SPOTIFY", "EDIT"],
-                    ["BLUETOOTH", "ROW"], ["BLUETOOTH", "EDIT"], ["YOUTUBE", "ROW"]]
+                    ["BLUETOOTH", "ROW"], ["BLUETOOTH", "EDIT"], ["YOUTUBE", "ROW"], ["YOUTUBE", "EDIT"]]
+    page.keyboard.press("ArrowLeft")
     page.keyboard.press("ArrowLeft")
     page.keyboard.press("Enter")                                            # BLUETOOTH EDIT
     page.wait_for_function("document.querySelector('.subhead .title')?.textContent === 'SRC / BLUETOOTH SETTINGS'")

@@ -102,6 +102,32 @@ class NasProvider:
         except MpdError as e:
             raise BrowseError(str(e)[:60]) from e
 
+    @staticmethod
+    def _rows(rows: Any) -> list[dict]:
+        """python-mpd2 folds repeated keys of one group into a list (`list album ... group albumartist` answers
+        {albumartist: X, album: [A, B]}): one flat row per value, the group tags repeated."""
+        out = []
+        for r in rows or []:
+            lists = {k: v for k, v in r.items() if isinstance(v, list)}
+            if not lists:
+                out.append(r)
+                continue
+            for k, vals in lists.items():
+                out += [{**{a: b for a, b in r.items() if a not in lists}, k: v} for v in vals]
+        return out
+
+    async def _by_artist(self, cmd: str, sid: str, artist: str, *pre: Any, extra: str = "") -> list[dict]:
+        """MPD 0.24 filters have no OR: artist and albumartist are two queries, merged here (songs deduped by file, other rows by value)."""
+        out, seen = [], set()
+        for tag in ("artist", "albumartist"):
+            conds = [self._base(sid), *([extra] if extra else []), f'({tag} == "{fq(artist)}")']
+            for r in self._rows(await self._mpd(cmd, *pre, "(" + " AND ".join(conds) + ")")):
+                key = r.get("file") or tuple(sorted(r.items()))
+                if key not in seen:
+                    seen.add(key)
+                    out.append(r)
+        return out
+
     def _base(self, sid: str) -> str:
         return f'(base "{fq(mount_name(sid))}")'
 
@@ -163,7 +189,7 @@ class NasProvider:
         self._ready(s)
         names = []
         for tag in ("albumartist", "artist"):
-            rows = await self._mpd("list", tag, self._base(sid))
+            rows = self._rows(await self._mpd("list", tag, self._base(sid)))
             names = sorted({r.get(tag, "") for r in rows if r.get(tag)}, key=str.lower)
             if names:
                 break
@@ -174,7 +200,7 @@ class NasProvider:
     async def _albums(self, sid: str, offset: int) -> dict:
         s = self._server(sid)
         self._ready(s)
-        rows = await self._mpd("list", "album", self._base(sid), "group", "albumartist")
+        rows = self._rows(await self._mpd("list", "album", self._base(sid), "group", "albumartist"))
         pairs = sorted({(r.get("albumartist", ""), r.get("album", "")) for r in rows if r.get("album")}, key=lambda x: (x[1].lower(), x[0].lower()))
         items = [self._album_item(sid, a, al) for a, al in pairs]
         page, nxt = self._slice(items, offset)
@@ -184,14 +210,10 @@ class NasProvider:
     def _album_item(sid: str, artist: str, album: str) -> dict:
         return _folder(f"nas:album:{enc(sid)}:{enc(artist)}:{enc(album)}", album, artist, "album", True)
 
-    @staticmethod
-    def _artist_filter(artist: str) -> str:
-        return f'((artist == "{fq(artist)}") OR (albumartist == "{fq(artist)}"))'
-
     async def _artist(self, sid: str, artist: str, offset: int) -> dict:
         s = self._server(sid)
         self._ready(s)
-        rows = await self._mpd("list", "album", f"({self._base(sid)} AND {self._artist_filter(artist)})")
+        rows = await self._by_artist("list", sid, artist, "album")
         albums = sorted({r.get("album", "") for r in rows if r.get("album")}, key=str.lower)
         items = [self._album_item(sid, artist, a) for a in albums]
         page, nxt = self._slice(items, offset)
@@ -201,8 +223,9 @@ class NasProvider:
     async def album_songs(self, sid: str, artist: str, album: str) -> list[dict]:
         cond = f'(album == "{fq(album)}")'
         if artist:
-            cond = f"({cond} AND {self._artist_filter(artist)})"
-        songs = await self._mpd("find", f"({self._base(sid)} AND {cond})")
+            songs = await self._by_artist("find", sid, artist, extra=cond)
+        else:
+            songs = await self._mpd("find", f"({self._base(sid)} AND {cond})")
         return sorted(songs, key=lambda x: (_tn(x), x["file"]))
 
     async def _album(self, sid: str, artist: str, album: str) -> dict:
@@ -235,7 +258,9 @@ class NasProvider:
         return make_page(title, page, nxt, header=hdr, sections=None if page else self._empty_notice())
 
     # ---- DLNA
-    def _dlna_item(self, sid: str, o: dict) -> dict | None:
+    def _dlna_item(self, sid: str, o: dict, top: bool = False) -> dict | None:
+        if dlna.is_non_audio_container(o, top):
+            return None
         self.nas.dlna_objects[(sid, o["id"])] = o
         if len(self.nas.dlna_objects) > 6000:
             for k in list(self.nas.dlna_objects)[:1000]:
@@ -266,7 +291,7 @@ class NasProvider:
                     head = meta[0] if meta else None
         except (NasError, dlna.DlnaError) as e:
             raise BrowseError(str(e).upper()[:60]) from e
-        items = [i for i in (self._dlna_item(sid, o) for o in objs) if i]
+        items = [i for i in (self._dlna_item(sid, o, oid == "0") for o in objs) if i]
         nxt = offset + n if n and offset + n < total else None
         hdr = self._dlna_item(sid, head) if head and dlna.is_album_like(head) else None
         return make_page(title or (head["title"] if head else s["name"]), items, nxt, header=hdr, sections=None if items else self._empty_notice())
@@ -320,10 +345,12 @@ class NasProvider:
     async def _search_mpd(self, s: dict, q: str) -> dict:
         sid, base = s["id"], self._base(s["id"])
         w = ("window", SEARCH_WINDOW)
-        by_title, by_album, by_artist = await asyncio.gather(
+        by_title, by_album, by_art, by_albart = await asyncio.gather(
             self.mpd.call("search", f'({base} AND (title contains "{fq(q)}"))', *w),
             self.mpd.call("search", f'({base} AND (album contains "{fq(q)}"))', *w),
-            self.mpd.call("search", f'({base} AND ((artist contains "{fq(q)}") OR (albumartist contains "{fq(q)}")))', *w))
+            self.mpd.call("search", f'({base} AND (artist contains "{fq(q)}"))', *w),
+            self.mpd.call("search", f'({base} AND (albumartist contains "{fq(q)}"))', *w))
+        by_artist = list({x["file"]: x for x in [*by_art, *by_albart]}.values())      # no OR in MPD 0.24 filters: two queries, one list
         tracks = [song_item(sid, x) for x in sorted(by_title, key=lambda x: x["file"])]
         albums = {}
         for x in by_album:
@@ -348,7 +375,8 @@ class NasProvider:
         out: dict[str, list[dict]] = {}
         for kind in ("track", "album", "artist"):
             objs, _n, _t = await c.search(dlna.search_criteria(q, kind), 0, 60)
-            out[kind] = [i for i in (self._dlna_item(sid, o) for o in objs) if i]
+            items = [i for i in (self._dlna_item(sid, o) for o in objs) if i]
+            out[kind] = [i for i in items if (i["type"] == "track") == (kind == "track")]      # tracks: audio items only; albums and artists: containers
         return out
 
     # ------------------------------------------------------------ playable tracks
@@ -367,7 +395,7 @@ class NasProvider:
             songs = await self.album_songs(sid, p[2], p[3])
             return [{"url": x["file"], "uri": song_item(sid, x)["uri"]} for x in songs[:PLAY_CAP]], len(songs) > PLAY_CAP
         if kind == "artist" and len(p) >= 3:
-            songs = await self._mpd("find", f"({self._base(sid)} AND {self._artist_filter(p[2])})")
+            songs = await self._by_artist("find", sid, p[2])
             songs = sorted(songs, key=lambda x: (x.get("album", "").lower(), _tn(x), x["file"]))
             return [{"url": x["file"], "uri": song_item(sid, x)["uri"]} for x in songs[:PLAY_CAP]], len(songs) > PLAY_CAP
         if kind == "dir":

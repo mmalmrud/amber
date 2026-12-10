@@ -141,6 +141,18 @@ def is_audio(o: dict) -> bool:
     return o["kind"] == "item" and o["cls"].startswith("object.item.audioItem") and bool(o["url"])
 
 
+# Containers that hold no audio: by class anywhere, and the well-known top-level roots of MiniDLNA ("Pictures", "Video") and Plex ("Video", "Photos")
+NON_AUDIO_CLASSES = ("object.container.album.photoAlbum", "object.container.channelGroup.videoChannelGroup", "object.container.channelGroup.pictureChannelGroup",
+                     "object.container.genre.movieGenre", "object.container.person.movieActor")
+NON_AUDIO_ROOTS = {"pictures", "video", "videos", "photos", "photo"}
+
+
+def is_non_audio_container(o: dict, top: bool = False) -> bool:
+    if o["kind"] != "container":
+        return False
+    return o["cls"].startswith(NON_AUDIO_CLASSES) or (top and o["title"].strip().lower() in NON_AUDIO_ROOTS)
+
+
 def is_album_like(o: dict) -> bool:
     return o["kind"] == "container" and (o["cls"].startswith("object.container.album") or o["cls"].startswith("object.container.playlistContainer"))
 

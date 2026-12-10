@@ -197,6 +197,8 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `nas.add` | same fields | validates, stores the record (`data/nas.json`) and the password (`data/secrets/nas.json`), mounts the share in MPD and starts a scan; result `{id}` |
 | `nas.remove` | `{id}` | unmounts, deletes the record and the password |
 | `nas.rescan` | `{id?}` | `update nas-<id>` for one or all servers (DLNA: re-check); result `{started}` |
+| `browse.play` (youtube) | `{uri: youtube:video:<id>, action?: now\|next\|queue, audio?: bool}` | YouTube, see "YouTube (yt-dlp + mpv)"; `audio` omitted = setting `youtube.default_mode`; result `{action, added, audio}` |
+| `youtube.stop` / `youtube.video` | | quit mpv (queue and window gone) / bring the video back after HOME turned it off |
 | `source.select` | `{source}` | `nas` / `spotify` / `bluetooth` / `youtube`; leaving `spotify` pauses Soloist, leaving `bluetooth` pauses the phone over AVRCP (see "Bluetooth source") |
 | `bt.pair_start` | `{seconds?}` (5..600, default `bluetooth.pair_window_s`) | open the pairing window (Discoverable + Pairable); result `{until}` (epoch s); again = restart the window |
 | `bt.pair_cancel` | | close the window |
@@ -257,6 +259,7 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
                 "connected":false,"playing":false},
   "nas": {"servers":[{"id":"fileserver","name":"Fileserver","type":"smb","host":"nas.lan","detail":"Music","status":"ok"}],
           "scanning":false,"discovering":false,"discovered":[]},
+  "youtube": {"available":true,"running":false,"video":false,"video_hidden":false},
   "update": {"status":"idle","current":"a44826f","current_date":"2026-12-09","available":null,"behind":0,
              "last_checked":null,"error":null},
   "network": {"available":true,
@@ -440,7 +443,7 @@ open sheet or of the add form is frozen/narrowed so typing is not lost).
   `system/home/.config/amber/`) adds the profile and the Wayland/IME flags; it is used by `shell.sh` (the UI window) and by the backend (the Spotify
   sign-in window, `Desktop.open_login`). The Chromium web player, its extension (`shell/extension`), the mobile user agent, `app.launch`,
   `POST /api/cmd` and `GET /api/apps/*` were removed in S5 (settings migration `m0002` drops `apps.user_agent`, `apps.extension_id`, `apps.spotify.*`,
-  `apps.youtube.*`); YouTube will use mpv, not a Chromium window.
+  `apps.youtube.*`); YouTube uses mpv, not a Chromium window (see "YouTube (yt-dlp + mpv)").
 - `backend/wm.py`: matches windows by `app_id` regex (`apps.shell.app_id`, `apps.spotify_login.app_id`; Chromium names `--app` windows
   `chrome-<host>__<path>-<profile>`, e.g. the shell `chrome-127.0.0.1__-Default`) through `swaymsg -t get_tree`. Found: move to the workspace, focus. Not found:
   `swaymsg exec chromium.sh --app=<url>`, poll up to 15 s, then the same. `app.home` focuses the shell (workspace 1). Sway fullscreen is not used
@@ -482,6 +485,43 @@ open sheet or of the add form is frozen/narrowed so typing is not lost).
   found below 100 % at first connect is reset to 100 without touching the DSP.
 - **Shell**: SRC > SPOTIFY selects the source and opens the browser; NOW shows "CAST TO <name> FROM THE SPOTIFY APP" while nothing is loaded
   (or "SPOTIFY ENGINE OFFLINE" / "PAIR: CHOOSE '<NAME>' IN A SPOTIFY APP ONCE", S5). Covers are loaded straight from Spotify's CDN with `crossOrigin=anonymous`.
+
+## YouTube (yt-dlp + mpv)
+
+Source `youtube` (`backend/youtube.py`, shell `screens/youtube_settings.js`, the YOUTUBE provider in `browse.js`).
+
+- **Search**: `yt-dlp --flat-playlist -J ytsearchN:<q>` as an async subprocess with a 25 s timeout (the loop never blocks). yt-dlp has no
+  offset, so page k asks for `10*(k+1)` results and slices (cap 50). Rows: uri `youtube:video:<11 char id>`, subtitle = channel,
+  duration, thumbnail `https://i.ytimg.com/vi/<id>/mqdefault.jpg` (dithered like Spotify covers). Titles/channels are remembered per id
+  so the queue and `now` show them. `browse.search {source: "youtube"}` returns one `VIDEOS` section (or a flat page when `types` is given: MORE).
+- **Playback**: one mpv process per listening session, started on demand and **quit on stop** (so its window goes with it), with
+  `--idle=yes --input-ipc-server=$XDG_RUNTIME_DIR/amber-mpv.sock`, controlled over that socket (JSON lines; `observe_property` for pause,
+  duration, time-pos, path, playlist, vo-configured). Properties become `now` (title, channel as artist, duration, position, thumbnail as cover).
+  `time-pos` is only reported when it jumps (seek/skip), the shell extrapolates from `updated_at`.
+- **Window**: mpv runs as a normal Wayland window under the running sway (`--fullscreen --wayland-app-id=amber-mpv`), not on DRM/KMS directly:
+  sway owns the display (the shell and the keyboard live in it), and a second DRM master is not possible while it runs. When mpv reports
+  `vo-configured`, `Desktop.show_player` moves the window to the app workspace and focuses it. Encoder long-press (`app.home`) sets mpv's
+  `vid=no` (no video decoding behind the shell, the sound goes on, the window closes) and refocuses the shell. The hidden state is kept for the following
+  queue entries (state `youtube.video_hidden`, false for audio-only entries); NOW then shows a SHOW VIDEO button that calls `youtube.video` (`vid=auto`).
+  Nothing is bound to a hold near 5 s.
+- **Audio**: `--ao=pipewire --audio-device=pipewire/amber_loopback` (the Amber sink, like MPD and Soloist), `--volume=100` always: the volume
+  is CamillaDSP's (encoder, `volume.*`), so mpv has no volume command.
+- **Quality**: the Pi 5 has no H.264 hardware decoder, so video is decoded in software: format `bestvideo[height<=?H][vcodec~='^(vp0?9|av01)']+bestaudio/bestvideo[height<=?H]+bestaudio/best[height<=?H]/best`
+  with H = setting `youtube.max_height` (480/540/720, default 720) and `--profile=fast`. Audio only: `bestaudio/best` and `vid=no` per entry.
+- **Queue** = mpv's playlist (`queue.*`: jump = `playlist-play-index`, remove, move, clear; full editing). Each entry carries its own
+  per-file options (`loadfile <url> replace|insert-next|append -1 ytdl-format=..,vid=no`, values length-quoted `%n%`), so a queue can mix video and audio
+  entries. `browse.play`: `now` replaces the queue, `next` inserts after the current entry, `queue` appends. No shuffle/repeat.
+- **Settings**: `youtube.default_mode` (video/audio, used when `browse.play` has no `audio`), `youtube.max_height`; both live, SRC > YOUTUBE > EDIT.
+  Snapshot key `youtube` `{available, running, video}` (available = yt-dlp and mpv found; SRC shows YT-DLP / MPV MISSING).
+- **Source rules**: playing selects `youtube` (pauses MPD, Spotify and Bluetooth the usual way); leaving it quits mpv, so the last started source wins.
+  Transport maps to mpv (`pause`, `playlist-next`, `playlist-prev` or restart when more than 3 s in); `transport.seek` works.
+- **yt-dlp must be current**: YouTube breaks old versions and Debian trixie ships 2025.04.30 (checked on the Pi), so yt-dlp is pip-pinned in the
+  venv (`deps/requirements.txt`, found at `.venv/bin/yt-dlp`, fallback `PATH`). A bump of that pin is the update path: the normal SYS > UPDATE
+  runs `install.sh`, which re-runs pip when the file changes. Current yt-dlp also needs a JavaScript runtime to solve YouTube's challenges: `nodejs`
+  from apt (`deps/apt.txt`), enabled with `--js-runtimes node` (search) and `--ytdl-raw-options=js-runtimes=node` (mpv's ytdl hook), plus the
+  pinned `yt-dlp-ejs` solver scripts. A failing search says `YT-DLP FAILED: UPDATE IT`.
+- Tests: `tests/backend/test_youtube.py` (fake yt-dlp JSON, fake mpv IPC socket), `tests/shell/test_shell_youtube.py`. Mock: `MockYoutube` for `--mock-hw`.
+  Not covered by tests, check on the device: decode performance, window focus, audio routing.
 
 ## Network (SYS > NETWORK)
 
@@ -741,7 +781,7 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   for albums/playlists/artists, SHUFFLE. Remove and reorder do not exist for Spotify (no API) and are hidden; NAS sets `edit: true`.
 - **Shell.** `SRC > SPOTIFY` selects the source and opens `spotify:home`; the NAS row is greyed ("NAS NOT CONFIGURED") until a server is configured, then it opens the NAS browser (`nas:home`).
   SRC rows: a `.srow` container (carries the row border, amber when active) holds the source button and, for NAS, SPOTIFY and BLUETOOTH, a 96x64 EDIT
-  button at the right edge (YOUTUBE has none). EDIT opens `ctx.go('src', id)`: SRC / SPOTIFY SETTINGS, SRC / BLUETOOTH SETTINGS or SRC / NAS SETTINGS
+  button at the right edge (every source has one, YOUTUBE's holds the mode and resolution). EDIT opens `ctx.go('src', id)`: SRC / SPOTIFY SETTINGS, SRC / BLUETOOTH SETTINGS or SRC / NAS SETTINGS
   (the server list and the ADD NAS flow, `screens/nas.js`); BACK, Backspace and encoder long-press return to the SRC list. Encoder focus order: row, its EDIT, next row. SYS has six rows
   (no SPOTIFY / BLUETOOTH). Header: BACK
   (64 px high), breadcrumb (`SPOTIFY › PLAYLISTS › CHILL`), SEARCH. Rows are 72 px: 56 px dithered cover (lazy, `IntersectionObserver`,
@@ -785,7 +825,7 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   `Queue = {source, current: Item|None, previous: [Item], upcoming: [Item], capabilities: {remove, move, clear, jump, add}, context?: {uri, name}, note?}`;
   `Item` = the browse Item (`id, uri, type "track", name, subtitle, image, duration_ms, browsable, playable`) plus `origin: "queue"|"context"|"autoplay"`,
   `index` (0-based in `upcoming`; `previous` is -n..-1 in chronological order, the current item has `null`) and `jumpable` (JUMP HERE works for this item).
-  Sources without a queue (Bluetooth, YouTube) answer an empty queue, no capabilities and `note: "NO QUEUE FOR THIS SOURCE"`.
+  Sources without a queue (Bluetooth) answer an empty queue, no capabilities and `note: "NO QUEUE FOR THIS SOURCE"`.
 - **Commands**: `queue.get/jump/remove/move/clear` (table above). The controller turns `QueueError` into a reply error and pushes the new queue.
 - **Broadcast**: `{"type":"queue","data":Queue}` goes to all clients when a provider reports a change, when the current Spotify track changes, and when the
   source is selected (coalesced to 0.15 s). It is separate from the state snapshot. The shell keeps `store.queues[source]`.
@@ -883,7 +923,7 @@ state file persists every mount as `mounted_url: smb://user:pass@host/share` in 
 (unsafe characters replaced by `_`), so the login can also sit in a file name under `~/.config/mpd/cache`. The installer therefore sets `~/.config/mpd` and `~/.config/mpd/cache` to
 mode 700 (the files inside keep MPD's umask, the directory keeps other users out). Removing a server unmounts it (the state file no longer lists it after MPD's next save) and deletes its cache file (MPD leaves it behind; Amber derives the name with MPD's own rule, everything but `[A-Za-z0-9-_%]` becomes `_`). The state file lives in `~/.config/mpd`, inside the 700 directory. NFS and guest SMB shares carry no login. Accepted for a single-user appliance, use a dedicated read-only account.
 Still unverified without a real SMB server: that libsmbclient percent-decodes the userinfo (it does in its path parser to my knowledge; if not, passwords with `@ % : /` fail, plain ones
-work). A password without a username is refused ("PASSWORD NEEDS A USERNAME"). NFS has no credentials.
+work). MPD 0.24 specifics found on the Pi: filters have no OR (artist and albumartist are two queries, merged by Amber), and a grouped `list` comes back as one row per group with repeated keys folded into a list. libsmbclient inside MPD is not thread-safe and has aborted MPD (talloc), so Amber sends mount/unmount/update one at a time, installs `mpd.service.d/amber.conf` (`Restart=on-failure`, `RestartSec=2`), and re-mounts the servers as soon as it sees MPD connected again (MPD forgets mounts on restart). A password without a username is refused ("PASSWORD NEEDS A USERNAME"). NFS has no credentials.
 
 **DLNA / UPnP: browsed over HTTP, queued as streams.** MPD's `upnp` neighbor plugin only discovers servers, so the backend does the browsing: SSDP `M-SEARCH` for
 `urn:schemas-upnp-org:device:MediaServer:1`, the device description (`ContentDirectory` control url), SOAP `Browse` (`BrowseDirectChildren`, `BrowseMetadata`, 100 per page),
