@@ -520,6 +520,10 @@ Source `youtube` (`backend/youtube.py`, shell `screens/youtube_settings.js`, the
   `seek <pos> absolute`. At most `STALL_RETRIES` 2 reloads per entry (counted per video, forgotten on a new PLAY); then `youtube.error` =
   `STREAM STALLED`, a toast and `now.playing` false, no loop; any new time-pos movement, transport or play clears it. Resuming (`play`/toggle)
   after a pause longer than `RELOAD_AFTER_PAUSE_S` 60 s reloads first (the URL may have expired), without using up a retry. The stall check uses the
+  Position: the last good time-pos of each video is kept (`_good`); every reload of the entry returns to it, never to the 0 / unavailable time-pos of
+  a reload that has not played yet (while reloading, time-pos below the saved position is ignored, NOW keeps showing it, `path` blinking to null does
+  not zero it). STREAM STALLED is only cleared by a new play, a transport command or a seek, or by real progress more than 2 s past where it stalled
+  (not by the reload's first frames, a stop or idle). The stall check uses the
   injectable clock; tests drive `_check_stall()` by hand. Snapshot `youtube.error` is null or `"STREAM STALLED"`.
 - **mpv away while its window is on screen** (found on the device: sway stayed on the empty app workspace, black panel): the service refocuses the
   shell (`Desktop.home`, workspace 1, via the `on_gone` callback) in one place for every way the window can disappear: mpv exit or crash (`pkill -9`,

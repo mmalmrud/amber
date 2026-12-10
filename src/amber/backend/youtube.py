@@ -278,6 +278,9 @@ class YoutubeService:
         self._started = False                                  # time-pos has moved since this entry (re)loaded
         self._paused_at: float | None = None
         self._retries: dict[str, int] = {}
+        self._good: dict[str, float] = {}                      # video id -> last good position: reloads of one entry all return here
+        self._floor: float | None = None                       # while reloading: positions below this (mpv reports 0 or nothing first) are not "progress"
+        self._stall_pos = 0.0                                  # where STREAM STALLED was declared: only real progress past it clears the error
         self._resume_at: float | None = None                   # seek here when the reloaded entry reports file-loaded
         self._watch_task: asyncio.Task | None = None
         self.bar_s = BAR_S
@@ -376,7 +379,8 @@ class YoutubeService:
                 await self._reap()
                 raise YoutubeError("MPV DID NOT START") from None
             self._retries.clear()
-            self.error = self._paused_at = self._resume_at = None
+            self.error = self._paused_at = self._resume_at = self._floor = None
+            self._good.clear()
             self._started = False
             if self._watch_task is None or self._watch_task.done():
                 self._watch_task = asyncio.get_running_loop().create_task(self._watch())
@@ -448,9 +452,17 @@ class YoutubeService:
                 if isinstance(val, (int, float)):
                     if val != self._pos:
                         self._last_adv, self._started = self.clock(), True
-                        if self.error:
-                            self.error = None
+                    if self._floor is not None and val >= self._floor - 2:
+                        self._floor = None                         # the seek of the reload landed: normal bookkeeping again
+                    if self._floor is None:
+                        vid = self._current_id()
+                        if vid and val > 0:
+                            self._good[vid] = float(val)
+                        if self.error and val > self._stall_pos + 2:
+                            self.error = None                      # real progress past where it stalled (not the reloads' first frames at 0)
                             self.on_change()
+                    if self._floor is not None:
+                        return                                     # still before the saved position: NOW keeps showing it
                     expect = self._pos + (self.clock() - self._pos_at if self._playing() else 0.0)
                     jumped = abs(val - expect) > DRIFT_S
                     self._pos, self._pos_at = float(val), self.clock()
@@ -470,7 +482,7 @@ class YoutubeService:
                 self._spawn_task(self._show_window())
             if name == "vo-configured" and not val and self._video_shown:       # the window unmapped by itself (end of the video, an audio-only entry)
                 self._window_gone_later()
-            if name == "path" and val is None:
+            if name == "path" and val is None and self._floor is None:       # (while reloading the saved position stays)
                 self._pos, self._pos_at = 0.0, self.clock()
             if name == "path" and val and self._hidden and self.ipc is not None:       # the next entry would bring the window back: keep it off
                 self._spawn_task(self.ipc.command("set_property", "vid", "no"))
@@ -577,7 +589,9 @@ class YoutubeService:
         idx = self.props.get("playlist-pos")
         if not isinstance(idx, int) or idx < 0:
             raise YoutubeError("NOTHING PLAYING")
-        self._resume_at = self._pos
+        pos = self._good.get(self._current_id() or "", self._pos)      # never the 0 / None of a reload that has not played yet
+        self._resume_at, self._floor = pos, (pos if pos > 1.0 else None)
+        self._pos, self._pos_at = pos, self.clock()
         self._started, self._last_adv, self._paused_at = False, self.clock(), None
         await ipc.command("set_property", "pause", False)
         await ipc.command("playlist-play-index", idx)
@@ -594,13 +608,13 @@ class YoutubeService:
         n = self._retries.get(vid, 0)
         if n >= STALL_RETRIES:
             log.warning("stream of %s stalled for good after %d reloads", vid, n)
-            self.error = STALL_TEXT
+            self.error, self._stall_pos = STALL_TEXT, self._good.get(vid, self._pos)
             self.on_change()
             if self.on_error is not None:
                 self.on_error(STALL_TEXT)
             return
         self._retries[vid] = n + 1
-        log.warning("stream of %s stalled at %.0f s: reload %d of %d", vid, self._pos, n + 1, STALL_RETRIES)
+        log.warning("stream of %s stalled at %.0f s: reload %d of %d", vid, self._good.get(vid, self._pos), n + 1, STALL_RETRIES)
         await self._reload()
 
     async def _resync_pos(self) -> None:
@@ -661,16 +675,17 @@ class YoutubeService:
         if action == "now" or idle:
             self._hidden = False
             self._retries.clear()
-            self.error = None
+            self._good.clear()
+            self.error = self._floor = None
             await self.ipc.command("loadfile", watch_url(vid), "replace", -1, opts)
             await self.ipc.command("set_property", "pause", False)
+            self._pos, self._pos_at = 0.0, self.clock()
         elif action == "next":
             await self.ipc.command("loadfile", watch_url(vid), "insert-next", -1, opts)
         elif action == "queue":
             await self.ipc.command("loadfile", watch_url(vid), "append", -1, opts)
         else:
             raise YoutubeError(f"unknown play action {action!r}")
-        self._pos, self._pos_at = 0.0, self.clock()
         self.on_change()
         return {"action": action if not idle else "now", "added": 1, "audio": audio}
 
@@ -701,6 +716,7 @@ class YoutubeService:
             raise YoutubeError(f"unknown transport {action!r}")
 
     async def seek(self, position: float) -> None:
+        self.error = self._floor = None
         await self._need().command("seek", max(0.0, float(position)), "absolute")
 
     async def stop(self) -> None:
