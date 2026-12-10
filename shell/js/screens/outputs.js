@@ -216,7 +216,7 @@ export function createOutputs(ctx, route) {
     }
     const dev = devById(o.device), warn = !dev || !dev.connected ? 'THE CARD IS NOT CONNECTED · THE OUTPUT IS SKIPPED UNTIL IT IS BACK' : null;
     const note = extra ? `A COPY OF THE ${up(sourceOf(o))} SIGNAL · EQ, VOLUME AND GATING ARE SHARED · TRIM, DELAY AND MUTE ARE PER OUTPUT`
-      : 'DEVICE AND CHANNELS ARE FIXED (LABELLED ON THE ENCLOSURE) · TRIM, DELAY AND MUTE ARE PER OUTPUT · EQ AND VOLUME ARE SHARED';
+      : 'DEVICE AND CHANNELS ARE FIXED · LABELLED ON THE ENCLOSURE · TRIM, DELAY AND MUTE ARE PER OUTPUT';
     return h('div', { class: 'outs osub scroll' }, head, h('div', { class: 'stack' }, stack),
       h('div', { class: 'note' + (warn ? ' bad' : ''), 'data-row': 'note' }, warn || note));
   }
