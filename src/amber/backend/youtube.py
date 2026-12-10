@@ -109,6 +109,17 @@ def mpv_args(mpv: str, sock: str, ytdlp: str | None, max_height: int) -> list[st
             *([f"--script-opts=ytdl_hook-ytdl_path={ytdlp}"] if ytdlp else [])]
 
 
+def _runtime_dir() -> Path:
+    """XDG_RUNTIME_DIR (0700, per user); without it a private per-user directory, never a bare /tmp path another user could squat."""
+    rt = os.environ.get("XDG_RUNTIME_DIR")
+    if rt and Path(rt).is_dir():
+        return Path(rt)
+    d = Path("/tmp") / f"amber-{os.getuid()}"
+    d.mkdir(mode=0o700, exist_ok=True)
+    os.chmod(d, 0o700)
+    return d
+
+
 def find_ytdlp() -> str | None:
     """yt-dlp from the app venv (pinned in deps/requirements.txt), else the PATH."""
     cand = Path(sys.executable).parent / "yt-dlp"
@@ -202,8 +213,7 @@ class YoutubeService:
         self.cfg, self.on_change, self.desktop = cfg, on_change or (lambda: None), desktop
         self.ytdlp = ytdlp if ytdlp is not None else find_ytdlp()
         self.mpv = mpv if mpv is not None else shutil.which("mpv")
-        rt = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
-        self.sock = sock or str(Path(rt) / "amber-mpv.sock")
+        self.sock = sock or str(_runtime_dir() / "amber-mpv.sock")
         self._run = run or real_run
         self._spawn = spawn or asyncio.create_subprocess_exec
         self._connect = connect or asyncio.open_unix_connection
@@ -297,9 +307,13 @@ class YoutubeService:
             self.props = {}
             self._video_shown = False
             self._pos = self._pos_at = 0.0
-            self.ipc = MpvIpc(r, w, self._event, self._closed)
-            for i, name in enumerate(OBSERVED, 1):
-                await self.ipc.command("observe_property", i, name)
+            ipc = self.ipc = MpvIpc(r, w, self._event, lambda: self._closed(ipc))
+            try:
+                for i, name in enumerate(OBSERVED, 1):
+                    await ipc.command("observe_property", i, name)
+            except YoutubeError:
+                await self._reap()
+                raise YoutubeError("MPV DID NOT START") from None
 
     async def _reap(self) -> None:
         proc, self.proc = self.proc, None
@@ -316,9 +330,9 @@ class YoutubeService:
             except asyncio.TimeoutError:
                 pass
 
-    def _closed(self) -> None:
-        """The IPC socket ended: mpv quit or crashed."""
-        if self.ipc is None:
+    def _closed(self, ipc: MpvIpc) -> None:
+        """The IPC socket of `ipc` ended: mpv quit or crashed. A late close of an older connection must not clear a newer one."""
+        if self.ipc is not ipc:
             return
         log.info("mpv ended")
         self.ipc = None
@@ -573,7 +587,10 @@ class YoutubeQueue:
         a, b = cur + 1 + frm, cur + 1 + to
         if cur < 0 or not (0 <= a < len(pl) and 0 <= b < len(pl)):
             raise QueueError("that video is no longer in the queue")
-        await self._cmd("playlist-move", a, b + 1 if b > a else b)       # mpv's target is "insert before"
+        # mpv doc: "playlist-move <index1> <index2>: Move the playlist entry at index1, so that it takes the place of the entry index2.
+        # (Paradoxically, the moved entry will not have the index value index2 after moving if index1 was lower than index2, because
+        # index2 refers to the target entry, not the index the entry will have after moving.)" Moving forward therefore sends b + 1.
+        await self._cmd("playlist-move", a, b + 1 if b > a else b)
 
     async def clear(self) -> None:
         await self._cmd("playlist-clear")

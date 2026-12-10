@@ -51,8 +51,11 @@ class FakeMpv:
             msg = json.loads(line)
             cmd = msg["command"]
             self.cmds.append(cmd)
-            data = await self.handle(cmd)
-            w.write(json.dumps({"request_id": msg["request_id"], "error": "success", "data": data}).encode() + b"\n")
+            try:
+                data, err = await self.handle(cmd), "success"
+            except RuntimeError as e:                      # a command mpv refuses
+                data, err = None, str(e)
+            w.write(json.dumps({"request_id": msg["request_id"], "error": err, "data": data}).encode() + b"\n")
             await w.drain()
             if cmd[0] == "quit":
                 w.close()
@@ -271,7 +274,11 @@ async def test_queue_edit_jump_remove_move_clear(rig):
         await rig.play(f"youtube:video:{v}", "queue" if v != A else "now", audio=True)
     q = yt.YoutubeQueue(rig)
     await q.move(0, 1)                                                  # B and C swap
+    assert ["playlist-move", 1, 3] in rig.fake.cmds                     # forward: mpv's target index is the entry it goes before
     assert [e["filename"][-11:] for e in rig.fake.playlist] == [A, C, B]
+    await q.move(1, 0)                                                  # backward: the index is sent as is
+    assert ["playlist-move", 2, 1] in rig.fake.cmds
+    await q.move(0, 1)
     await q.remove(index=0)
     assert [e["filename"][-11:] for e in rig.fake.playlist] == [A, B]
     await q.jump(index=0)
@@ -363,6 +370,37 @@ async def test_mpv_dying_is_noticed(rig):
         w.close()
     await settle()
     assert rig.ipc is None and rig.now() is None and len(rig.changes) > before
+
+
+async def test_observe_failure_leaves_nothing_half_started(rig):
+    orig = rig.fake.handle
+
+    async def failing(cmd):
+        if cmd[0] == "observe_property":
+            raise RuntimeError("boom")
+        return await orig(cmd)
+    rig.fake.handle = failing
+    with pytest.raises(yt.YoutubeError, match="DID NOT START"):
+        await rig.play(f"youtube:video:{A}", "now", audio=True)
+    assert rig.ipc is None and not rig.running
+
+
+async def test_late_close_of_an_old_connection_keeps_the_new_one(rig):
+    await rig.play(f"youtube:video:{A}", "now", audio=True)
+    old = rig.ipc
+    await rig.stop()
+    await rig.play(f"youtube:video:{B}", "now", audio=True)
+    new = rig.ipc
+    rig._closed(old)
+    assert rig.ipc is new and rig.running
+
+
+async def test_socket_dir_never_a_bare_tmp_path(monkeypatch, tmp_path):
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    d = yt._runtime_dir()
+    assert d != yt.Path("/tmp") and oct(d.stat().st_mode & 0o777) == "0o700"
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    assert yt._runtime_dir() == tmp_path
 
 
 async def test_missing_binaries(rig):
