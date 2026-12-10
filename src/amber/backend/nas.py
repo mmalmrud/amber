@@ -513,7 +513,7 @@ class NasManager:
                 try:
                     (self.cache_dir / cache_file_name(storage_uri(s, self.secrets.get(sid)))).unlink(missing_ok=True)
                 except OSError as e:
-                    log.warning("cache file of %s not removed: %s", sid, e)
+                    log.warning("cache file of %s not removed: %s", sid, e.strerror)  # not e: its text carries the file name, login included
             self.secrets.delete(sid)
             self.servers = [o for o in self.servers if o["id"] != sid]
             self.status.pop(sid, None)
