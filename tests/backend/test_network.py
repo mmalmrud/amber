@@ -1,4 +1,6 @@
 """NmcliBackend against a fake nmcli, NetworkService, and the net.* commands of the controller (no real network is touched)."""
+import asyncio
+
 import pytest
 import pytest_asyncio
 
@@ -38,11 +40,11 @@ REPLIES = {
     "-t -f RUNNING general": (0, "running\n"),
     "-t -f DEVICE,TYPE,STATE,CONNECTION device": (0, "wlan0:wifi:connected:Mock Home\neth0:ethernet:connected:Wired connection 1\nlo:loopback:unmanaged:\n"),
     "radio wifi": (0, "enabled\n"),
-    "-t -f GENERAL.HWADDR,GENERAL.CONNECTION,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS device show wlan0": (0, "GENERAL.HWADDR:AA\\:BB\\:CC\\:00\\:11\\:22\nGENERAL.CONNECTION:Mock Home\nIP4.ADDRESS[1]:192.168.1.50/24\nIP4.GATEWAY:192.168.1.1\nIP4.DNS[1]:192.168.1.1\nIP4.DNS[2]:9.9.9.9\n"),
+    "-t -f GENERAL.HWADDR,GENERAL.CONNECTION,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS device show wlan0": (0, "GENERAL.HWADDR:AA:BB:CC:00:11:22\nGENERAL.CONNECTION:Mock Home\nIP4.ADDRESS[1]:192.168.1.50/24\nIP4.GATEWAY:192.168.1.1\nIP4.DNS[1]:192.168.1.1\nIP4.DNS[2]:9.9.9.9\n"),
     "-t -f GENERAL.HWADDR,GENERAL.CONNECTION,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS device show eth0": (0, "GENERAL.HWADDR:DE\\:AD\\:BE\\:EF\\:00\\:01\nGENERAL.CONNECTION:Wired connection 1\nIP4.ADDRESS[1]:10.0.0.7/8\nIP4.GATEWAY:--\n"),
     "-t -f ipv4.method connection show id Mock Home": (0, "ipv4.method:auto\n"),
     "-t -f ipv4.method connection show id Wired connection 1": (0, "ipv4.method:manual\n"),
-    "-t -f NAME,TYPE connection show": (0, "Mock Home:802-11-wireless\nWired connection 1:802-3-ethernet\nCafe\\: Guest:802-11-wireless\n"),
+    "-t -f NAME,UUID,TYPE connection show": (0, "Mock Home:u-home:802-11-wireless\nWired connection 1:u-eth:802-3-ethernet\nCafe\\: Guest:u-cafe:802-11-wireless\n"),
     "-t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list": (0, SCAN + "\n"),
 }
 
@@ -121,17 +123,17 @@ async def test_real_exec_without_nmcli_is_127(monkeypatch):
 
 
 async def test_connect_known_activates_profile():
-    b, run = backend(**{"-w 30 connection up id Mock Home": (0, "Connection successfully activated\n")})
+    b, run = backend(**{"-w 30 connection up uuid u-home": (0, "Connection successfully activated\n")})
     await b.connect("Mock Home")
-    assert ("-w", "30", "connection", "up", "id", "Mock Home") in run.calls
+    assert ("-w", "30", "connection", "up", "uuid", "u-home") in run.calls
     assert not any(c[:2] == ("device", "wifi") for c in run.calls)
 
 
 async def test_connect_known_with_new_password_modifies_profile_first():
     b, run = backend(**{"connection modify": (0, ""), "-w 30 connection up": (0, "")})
     await b.connect("Mock Home", "newpassword")
-    assert run.calls.index(("connection", "modify", "id", "Mock Home", "wifi-sec.psk", "newpassword")) < \
-        run.calls.index(("-w", "30", "connection", "up", "id", "Mock Home"))
+    assert run.calls.index(("connection", "modify", "uuid", "u-home", "wifi-sec.psk", "newpassword")) < \
+        run.calls.index(("-w", "30", "connection", "up", "uuid", "u-home"))
 
 
 async def test_connect_new_secured_and_open():
@@ -143,11 +145,30 @@ async def test_connect_new_secured_and_open():
 
 
 async def test_connect_wrong_password_message_and_profile_cleanup():
+    listing = []
+
+    def profiles(args):                         # the failed attempt left a new profile behind
+        listing.append(args)
+        extra = "Neighbour:u-new:802-11-wireless\n" if len(listing) > 1 else ""
+        return 0, REPLIES["-t -f NAME,UUID,TYPE connection show"][1] + extra
     b, run = backend(**{"-w 30 device wifi connect": (4, "Error: Connection activation failed: (7) Secrets were required, but not provided.\n"),
-                        "connection delete": (0, "")})
+                        "connection delete": (0, ""), "-t -f NAME,UUID,TYPE connection show": profiles})
     with pytest.raises(NetworkError, match="WRONG PASSWORD"):
         await b.connect("Neighbour", "wrongpassword")
-    assert ("connection", "delete", "id", "Neighbour") in run.calls
+    deletes = [c for c in run.calls if c[:2] == ("connection", "delete")]
+    assert deletes == [("connection", "delete", "uuid", "u-new")]
+
+
+async def test_only_wifi_profiles_are_touched():
+    # an Ethernet profile that carries the same name as the SSID is neither activated, forgotten nor deleted by the cleanup
+    b, run = backend(**{"connection delete": (0, ""), "-w 30 device wifi connect": (4, "Error: nope\n"),
+                        "-t -f NAME,UUID,TYPE connection show": (0, "Wired connection 1:u-eth:802-3-ethernet\nVPN:u-vpn:vpn\n")})
+    with pytest.raises(NetworkError, match="NOT A SAVED NETWORK"):
+        await b.forget("Wired connection 1")
+    with pytest.raises(NetworkError):
+        await b.connect("Wired connection 1", "password123")
+    assert not [c for c in run.calls if c[:2] == ("connection", "delete") or c[:3] == ("-w", "30", "connection")]
+    assert ("-w", "30", "device", "wifi", "connect", "Wired connection 1", "password", "password123") in run.calls
 
 
 async def test_connect_failures_are_explained():
@@ -167,14 +188,44 @@ async def test_forget_disconnect_wifi_toggle():
     await b.disconnect("ethernet")
     await b.set_wifi(False)
     await b.set_wifi(True)
-    assert ("connection", "delete", "id", "Mock Home") in run.calls and ("device", "disconnect", "wlan0") in run.calls and ("device", "disconnect", "eth0") in run.calls
+    assert ("connection", "delete", "uuid", "u-home") in run.calls and ("device", "disconnect", "wlan0") in run.calls and ("device", "disconnect", "eth0") in run.calls
     assert ("radio", "wifi", "off") in run.calls and ("radio", "wifi", "on") in run.calls
 
 
 async def test_forget_error():
     b, _ = backend(**{"connection delete": (10, "Error: unknown connection 'x'.\n")})
-    with pytest.raises(NetworkError):
+    with pytest.raises(NetworkError, match="NOT A SAVED NETWORK"):
         await b.forget("x")
+    with pytest.raises(NetworkError):
+        await b.forget("Mock Home")                       # known, but nmcli refuses
+
+
+async def test_connected_externally_counts_as_connected():
+    b, _ = backend(**{"-t -f DEVICE,TYPE,STATE,CONNECTION device": (0, "wlan0:wifi:connected (externally):Mock Home\neth0:ethernet:connected (site only):Wired connection 1\n")})
+    st = await b.status()
+    assert st["wifi"]["state"] == "connected" and st["wifi"]["ssid"] == "Mock Home" and st["ethernet"]["connected"] is True
+
+
+async def test_timeout_kills_and_reaps_the_process(monkeypatch):
+    waited = []
+
+    class Proc:
+        returncode = None
+
+        async def communicate(self):
+            await asyncio.sleep(10)
+
+        def kill(self):
+            waited.append("kill")
+
+        async def wait(self):
+            waited.append("wait")
+
+    async def fake(*a, **k):
+        return Proc()
+    monkeypatch.setattr("asyncio.create_subprocess_exec", fake)
+    assert await NmcliBackend._exec("-t", "general", timeout=0.05) == (124, "timed out")
+    assert waited == ["kill", "wait"]
 
 
 # ---- the controller
@@ -237,6 +288,8 @@ async def test_connect_wrong_password_and_validation(ctrl):
             await ctrl.handle_cmd(None, "net.connect", bad)
     with pytest.raises(CommandError, match="PASSWORD"):
         await ctrl.handle_cmd(None, "net.connect", {"ssid": "Neighbour", "psk": "short"})
+    with pytest.raises(CommandError, match="8-63"):
+        await ctrl.handle_cmd(None, "net.connect", {"ssid": "Neighbour", "psk": "x" * 64})
 
 
 async def test_connect_open_network_without_psk(ctrl):

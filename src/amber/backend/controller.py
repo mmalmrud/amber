@@ -976,7 +976,7 @@ class Controller:
                 else:
                     if psk in (None, ""):
                         psk = None
-                    elif not isinstance(psk, str) or not 8 <= len(psk) <= 64 or "\0" in psk:
+                    elif not isinstance(psk, str) or not 8 <= len(psk) <= 63 or "\0" in psk:
                         raise CommandError("PASSWORD MUST BE 8-63 CHARACTERS")
                     await net.connect(ssid, psk)
             else:

@@ -14,8 +14,10 @@ Backend interface (all async, errors are NetworkError with a short UPPERCASE mes
   connect(ssid, psk=None) / connect_device(iface) / forget(ssid) / disconnect(iface) / set_wifi(on)
   ipconfig(iface, method, address, prefix, gateway, dns)   DHCP or static IPv4 on the active connection of the interface
 
-A saved Wi-Fi profile is matched to a network by its connection NAME (nmcli names the profiles it creates after the SSID).
-The password of a new network goes to nmcli as an argument (visible in `ps` for the seconds it runs: single-user appliance).
+A saved Wi-Fi profile is matched to a network by its connection NAME (nmcli names the profiles it creates after the SSID); only
+profiles of the Wi-Fi type are ever looked up, activated, modified or deleted (by UUID), never an Ethernet or VPN profile of the same name.
+A Wi-Fi password goes to nmcli as an argument (`device wifi connect ... password`, `connection modify ... wifi-sec.psk`), visible in `ps`
+for the seconds the command runs: single-user appliance.
 """
 from __future__ import annotations
 
@@ -132,6 +134,7 @@ class NmcliBackend:
             out, _ = await asyncio.wait_for(proc.communicate(), timeout)
         except asyncio.TimeoutError:
             proc.kill()
+            await proc.wait()
             return 124, "timed out"
         return proc.returncode or 0, out.decode(errors="replace")
 
@@ -152,10 +155,10 @@ class NmcliBackend:
         if rc:
             return info
         for ln in out.splitlines():
-            f = split_terse(ln)
-            if len(f) < 2 or not f[1].strip():
+            key, _, val = ln.partition(":")           # `device show` leaves the colons of a MAC unescaped (seen on trixie): split on the first one
+            val = val.replace("\\:", ":").strip()
+            if not val:
                 continue
-            key, val = f[0], f[1].strip()
             if key == "GENERAL.HWADDR":
                 info["mac"] = val
             elif key == "GENERAL.CONNECTION" and val != "--":
@@ -173,9 +176,13 @@ class NmcliBackend:
             info["method"] = "dhcp" if m == "auto" else "static" if m == "manual" else (m.upper() or None)
         return info
 
+    async def profiles(self) -> list[tuple[str, str]]:
+        """The saved Wi-Fi profiles as (name, uuid); other connection types are left out."""
+        rows = await self._rows("-f", "NAME,UUID,TYPE", "connection", "show")
+        return [(r[0], r[1]) for r in rows if len(r) >= 3 and r[2] in WIFI_TYPES and r[0]]
+
     async def known(self) -> list[str]:
-        rows = await self._rows("-f", "NAME,TYPE", "connection", "show")
-        return [r[0] for r in rows if len(r) >= 2 and r[1] in WIFI_TYPES and r[0]]
+        return [n for n, _ in await self.profiles()]
 
     async def status(self) -> dict:
         st = empty_state(True)
@@ -186,8 +193,9 @@ class NmcliBackend:
         st["wifi"]["enabled"] = rc == 0 and out.strip() == "enabled"
         if wifi:
             conn = wifi[3] if len(wifi) > 3 and wifi[3] else None
-            st["wifi"].update(await self._devinfo(wifi[0], wifi[2], conn if wifi[2] == "connected" else None))
-            if wifi[2] == "connected":
+            wstate = wifi[2].split(" ")[0]                  # "connected (externally)" -> "connected"
+            st["wifi"].update(await self._devinfo(wifi[0], wstate, conn if wstate == "connected" else None))
+            if wstate == "connected":
                 st["wifi"]["ssid"] = conn
                 try:
                     act = next((n for n in await self.scan(False) if n["active"]), None)
@@ -197,8 +205,9 @@ class NmcliBackend:
                     st["wifi"]["ssid"], st["wifi"]["signal"] = act["ssid"], act["signal"]
         if eth:
             conn = eth[3] if len(eth) > 3 and eth[3] else None
-            st["ethernet"].update(await self._devinfo(eth[0], eth[2], conn if eth[2] == "connected" else None))
-            st["ethernet"]["connected"] = eth[2] == "connected"
+            estate = eth[2].split(" ")[0]
+            st["ethernet"].update(await self._devinfo(eth[0], estate, conn if estate == "connected" else None))
+            st["ethernet"]["connected"] = estate == "connected"
         st["known"] = await self.known()
         return st
 
@@ -245,28 +254,39 @@ class NmcliBackend:
         return d
 
     async def connect(self, ssid: str, psk: Optional[str] = None) -> None:
-        known = ssid in await self.known()
+        before = await self.profiles()
+        uuid = next((u for n, u in before if n == ssid), None)
         t = CONNECT_WAIT_S + 10
-        if known:
+        if uuid:
             if psk:
-                rc, out = await self._run("connection", "modify", "id", ssid, "wifi-sec.psk", psk)
+                rc, out = await self._run("connection", "modify", "uuid", uuid, "wifi-sec.psk", psk)
                 if rc:
                     raise NetworkError(explain(out))
-            rc, out = await self._run("-w", str(CONNECT_WAIT_S), "connection", "up", "id", ssid, timeout=t)
+            rc, out = await self._run("-w", str(CONNECT_WAIT_S), "connection", "up", "uuid", uuid, timeout=t)
         else:
             args = ["-w", str(CONNECT_WAIT_S), "device", "wifi", "connect", ssid]
             if psk:
                 args += ["password", psk]
             rc, out = await self._run(*args, timeout=t)
             if rc:                                           # do not leave a half-made profile behind (it would show up as SAVED)
-                await self._run("connection", "delete", "id", ssid)
+                try:
+                    old = {u for _, u in before}
+                    for _, u in await self.profiles():
+                        if u not in old:
+                            await self._run("connection", "delete", "uuid", u)
+                except NetworkError:
+                    pass
         if rc:
             raise NetworkError(explain(out))
 
     async def forget(self, ssid: str) -> None:
-        rc, out = await self._run("connection", "delete", "id", ssid)
-        if rc:
-            raise NetworkError(explain(out))
+        uuids = [u for n, u in await self.profiles() if n == ssid]
+        if not uuids:
+            raise NetworkError("NOT A SAVED NETWORK")
+        for u in uuids:
+            rc, out = await self._run("connection", "delete", "uuid", u)
+            if rc:
+                raise NetworkError(explain(out))
 
     async def connect_device(self, iface: str) -> None:
         rc, out = await self._run("-w", str(CONNECT_WAIT_S), "device", "connect", await self._dev(iface), timeout=CONNECT_WAIT_S + 10)
@@ -284,7 +304,7 @@ class NmcliBackend:
         cfg = validate_ipconfig(method, address, prefix, gateway, dns)
         dev = await self._dev(iface)
         rows = await self._rows("-f", "DEVICE,STATE,CONNECTION", "device")
-        conn = next((r[2] for r in rows if r[0] == dev and len(r) >= 3 and r[1] == "connected" and r[2]), None)
+        conn = next((r[2] for r in rows if r[0] == dev and len(r) >= 3 and r[1].split(" ")[0] == "connected" and r[2]), None)
         if not conn:
             raise NetworkError("NOT CONNECTED: CONNECT FIRST")
         if cfg["method"] == "dhcp":

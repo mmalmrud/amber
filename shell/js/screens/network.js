@@ -17,6 +17,7 @@ const RISK = 'THE PANEL AND REMOTE ACCESS MAY LOSE THE NETWORK';
 // ---- IPv4 checks (the backend checks the same things again)
 const ip4 = v => {
   if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(v)) return null;
+  if (v.split('.').some(x => x.length > 1 && x[0] === '0')) return null;      // leading zeros: the backend refuses them too
   const p = v.split('.').map(Number);
   return p.some(n => n > 255) ? null : ((p[0] * 2 ** 24) + (p[1] << 16) + (p[2] << 8) + p[3]) >>> 0;
 };
@@ -204,7 +205,7 @@ export function createNetwork(ctx, route) {
   // new secured network: password field (the on-screen keyboard comes up with the focus). The sheet sits at the TOP so the keyboard never covers it.
   function passwordSheet(net) {
     close();
-    const input = h('input', { class: 'sfield', type: 'password', maxlength: 64, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', 'aria-label': 'wi-fi password', placeholder: 'PASSWORD' });
+    const input = h('input', { class: 'sfield', type: 'password', maxlength: 63, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', 'aria-label': 'wi-fi password', placeholder: 'PASSWORD' });
     const msg = h('div', { class: 'note smsg' }, '8-63 CHARACTERS');
     const cancel = btn('CANCEL', 'cancel', close);
     let shown = false;
@@ -212,7 +213,7 @@ export function createNetwork(ctx, route) {
     const ok = btn('CONNECT', 'connect', () => {}, 'btok');
     const submit = () => {
       const v = input.value;
-      if (v.length < 8 || v.length > 64) { msg.textContent = 'PASSWORD MUST BE 8-63 CHARACTERS'; msg.classList.add('bad'); return; }
+      if (v.length < 8 || v.length > 63) { msg.textContent = 'PASSWORD MUST BE 8-63 CHARACTERS'; msg.classList.add('bad'); return; }
       input.blur(); close(); startConnect(net, v);
     };
     ok.onclick = submit;
