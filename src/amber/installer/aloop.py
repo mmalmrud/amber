@@ -45,7 +45,9 @@ def loaded_params(ctx: Context) -> dict[str, list[str]] | None:
 
 
 def _norm(v: str) -> str:
-    return "" if v in ("(null)", "null") else v
+    if v in ("(null)", "null"):
+        return ""
+    return {"Y": "1", "N": "0"}.get(v, v)         # bool arrays read back from sysfs as Y/N
 
 
 def differs(wanted: dict, loaded: dict) -> bool:

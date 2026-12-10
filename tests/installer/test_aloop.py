@@ -133,3 +133,11 @@ def test_parse_and_compare_options():
     assert aloop.differs(w, {**same, "pcm_substreams": ["1", "4", "8"]})
     assert aloop.differs(w, {**same, "timer_source": ["(null)", "hw:vc4hdmi0.0.0"]})        # a timer left over from a test: the module is reloaded
     assert aloop.differs({"index": ["10", "11"]}, {"index": ["10", "-1"]})
+
+
+def test_sysfs_bool_arrays_read_back_as_y_n_and_do_not_force_a_reload():
+    w = aloop.parse_options("options snd-aloop index=10,11 id=Loopback,Loopback2 enable=1,1 pcm_substreams=1,5\n")
+    same = {"index": ["10", "11", "-1"], "id": ["Loopback", "Loopback2", "(null)"], "enable": ["Y", "Y", "N"],
+            "pcm_substreams": ["1", "5", "8"], "timer_source": ["(null)"]}
+    assert not aloop.differs(w, same)
+    assert aloop.differs(w, {**same, "enable": ["Y", "N", "N"]})
