@@ -102,10 +102,10 @@ export function createBluetooth(ctx) {
   return api;
 }
 
-// ---- BLUETOOTH settings (SRC > BLUETOOTH > EDIT; pairing itself is SRC > BLUETOOTH). The device name is shown, not edited here: the settings rows have no text entry.
+// ---- BLUETOOTH settings (SRC > BLUETOOTH > EDIT; pairing itself is SRC > BLUETOOTH). The device name is a text row (tap: edit sheet with the on-screen keyboard).
 export function bluetoothSettings(ctx, items, title = 'SRC / BLUETOOTH SETTINGS') {
   const rows = ['bluetooth.enabled', 'bluetooth.pair_window_s', 'bluetooth.auto_source'].map(k => settingRow(k, items)).filter(Boolean);
-  const name = h('div', { class: 'row tall pad', 'data-row': 'name' }, h('span', {}, 'DEVICE NAME'), h('span', { class: 'd' }, String(store.get('bluetooth.device_name') || 'Amber').toUpperCase()));
+  const name = settingRow('bluetooth.device_name', items);
   const st = h('div', { class: 'row tall pad', 'data-row': 'status' }, h('span', {}, 'STATUS'), h('span', { class: 'd' }, btStatus(store.state)));
   return h('div', {}, subhead(ctx, items, title),
     h('div', { class: 'stack' }, st, name, ...rows,

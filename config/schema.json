@@ -630,6 +630,8 @@
       "type": "string",
       "ui": true,
       "apply": "live",
+      "min_len": 1,
+      "max_len": 32,
       "label": "Bluetooth device name"
     },
     "bluetooth.pair_window_s": {

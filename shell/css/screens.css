@@ -225,3 +225,6 @@
 .note.bad,.smsg.bad{color:var(--a)}
 .sbtn.dis{opacity:.45}
 .outs .subhead .rm{margin-left:auto}
+
+.applybar{position:absolute;left:0;right:0;bottom:0;z-index:15;display:flex;align-items:center;justify-content:space-between;background:#000;border-top:2px solid var(--a);padding:8px 8px 8px 20px}
+.applybar .tbtn{min-width:0;padding:0 20px;font-size:28px}
