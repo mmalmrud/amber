@@ -529,3 +529,8 @@ def test_quiet_boot_cmdline_and_no_splash(env, capsys):
     run(env.make(), capsys)
     assert cmd.read_text() == first
     assert "disable_splash=1\n" in (env.root / "boot/firmware/config.txt").read_text()
+
+
+def test_chromium_launch_has_black_background_flag():
+    sh = (REAL_REPO / "system/home/.config/amber/chromium.sh").read_text()
+    assert "--default-background-color=ff000000" in sh
