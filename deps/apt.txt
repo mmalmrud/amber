@@ -30,6 +30,8 @@ libwidevinecdm0
 dbus-user-session
 libpam-systemd
 polkitd|policykit-1
+# Wi-Fi / Ethernet: nmcli (SYS > NETWORK)
+network-manager
 
 # audio
 alsa-utils

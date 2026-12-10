@@ -192,6 +192,14 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `bt.pair_start` | `{seconds?}` (5..600, default `bluetooth.pair_window_s`) | open the pairing window (Discoverable + Pairable); result `{until}` (epoch s); again = restart the window |
 | `bt.pair_cancel` | | close the window |
 | `bt.forget` / `bt.connect` / `bt.disconnect` | `{addr}` (MAC) | unpair / connect / disconnect a paired device; error `COULD NOT <ACTION>` when BlueZ refuses or the device is unknown |
+| `net.scan` | `{rescan?}` (default true) | the Wi-Fi networks in range: `[{ssid, signal 0..100, security ("" = open), known, active}]`, one per SSID, strongest first, hidden (empty) SSIDs left out; a rescan slower than 6 s falls back to NetworkManager's cached list |
+| `net.connect` | `{iface?: "wifi"\|"ethernet", ssid?, psk?}` (psk 8..64 chars) | `iface:"ethernet"`: bring the Ethernet device up. Wi-Fi (default): a saved network: activate its profile (a given `psk` replaces the saved one first); a new one: create it and connect (no `psk` for an open network). Waits up to 30 s (the shell uses a 45 s timeout). Errors `WRONG PASSWORD`, `NETWORK NOT FOUND`, `TIMED OUT`; a profile created by a failed attempt is deleted again |
+| `net.forget` | `{ssid}` | delete the saved profile |
+| `net.disconnect` | `{iface?: "wifi"\|"ethernet"}` (default wifi) | disconnect that device |
+| `net.ipconfig` | `{iface, method: "dhcp"\|"static", address?, prefix?, gateway?, dns?}` | IPv4 configuration of the connection that is active on the interface (`nmcli connection modify` + `connection up`). Static: `address` dotted quad (not 0/127/multicast/link-local, not the network or broadcast address), `prefix` 1..30, optional `gateway` inside the subnet, `dns` list (or a string separated by spaces/commas) of up to 3 addresses; DHCP clears the static values. Errors `BAD ADDRESS`, `PREFIX MUST BE 1-30`, `GATEWAY NOT IN THE SUBNET`, `BAD DNS`, `NOT CONNECTED: CONNECT FIRST` |
+| `net.wifi_enabled` | `{on}` | Wi-Fi radio on/off |
+
+All `net.*` commands answer `NETWORK MANAGER NOT AVAILABLE` when `nmcli` is missing or NetworkManager is not running (`network.available` false). The shell asks for confirmation before anything that may cut the connection (DISCONNECT, FORGET of the active network, Wi-Fi OFF, switching network): the Pi is usually administered over Wi-Fi.
 
 All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service is off (`bluetooth.enabled` false) or BlueZ is absent, and count as activity (wake the screen).
 | `settings.set` | `{key, value}` | origin `ui`; reply result = apply level |
@@ -232,6 +240,11 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
                 "connected":false,"playing":false},
   "update": {"status":"idle","current":"a44826f","current_date":"2026-12-09","available":null,"behind":0,
              "last_checked":null,"error":null},
+  "network": {"available":true,
+              "wifi":{"present":true,"enabled":true,"state":"connected","connection":"Home","ssid":"Home","signal":82,"method":"dhcp",
+                      "ip":"192.168.1.50","prefix":24,"gateway":"192.168.1.1","dns":["192.168.1.1"],"mac":"AA:BB:CC:DD:EE:01"},
+              "ethernet":{"present":true,"connected":false,"state":"disconnected","connection":null,"method":null,"ip":null,"prefix":null,
+                          "gateway":null,"dns":[],"mac":"AA:BB:CC:DD:EE:02"},"known":["Home"]},
   "devices": [{"id":"alsa:sndrpihifiberry","name":"HiFiBerry DAC8x","card_id":"sndrpihifiberry","channels":8,
                "rates":[44100,48000],"formats":["S32_LE"],"connected":false,"role":"primary","kind":"platform",
                "capture":false,"outputs":["mains","vu","sub","headphones"]}],
@@ -449,6 +462,10 @@ open sheet or of the add form is frozen/narrowed so typing is not lost).
   found below 100 % at first connect is reset to 100 without touching the DSP.
 - **Shell**: SRC > SPOTIFY selects the source and opens the browser; NOW shows "CAST TO <name> FROM THE SPOTIFY APP" while nothing is loaded
   (or "SPOTIFY ENGINE OFFLINE" / "PAIR: CHOOSE '<NAME>' IN A SPOTIFY APP ONCE", S5). Covers are loaded straight from Spotify's CDN with `crossOrigin=anonymous`.
+
+## Network (SYS > NETWORK)
+
+`backend/network.py`: `NmcliBackend` drives NetworkManager through `nmcli -t` (terse output, `\:` escapes handled; `_run` is injectable so tests never run nmcli), `MockNetworkBackend` is the in-memory twin (tests, `--mock-hw`), `NetworkService` caches the `network` state (polled every 12 s and refreshed right after each command), serialises the commands and reports changes to the controller. `network.available` is false when `nmcli` is missing or NetworkManager is not running; the shell then says so. A saved profile is matched to a network by its connection name (nmcli names the profiles it creates after the SSID); `known` lists the saved Wi-Fi profiles. The polkit rule `52-amber-network.rules` (installed like 50/51) lets the login user use the NetworkManager actions `network-control`, `enable-disable-wifi`, `wifi.scan`, `settings.modify.system` and `settings.modify.own`; `network-manager` is in `deps/apt.txt`. `state` is nmcli's device state (`connected`, `disconnected`, `unavailable`, ...), `method` is `dhcp` or `static` (from the connection's `ipv4.method`). Shell: `screens/network.js`, one tab per interface (WI-FI / ETHERNET): status grid, CONNECT / DISCONNECT, IP CONFIG sheet (DHCP or static, checked in the shell and again in the backend, always confirmed); Wi-Fi also has on/off, SCAN and the list with signal bars / lock / CONNECTED / SAVED, an action sheet and a password sheet with the on-screen keyboard; the SYS menu row shows the SSID, `ETHERNET` or `OFFLINE`.
 
 ## Bluetooth A2DP sink (milestone B1, first half)
 

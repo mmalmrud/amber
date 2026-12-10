@@ -21,6 +21,7 @@ from typing import Any, Callable
 
 from amber import camilla_gen, paths, settings
 from amber.backend import bridges as bridges_mod
+from amber.backend import network as network_mod
 from amber.backend import engine as engine_mod
 from amber.backend import state as state_store
 from amber.backend import updates as updates_mod
@@ -146,6 +147,7 @@ class Controller:
         cp = saved.get("context_played")
         self.context_played: dict[str, float] = {u: float(t) for u, t in cp.items() if isinstance(u, str) and isinstance(t, (int, float))} if isinstance(cp, dict) else {}
         self.bluetooth: Any = None               # BluetoothService / MockBluetooth (set by build(), or None: Bluetooth off)
+        self.network: Any = None                 # NetworkService (set by build(); None: the net.* commands say not available)
         self.bt_pause_check_s = BT_PAUSE_CHECK_S
         self._bt_playing = False                 # last seen snapshot["playing"] (the edge false -> true is "a phone started playing")
         self._bt_lock = asyncio.Lock()
@@ -208,6 +210,9 @@ class Controller:
         if self.updates is not None:
             self.updates.on_change = self.changed
             self._tasks.append(asyncio.create_task(self.updates.run()))
+        if self.network is not None:
+            self.network.on_change = self.changed
+            self._tasks.append(asyncio.create_task(self._forever("network", self.network.poll, network_mod.POLL_S)))
         if self.spotify is not None:
             self._tasks.append(asyncio.create_task(self.spotify.run()))
             self._tasks.append(asyncio.create_task(self._forever("engine", self._engine_step, self.engine_interval_s)))
@@ -342,6 +347,7 @@ class Controller:
                         "engine": {**engine_mod.with_days_left(self.engine_info), "enabled": self.spotify is not None}},
             "bluetooth": self._bt_state(),
             "update": self.updates.state() if self.updates is not None else updates_mod.empty_state(),
+            "network": self.network.snapshot() if self.network is not None else network_mod.empty_state(False),
             "devices": self.devices_state(),
             "hardware": {"dac_present": bool(cfg["hardware"]["dac_present"]),
                          "encoder": bool(getattr(self.inputs, "encoder", False)),
@@ -936,6 +942,51 @@ class Controller:
             return None
         raise CommandError(f"unknown command {cmd}")
 
+    async def _network_cmd(self, cmd: str, a: dict) -> Any:
+        net = self.network
+        if net is None or not net.available:
+            raise CommandError("NETWORK MANAGER NOT AVAILABLE")
+        action = cmd.split(".", 1)[1]
+        await self.activity()
+        try:
+            if action == "scan":
+                return await net.scan(a.get("rescan", True) is not False)
+            iface = a.get("iface", "wifi")
+            if action in ("connect", "disconnect", "ipconfig") and iface not in ("wifi", "ethernet"):
+                raise CommandError("iface must be wifi or ethernet")
+            if action == "disconnect":
+                await net.disconnect(iface)
+            elif action == "ipconfig":
+                dns = a.get("dns")
+                if isinstance(dns, str):
+                    dns = dns.replace(",", " ").split()
+                await net.ipconfig(iface, a.get("method"), a.get("address"), a.get("prefix"), a.get("gateway"), dns)
+            elif action == "connect" and iface == "ethernet":
+                await net.connect_device("ethernet")
+            elif action == "wifi_enabled":
+                if not isinstance(a.get("on"), bool):
+                    raise CommandError("on must be true or false")
+                await net.set_wifi(a["on"])
+            elif action in ("connect", "forget"):
+                ssid, psk = a.get("ssid"), a.get("psk")
+                if not isinstance(ssid, str) or not 1 <= len(ssid.encode()) <= 32 or "\0" in ssid:
+                    raise CommandError("bad SSID")
+                if action == "forget":
+                    await net.forget(ssid)
+                else:
+                    if psk in (None, ""):
+                        psk = None
+                    elif not isinstance(psk, str) or not 8 <= len(psk) <= 64 or "\0" in psk:
+                        raise CommandError("PASSWORD MUST BE 8-63 CHARACTERS")
+                    await net.connect(ssid, psk)
+            else:
+                raise CommandError(f"unknown command {cmd}")
+        except network_mod.NetworkError as e:
+            self.changed()
+            raise CommandError(str(e)) from e
+        self.changed()
+        return None
+
     def _touch_context(self, uri: Any) -> None:
         """Remember when a Spotify context (album/playlist/...) was last played; orders YOUR PLAYLISTS / SAVED ALBUMS."""
         if not isinstance(uri, str) or not SPOTIFY_URI.match(uri) or uri.startswith("spotify:track:"):
@@ -1102,6 +1153,8 @@ class Controller:
             return await self._spotify_account_cmd(cmd, a)
         if cmd in ("bt.pair_start", "bt.pair_cancel", "bt.forget", "bt.connect", "bt.disconnect"):
             return await self._bluetooth_cmd(cmd, a)
+        if cmd in ("net.scan", "net.connect", "net.forget", "net.disconnect", "net.wifi_enabled", "net.ipconfig"):
+            return await self._network_cmd(cmd, a)
         if cmd == "source.select":
             if a["source"] not in SOURCES:
                 raise CommandError(f"unknown source {a['source']!r}")

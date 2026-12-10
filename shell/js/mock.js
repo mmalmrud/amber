@@ -186,6 +186,8 @@ export function createMock(store) {
     bluetooth: { available: true, pairing: { active: false, until: null }, connected: false, playing: false,
       devices: [{ addr: 'AA:BB:CC:00:11:22', name: 'Mock Phone', paired: true, connected: false, trusted: true }, { addr: 'AA:BB:CC:33:44:55', name: 'Kitchen Tablet With A Rather Long Name', paired: true, connected: false, trusted: true }] },
     update: { status: 'idle', current: 'a44826f', current_date: '2026-12-09', available: null, behind: 0, last_checked: null, error: null },
+    // ?net=off: no NetworkManager, ?net=eth: Ethernet only, ?net=none: nothing connected
+    network: null,
     services: { camilladsp: true, mpd: true, bluetooth: true, spotify: true, spotify_paired: true }, hardware: { dac_present: false, encoder: false, headphone_detect: false },
   };
   const settings = { schema: SCHEMA, values: structuredClone(VALUES) };
@@ -247,8 +249,25 @@ export function createMock(store) {
     return { source: 'spotify', current: cur, previous: [], upcoming: up, capabilities: CAPS.spotify, context: { uri: q.contextUri, name: q.contextName } };
   }
   const pushQueue = src => store.setQueue(queuePayload(src));
-  const dev = { unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [] };
+  const dev = { netCalls: [], unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [] };
   let btTimer = 0;
+  const NETS = { 'Mock Home': [82, 'WPA2', 'mockpassword'], 'Neighbour': [45, 'WPA2', 'neighbourpw'], 'Cafe Guest': [30, '', ''], 'Far Away': [12, 'WPA1 WPA2', 'farawaypw'] };
+  const netIp = { wifi: { method: 'dhcp', ip: '192.168.1.50', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] }, ethernet: { method: 'dhcp', ip: '192.168.1.60', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] } };
+  const nm = { avail: true, wifiOn: true, ssid: 'Mock Home', eth: false, known: ['Mock Home'] };
+  const netMode = params.get('net');
+  if (netMode === 'off') { nm.avail = false; nm.wifiOn = false; nm.ssid = null; nm.known = []; }
+  else if (netMode === 'eth') { nm.ssid = null; nm.eth = true; }
+  else if (netMode === 'none') nm.ssid = null;
+  const netBuild = () => {
+    const on = nm.wifiOn && NETS[nm.ssid], none = { method: null, ip: null, prefix: null, gateway: null, dns: [] };
+    st.network = { available: nm.avail, known: [...nm.known],
+      wifi: { present: true, enabled: nm.wifiOn, state: on ? 'connected' : nm.wifiOn ? 'disconnected' : 'unavailable', connection: on ? nm.ssid : null, ssid: on ? nm.ssid : null,
+        signal: on ? NETS[nm.ssid][0] : null, mac: 'AA:BB:CC:DD:EE:01', ...(on ? netIp.wifi : none) },
+      ethernet: { present: true, connected: nm.eth, state: nm.eth ? 'connected' : 'disconnected', connection: nm.eth ? 'Wired connection 1' : null, mac: 'AA:BB:CC:DD:EE:02', ...(nm.eth ? netIp.ethernet : none) } };
+  };
+  const netSync = () => { netBuild(); push(); };
+  netBuild();
+  const needNet = () => { if (!nm.avail) throw new Error('NETWORK MANAGER NOT AVAILABLE'); };
   const btPairEnd = () => { clearTimeout(btTimer); st.bluetooth.pairing = { active: false, until: null }; push(); };
   const sp = (name, f) => (a = {}) => {                       // browse commands: honour sign-in, a forced failure and a fake latency
     if (!st.spotify.signed_in && !String(a.path || '').startsWith('nas:') && a.source !== 'nas') throw new Error('not signed in to Spotify');
@@ -257,6 +276,30 @@ export function createMock(store) {
     return dev.delay ? new Promise(res => setTimeout(() => res(r), dev.delay)) : r;
   };
   const handlers = {
+    'net.scan': a => {
+      dev.netCalls.push({ cmd: 'scan', ...a }); needNet();
+      if (!nm.wifiOn) throw new Error('WI-FI IS OFF');
+      return Object.entries(NETS).map(([ssid, [signal, security]]) => ({ ssid, signal, security, known: nm.known.includes(ssid), active: nm.ssid === ssid }))
+        .sort((x, y) => y.signal - x.signal);
+    },
+    'net.connect': a => {
+      dev.netCalls.push({ cmd: 'connect', ...a }); needNet();
+      if (a.iface === 'ethernet') { nm.eth = true; return netSync(); }
+      const n = NETS[a.ssid]; if (!n) throw new Error('NETWORK NOT FOUND');
+      if (!nm.known.includes(a.ssid)) { if (n[1] && a.psk !== n[2]) throw new Error('WRONG PASSWORD'); nm.known.push(a.ssid); }
+      nm.ssid = a.ssid; netSync();
+    },
+    'net.forget': a => { dev.netCalls.push({ cmd: 'forget', ...a }); needNet(); nm.known = nm.known.filter(x => x !== a.ssid); if (nm.ssid === a.ssid) nm.ssid = null; netSync(); },
+    'net.disconnect': a => { dev.netCalls.push({ cmd: 'disconnect', ...a }); needNet(); if (a.iface === 'ethernet') nm.eth = false; else nm.ssid = null; netSync(); },
+    'net.wifi_enabled': a => { dev.netCalls.push({ cmd: 'wifi_enabled', ...a }); needNet(); nm.wifiOn = !!a.on; if (!a.on) nm.ssid = null; netSync(); },
+    'net.ipconfig': a => {
+      dev.netCalls.push({ cmd: 'ipconfig', ...a }); needNet();
+      const k = a.iface === 'ethernet' ? 'ethernet' : 'wifi';
+      if (k === 'ethernet' ? !nm.eth : !nm.ssid) throw new Error('NOT CONNECTED: CONNECT FIRST');
+      if (a.method === 'dhcp') netIp[k] = { method: 'dhcp', ip: k === 'wifi' ? '192.168.1.50' : '192.168.1.60', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] };
+      else netIp[k] = { method: 'static', ip: a.address, prefix: a.prefix, gateway: a.gateway || null, dns: a.dns || [] };
+      netSync();
+    },
     'browse.open': sp('open', a => browsePage(a.path, a.offset || 0, dev)),
     'browse.search': sp('search', a => { dev.searches.push({ ...a }); return a.source === 'nas' ? NOT_CONFIGURED : searchPage(a.q, a.types, a.offset || 0); }),
     'browse.play': a => {

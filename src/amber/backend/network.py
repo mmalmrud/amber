@@ -1,0 +1,458 @@
+"""Wi-Fi and Ethernet through NetworkManager's `nmcli` (docs/ARCHITECTURE.md, "Network").
+
+Layers:
+  NmcliBackend     the real thing: terse `nmcli -t` output through an injectable `_run(*args, timeout=)` -> (rc, output).
+  MockNetworkBackend  the same interface in memory (tests, --mock-hw).
+  NetworkService   caches the state snapshot, serialises the commands, refreshes after each of them and on a poll.
+
+Backend interface (all async, errors are NetworkError with a short UPPERCASE message for the display):
+  available() -> bool      NetworkManager is running (nmcli exists and answers)
+  status() -> dict         {"available", "wifi": {...iface fields, "enabled", "ssid", "signal"}, "ethernet": {...iface fields, "connected"},
+                            "known": [ssid, ...]}; iface fields = present, state, connection, method (dhcp|static|None), ip, prefix,
+                            gateway, dns [..], mac
+  scan(rescan) -> list     [{"ssid", "signal", "security", "known", "active"}], strongest first, one entry per SSID
+  connect(ssid, psk=None) / connect_device(iface) / forget(ssid) / disconnect(iface) / set_wifi(on)
+  ipconfig(iface, method, address, prefix, gateway, dns)   DHCP or static IPv4 on the active connection of the interface
+
+A saved Wi-Fi profile is matched to a network by its connection NAME (nmcli names the profiles it creates after the SSID).
+The password of a new network goes to nmcli as an argument (visible in `ps` for the seconds it runs: single-user appliance).
+"""
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import logging
+from typing import Any, Awaitable, Callable, Optional
+
+log = logging.getLogger("amber.network")
+
+POLL_S = 12.0
+RUN_TIMEOUT_S = 10.0
+SCAN_TIMEOUT_S = 6.0          # a rescan that takes longer falls back to the list NetworkManager already has
+CONNECT_WAIT_S = 30           # nmcli -w
+WIFI_TYPES = ("802-11-wireless", "wifi")
+
+
+class NetworkError(Exception):
+    """A command failed; str(e) is shown on the display."""
+
+
+def split_terse(line: str) -> list[str]:
+    """Split one `nmcli -t` line on unescaped colons; `\\:` and `\\\\` are unescaped."""
+    out, cur, i = [], [], 0
+    while i < len(line):
+        c = line[i]
+        if c == "\\" and i + 1 < len(line):
+            cur.append(line[i + 1])
+            i += 2
+            continue
+        if c == ":":
+            out.append("".join(cur))
+            cur = []
+        else:
+            cur.append(c)
+        i += 1
+    out.append("".join(cur))
+    return out
+
+
+def explain(out: str) -> str:
+    """nmcli's failure text as a short display message."""
+    low = out.lower()
+    if "secrets were required" in low or "password" in low or "802.1x" in low or "(7)" in low:
+        return "WRONG PASSWORD"
+    if "no network with ssid" in low or "not found" in low:
+        return "NETWORK NOT FOUND"
+    if "timeout" in low or "timed out" in low:
+        return "TIMED OUT"
+    if "not authorized" in low or "not authorised" in low:
+        return "NOT ALLOWED"
+    line = next((ln.strip() for ln in out.splitlines() if ln.strip()), "FAILED")
+    return (line[7:] if line.startswith("Error: ") else line).upper()[:50]
+
+
+def iface_state() -> dict:
+    return {"present": False, "state": "unavailable", "connection": None, "method": None, "ip": None, "prefix": None,
+            "gateway": None, "dns": [], "mac": None}
+
+
+def empty_state(available: bool = False) -> dict:
+    return {"available": available, "wifi": {**iface_state(), "enabled": False, "ssid": None, "signal": None},
+            "ethernet": {**iface_state(), "connected": False}, "known": []}
+
+
+def _ip4(v: Any, what: str) -> ipaddress.IPv4Address:
+    try:
+        if isinstance(v, str) and v.count(".") == 3:
+            return ipaddress.IPv4Address(v)
+    except ValueError:
+        pass
+    raise NetworkError(f"BAD {what}")
+
+
+def validate_ipconfig(method: Any, address: Any = None, prefix: Any = None, gateway: Any = None, dns: Any = None) -> dict:
+    """Check the arguments of net.ipconfig; returns {method, address, prefix, gateway, dns} (static) or {method} (dhcp)."""
+    if method == "dhcp":
+        return {"method": "dhcp"}
+    if method != "static":
+        raise NetworkError("METHOD MUST BE DHCP OR STATIC")
+    addr = _ip4(address, "ADDRESS")
+    if addr.is_unspecified or addr.is_loopback or addr.is_multicast or addr.is_link_local or addr == ipaddress.IPv4Address("255.255.255.255"):
+        raise NetworkError("BAD ADDRESS")
+    if isinstance(prefix, bool) or not isinstance(prefix, int) or not 1 <= prefix <= 30:
+        raise NetworkError("PREFIX MUST BE 1-30")
+    net = ipaddress.ip_interface(f"{addr}/{prefix}").network
+    if addr in (net.network_address, net.broadcast_address):
+        raise NetworkError("BAD ADDRESS FOR THIS PREFIX")
+    gw = None
+    if gateway not in (None, ""):
+        g = _ip4(gateway, "GATEWAY")
+        if g not in net or g == addr or g in (net.network_address, net.broadcast_address):
+            raise NetworkError("GATEWAY NOT IN THE SUBNET")
+        gw = str(g)
+    if dns in (None, ""):
+        dns = []
+    if not isinstance(dns, list) or len(dns) > 3:
+        raise NetworkError("AT MOST 3 DNS SERVERS")
+    return {"method": "static", "address": str(addr), "prefix": prefix, "gateway": gw, "dns": [str(_ip4(d, "DNS")) for d in dns]}
+
+
+class NmcliBackend:
+    def __init__(self, run: Optional[Callable[..., Awaitable[tuple[int, str]]]] = None) -> None:
+        self._run = run or self._exec
+
+    @staticmethod
+    async def _exec(*args: str, timeout: float = RUN_TIMEOUT_S) -> tuple[int, str]:
+        try:
+            proc = await asyncio.create_subprocess_exec("nmcli", *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+                                                        env={"LC_ALL": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"})
+        except (FileNotFoundError, PermissionError):
+            return 127, "nmcli not found"
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout)
+        except asyncio.TimeoutError:
+            proc.kill()
+            return 124, "timed out"
+        return proc.returncode or 0, out.decode(errors="replace")
+
+    async def available(self) -> bool:
+        rc, out = await self._run("-t", "-f", "RUNNING", "general")
+        return rc == 0 and out.strip() == "running"
+
+    async def _rows(self, *args: str) -> list[list[str]]:
+        rc, out = await self._run("-t", *args)
+        if rc:
+            raise NetworkError(explain(out))
+        return [split_terse(ln) for ln in out.splitlines() if ln.strip()]
+
+    async def _devinfo(self, dev: str, state: str, conn: Optional[str]) -> dict:
+        """The interface fields of one device (nmcli device show + the ipv4.method of its connection)."""
+        info = {**iface_state(), "present": True, "state": state, "connection": conn or None}
+        rc, out = await self._run("-t", "-f", "GENERAL.HWADDR,GENERAL.CONNECTION,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS", "device", "show", dev)
+        if rc:
+            return info
+        for ln in out.splitlines():
+            f = split_terse(ln)
+            if len(f) < 2 or not f[1].strip():
+                continue
+            key, val = f[0], f[1].strip()
+            if key == "GENERAL.HWADDR":
+                info["mac"] = val
+            elif key == "GENERAL.CONNECTION" and val != "--":
+                info["connection"] = val
+            elif key.startswith("IP4.ADDRESS") and info["ip"] is None:
+                ip, _, pre = val.partition("/")
+                info["ip"], info["prefix"] = ip, int(pre) if pre.isdigit() else None
+            elif key == "IP4.GATEWAY" and val != "--":
+                info["gateway"] = val
+            elif key.startswith("IP4.DNS"):
+                info["dns"].append(val)
+        if info["connection"]:
+            rc, out = await self._run("-t", "-f", "ipv4.method", "connection", "show", "id", info["connection"])
+            m = out.strip().partition(":")[2] if rc == 0 else ""
+            info["method"] = "dhcp" if m == "auto" else "static" if m == "manual" else (m.upper() or None)
+        return info
+
+    async def known(self) -> list[str]:
+        rows = await self._rows("-f", "NAME,TYPE", "connection", "show")
+        return [r[0] for r in rows if len(r) >= 2 and r[1] in WIFI_TYPES and r[0]]
+
+    async def status(self) -> dict:
+        st = empty_state(True)
+        devs = await self._rows("-f", "DEVICE,TYPE,STATE,CONNECTION", "device")
+        wifi = next((d for d in devs if len(d) >= 3 and d[1] == "wifi"), None)
+        eth = next((d for d in devs if len(d) >= 3 and d[1] == "ethernet"), None)
+        rc, out = await self._run("radio", "wifi")
+        st["wifi"]["enabled"] = rc == 0 and out.strip() == "enabled"
+        if wifi:
+            conn = wifi[3] if len(wifi) > 3 and wifi[3] else None
+            st["wifi"].update(await self._devinfo(wifi[0], wifi[2], conn if wifi[2] == "connected" else None))
+            if wifi[2] == "connected":
+                st["wifi"]["ssid"] = conn
+                try:
+                    act = next((n for n in await self.scan(False) if n["active"]), None)
+                except NetworkError:
+                    act = None
+                if act:
+                    st["wifi"]["ssid"], st["wifi"]["signal"] = act["ssid"], act["signal"]
+        if eth:
+            conn = eth[3] if len(eth) > 3 and eth[3] else None
+            st["ethernet"].update(await self._devinfo(eth[0], eth[2], conn if eth[2] == "connected" else None))
+            st["ethernet"]["connected"] = eth[2] == "connected"
+        st["known"] = await self.known()
+        return st
+
+    async def scan(self, rescan: bool = True) -> list[dict]:
+        fields = ("-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list")
+        try:
+            known = set(await self.known())
+        except NetworkError:
+            known = set()
+        rc, out = 1, ""
+        if rescan:
+            rc, out = await self._run("-t", *fields, "--rescan", "yes", timeout=SCAN_TIMEOUT_S)
+        if rc:
+            rc, out = await self._run("-t", *fields, "--rescan", "no")
+        if rc:
+            raise NetworkError(explain(out))
+        best: dict[str, dict] = {}
+        for ln in out.splitlines():
+            f = split_terse(ln)
+            if len(f) < 4 or not f[1].strip():
+                continue
+            ssid, in_use = f[1], f[0].strip() == "*"
+            try:
+                signal = max(0, min(100, int(f[2])))
+            except ValueError:
+                signal = 0
+            sec = "" if f[3].strip() in ("", "--") else f[3].strip()
+            cur = best.get(ssid)
+            if cur is None:
+                best[ssid] = {"ssid": ssid, "signal": signal, "security": sec, "known": ssid in known, "active": in_use}
+            else:
+                cur["signal"] = max(cur["signal"], signal)
+                cur["active"] = cur["active"] or in_use
+        return sorted(best.values(), key=lambda n: (-n["signal"], n["ssid"]))
+
+    async def _dev(self, iface: str) -> str:
+        want = {"wifi": "wifi", "ethernet": "ethernet"}.get(iface)
+        if want is None:
+            raise NetworkError("UNKNOWN INTERFACE")
+        devs = await self._rows("-f", "DEVICE,TYPE", "device")
+        d = next((d[0] for d in devs if len(d) >= 2 and d[1] == want), None)
+        if d is None:
+            raise NetworkError("NO WI-FI ADAPTER" if want == "wifi" else "NO ETHERNET PORT")
+        return d
+
+    async def connect(self, ssid: str, psk: Optional[str] = None) -> None:
+        known = ssid in await self.known()
+        t = CONNECT_WAIT_S + 10
+        if known:
+            if psk:
+                rc, out = await self._run("connection", "modify", "id", ssid, "wifi-sec.psk", psk)
+                if rc:
+                    raise NetworkError(explain(out))
+            rc, out = await self._run("-w", str(CONNECT_WAIT_S), "connection", "up", "id", ssid, timeout=t)
+        else:
+            args = ["-w", str(CONNECT_WAIT_S), "device", "wifi", "connect", ssid]
+            if psk:
+                args += ["password", psk]
+            rc, out = await self._run(*args, timeout=t)
+            if rc:                                           # do not leave a half-made profile behind (it would show up as SAVED)
+                await self._run("connection", "delete", "id", ssid)
+        if rc:
+            raise NetworkError(explain(out))
+
+    async def forget(self, ssid: str) -> None:
+        rc, out = await self._run("connection", "delete", "id", ssid)
+        if rc:
+            raise NetworkError(explain(out))
+
+    async def connect_device(self, iface: str) -> None:
+        rc, out = await self._run("-w", str(CONNECT_WAIT_S), "device", "connect", await self._dev(iface), timeout=CONNECT_WAIT_S + 10)
+        if rc:
+            raise NetworkError(explain(out))
+
+    async def disconnect(self, iface: str = "wifi") -> None:
+        rc, out = await self._run("device", "disconnect", await self._dev(iface))
+        if rc:
+            raise NetworkError(explain(out))
+
+    async def ipconfig(self, iface: str, method: str, address: Optional[str] = None, prefix: Optional[int] = None,
+                       gateway: Optional[str] = None, dns: Optional[list] = None) -> None:
+        """DHCP or a static IPv4 address on the connection that is active on the interface, then re-activate it."""
+        cfg = validate_ipconfig(method, address, prefix, gateway, dns)
+        dev = await self._dev(iface)
+        rows = await self._rows("-f", "DEVICE,STATE,CONNECTION", "device")
+        conn = next((r[2] for r in rows if r[0] == dev and len(r) >= 3 and r[1] == "connected" and r[2]), None)
+        if not conn:
+            raise NetworkError("NOT CONNECTED: CONNECT FIRST")
+        if cfg["method"] == "dhcp":
+            args = ["ipv4.method", "auto", "ipv4.addresses", "", "ipv4.gateway", "", "ipv4.dns", ""]
+        else:
+            args = ["ipv4.method", "manual", "ipv4.addresses", f"{cfg['address']}/{cfg['prefix']}", "ipv4.gateway", cfg["gateway"] or "",
+                    "ipv4.dns", ",".join(cfg["dns"])]
+        rc, out = await self._run("connection", "modify", "id", conn, *args)
+        if rc:
+            raise NetworkError(explain(out))
+        rc, out = await self._run("-w", str(CONNECT_WAIT_S), "connection", "up", "id", conn, timeout=CONNECT_WAIT_S + 10)
+        if rc:
+            raise NetworkError(explain(out))
+
+    async def set_wifi(self, on: bool) -> None:
+        rc, out = await self._run("radio", "wifi", "on" if on else "off")
+        if rc:
+            raise NetworkError(explain(out))
+
+
+class MockNetworkBackend:
+    """In-memory network for tests and --mock-hw. `fail` = message raised by the next command."""
+
+    def __init__(self) -> None:
+        self.nets = {"Mock Home": (82, "WPA2"), "Neighbour": (45, "WPA2"), "Cafe Guest": (30, ""), "Far Away": (12, "WPA1 WPA2")}
+        self.passwords = {"Mock Home": "mockpassword", "Neighbour": "neighbourpw"}
+        self.saved = ["Mock Home"]
+        self.wifi_on, self.active, self.eth = True, "Mock Home", False
+        self.ip = {"wifi": {"method": "dhcp", "ip": "192.168.1.50", "prefix": 24, "gateway": "192.168.1.1", "dns": ["192.168.1.1"]},
+                   "ethernet": {"method": "dhcp", "ip": "192.168.1.60", "prefix": 24, "gateway": "192.168.1.1", "dns": ["192.168.1.1"]}}
+        self.calls: list[tuple] = []
+        self.fail: Optional[str] = None
+        self.is_available = True
+
+    def _check(self, *call: Any) -> None:
+        self.calls.append(call)
+        if self.fail:
+            msg, self.fail = self.fail, None
+            raise NetworkError(msg)
+
+    async def available(self) -> bool:
+        return self.is_available
+
+    async def status(self) -> dict:
+        st = empty_state(True)
+        on = self.wifi_on and self.active in self.nets
+        w = st["wifi"]
+        w.update(present=True, enabled=self.wifi_on, mac="AA:BB:CC:DD:EE:01", state="connected" if on else "disconnected" if self.wifi_on else "unavailable")
+        if on:
+            w.update(self.ip["wifi"], connection=self.active, ssid=self.active, signal=self.nets[self.active][0])
+        e = st["ethernet"]
+        e.update(present=True, connected=self.eth, mac="AA:BB:CC:DD:EE:02", state="connected" if self.eth else "disconnected")
+        if self.eth:
+            e.update(self.ip["ethernet"], connection="Wired connection 1")
+        st["known"] = list(self.saved)
+        return st
+
+    async def scan(self, rescan: bool = True) -> list[dict]:
+        self._check("scan", rescan)
+        if not self.wifi_on:
+            raise NetworkError("WI-FI IS OFF")
+        return sorted(({"ssid": s, "signal": v[0], "security": v[1], "known": s in self.saved, "active": s == self.active}
+                       for s, v in self.nets.items()), key=lambda n: -n["signal"])
+
+    async def connect(self, ssid: str, psk: Optional[str] = None) -> None:
+        self._check("connect", ssid, psk)
+        if ssid not in self.nets:
+            raise NetworkError("NETWORK NOT FOUND")
+        if ssid not in self.saved:
+            if self.nets[ssid][1] and psk != self.passwords.get(ssid, "correcthorse"):
+                raise NetworkError("WRONG PASSWORD")
+            self.saved.append(ssid)
+        elif psk:
+            self.passwords[ssid] = psk
+        self.active = ssid
+
+    async def connect_device(self, iface: str) -> None:
+        self._check("connect_device", iface)
+        if iface != "ethernet":
+            raise NetworkError("CHOOSE A NETWORK")
+        self.eth = True
+
+    async def forget(self, ssid: str) -> None:
+        self._check("forget", ssid)
+        if ssid not in self.saved:
+            raise NetworkError("NOT A SAVED NETWORK")
+        self.saved.remove(ssid)
+        if self.active == ssid:
+            self.active = ""
+
+    async def disconnect(self, iface: str = "wifi") -> None:
+        self._check("disconnect", iface)
+        if iface == "ethernet":
+            self.eth = False
+        else:
+            self.active = ""
+
+    async def ipconfig(self, iface: str, method: str, address: Optional[str] = None, prefix: Optional[int] = None,
+                       gateway: Optional[str] = None, dns: Optional[list] = None) -> None:
+        self._check("ipconfig", iface, method, address, prefix, gateway, dns)
+        cfg = validate_ipconfig(method, address, prefix, gateway, dns)
+        if iface not in self.ip:
+            raise NetworkError("UNKNOWN INTERFACE")
+        if (iface == "wifi" and not self.active) or (iface == "ethernet" and not self.eth):
+            raise NetworkError("NOT CONNECTED: CONNECT FIRST")
+        if cfg["method"] == "dhcp":
+            self.ip[iface] = {"method": "dhcp", "ip": "192.168.1.50" if iface == "wifi" else "192.168.1.60", "prefix": 24,
+                              "gateway": "192.168.1.1", "dns": ["192.168.1.1"]}
+        else:
+            self.ip[iface] = {"method": "static", "ip": cfg["address"], "prefix": cfg["prefix"], "gateway": cfg["gateway"], "dns": cfg["dns"]}
+
+    async def set_wifi(self, on: bool) -> None:
+        self._check("set_wifi", on)
+        self.wifi_on = on
+
+
+class NetworkService:
+    """State + commands for the controller. on_change() (no arguments) is called when the snapshot changed."""
+
+    def __init__(self, backend: Any, on_change: Optional[Callable[[], None]] = None) -> None:
+        self.backend = backend
+        self.on_change = on_change
+        self._state = empty_state(False)
+        self._lock = asyncio.Lock()
+
+    def snapshot(self) -> dict:
+        return self._state
+
+    @property
+    def available(self) -> bool:
+        return bool(self._state["available"])
+
+    async def poll(self) -> None:
+        try:
+            st = await self.backend.status() if await self.backend.available() else empty_state(False)
+        except NetworkError as e:
+            log.warning("network status: %s", e)
+            return
+        if st != self._state:
+            self._state = st
+            if self.on_change:
+                self.on_change()
+
+    async def _cmd(self, fn: Callable[[], Awaitable[Any]]) -> Any:
+        async with self._lock:
+            try:
+                return await fn()
+            finally:
+                await self.poll()
+
+    async def scan(self, rescan: bool = True) -> list[dict]:
+        async with self._lock:
+            return await self.backend.scan(rescan)
+
+    async def connect(self, ssid: str, psk: Optional[str] = None) -> None:
+        await self._cmd(lambda: self.backend.connect(ssid, psk))
+
+    async def forget(self, ssid: str) -> None:
+        await self._cmd(lambda: self.backend.forget(ssid))
+
+    async def connect_device(self, iface: str) -> None:
+        await self._cmd(lambda: self.backend.connect_device(iface))
+
+    async def disconnect(self, iface: str = "wifi") -> None:
+        await self._cmd(lambda: self.backend.disconnect(iface))
+
+    async def ipconfig(self, iface: str, method: str, address=None, prefix=None, gateway=None, dns=None) -> None:
+        await self._cmd(lambda: self.backend.ipconfig(iface, method, address, prefix, gateway, dns))
+
+    async def set_wifi(self, on: bool) -> None:
+        await self._cmd(lambda: self.backend.set_wifi(on))
