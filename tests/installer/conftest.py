@@ -111,6 +111,14 @@ class FakeRunner:
                 self.eeprom_next = self.eeprom_applied[-1]   # like the real tool: visible after a reboot
                 return Result(0)
             return Result(0, "".join(f"{k}={v}\n" for k, v in self.eeprom.items()))
+        if cmd[-1] == "setup-api-key" and self.root is not None:   # soloist setup-api-key: key on stdin -> its store
+            if not (input or "").strip():
+                return Result(1, "", "no key")
+            store = self.root / "home/pi/.local/share/soloist/credentials/api_key"
+            store.parent.mkdir(parents=True, exist_ok=True)
+            store.write_text("obfuscated:" + str(len(input.strip())))
+            self.stored_key = input.strip()
+            return Result(0, "API key saved.\n")
         if name == "git":
             return Result(0, "abc123\n")
         return Result(0)

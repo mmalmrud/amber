@@ -90,5 +90,7 @@ connection, else NetworkManager drops the address after each 45 s DHCP timeout.
 7. **Remaining milestones:** room correction wizard (5), YouTube (6), standby and power handling (7), NAS (postponed).
 8. **Known small issues:** (fixed after hand-over: adding an album to the queue now replies after the first track and
    adds the rest in order in the background, without retrying the Web API per track once it failed; not yet tried
-   on the Pi with a real album) any Spotify 403 is treated as needs-reauth; the Soloist key is visible in the process command line; the tab-bar
+   on the Pi with a real album) any Spotify 403 is treated as needs-reauth; the Soloist key is visible in the process command line (fix committed locally after hand-over, not yet deployed: the
+   installer stores it with `soloist setup-api-key`, the unit drops `-k`; verify on the Pi that `/proc/<pid>/cmdline` has no
+   key and Spotify still connects); the tab-bar
    status line can clip; the squeekboard amber styling is unverified; sub measurement cases not run yet.

@@ -163,6 +163,40 @@ def test_step_installs_with_key_and_never_echoes_it(env, served, capsys):
     assert step.run(ctx2) == [] and len(served.urls) == n
 
 
+def test_step_stores_the_key_in_soloists_store_via_stdin(env, served, capsys):
+    ctx = env.make(answers={"soloist_api_key": "sk-secret-123456"}, fetch=served.fetch)
+    changes = step.run(ctx)
+    calls = [c for c in env.runner.log if c[-1] == "setup-api-key"]
+    assert calls == [[str(env.root / "home/pi/.local/bin/soloist"), "setup-api-key"]]   # the key is not an argument
+    assert env.runner.stored_key == "sk-secret-123456"
+    assert any("key store" in c for c in changes) and "amber-soloist.service" in ctx.user_restart
+    state = (env.data / "install-state.json").read_text()
+    assert "sk-secret" not in state and json.loads(state)["soloist"]["key_fp"] == step.key_fingerprint("sk-secret-123456")
+    assert "sk-secret" not in "\n".join(changes) + capsys.readouterr().out + "\n".join(ctx.warnings)
+    # unchanged key and store present: nothing to do
+    assert step.run(env.make(fetch=served.fetch)) == []
+    assert len([c for c in env.runner.log if c[-1] == "setup-api-key"]) == 1
+    # a new key in soloist.env is stored again
+    step.write_key(env.data / "secrets" / "soloist.env", "sk-other-654321")
+    ctx = env.make(fetch=served.fetch)
+    assert any("key store" in c for c in step.run(ctx)) and env.runner.stored_key == "sk-other-654321"
+    # the store vanished (data dir wiped): stored again
+    (env.root / "home/pi/.local/share/soloist/credentials/api_key").unlink()
+    assert any("key store" in c for c in step.run(env.make(fetch=served.fetch)))
+
+
+def test_step_key_store_check_mode_and_failure(env, served):
+    step.run(env.make(answers={"soloist_api_key": "sk-secret-123456"}, fetch=served.fetch))
+    (env.root / "home/pi/.local/share/soloist/credentials/api_key").unlink()
+    n = len(env.runner.log)
+    assert any("key store" in c for c in step.run(env.make(check=True, fetch=served.fetch)))
+    assert not any(c[-1] == "setup-api-key" for c in env.runner.log[n:])            # --check changes nothing
+    env.runner.fail.add(str(env.root / "home/pi/.local/bin/soloist"))
+    ctx = env.make(fetch=served.fetch)
+    assert not any("key store" in c for c in step.run(ctx))
+    assert any("setup-api-key failed" in w for w in ctx.warnings)
+
+
 def test_step_without_key_warns_and_skips(env, served):
     ctx = env.make(yes=True, fetch=served.fetch)
     assert step.run(ctx) == []
@@ -205,9 +239,10 @@ def test_units_rendered_and_enabled(env):
     system_files.run(ctx)
     udir = env.root / "home/pi/.config/systemd/user"
     unit = (udir / "amber-soloist.service").read_text()
-    assert f"EnvironmentFile={env.repo}/data/secrets/soloist.env" in unit
+    assert "EnvironmentFile" not in unit and "SOLOIST_API_KEY" not in unit and " -k " not in unit   # key not on the command line
+    assert "ConditionPathExists=/home/pi/.local/share/soloist/credentials/api_key" in unit
     assert '-n "My \\"Amp\\" 50%%"' in unit and "--ws 127.0.0.1:9191" in unit
-    assert "-k ${SOLOIST_API_KEY}" in unit and "--pipewire-device amber_loopback" in unit
+    assert "--audio-device amber_loopback" in unit
     assert "{{" not in unit and "After=pipewire.service wireplumber.service" in unit
     assert "Restart=always" in unit and "RestartSec=5" in unit and "$$EXIT_STATUS" in unit
     assert (udir / "default.target.wants/amber-soloist.service").is_symlink()

@@ -420,10 +420,12 @@ open sheet or of the add form is frozen/narrowed so typing is not lost).
 
 - **Soloist** is Spotify's official headless Connect client. Installed per user (`~/.local/bin/soloist`, no sudo), downloaded
   on the device by the installer step `soloist` (`installer/soloist.py`) and `amber.soloist_update`; never committed or
-  redistributed. The API key lives in `data/secrets/soloist.env` (`SOLOIST_API_KEY=`, mode 600, read with `EnvironmentFile=`,
-  passed as `-k ${SOLOIST_API_KEY}`; never logged). Missing key: the installer asks (hidden input); `--yes`: Soloist is skipped with a warning.
+  redistributed. The API key lives in `data/secrets/soloist.env` (`SOLOIST_API_KEY=`, mode 600; never logged). The installer
+  hands it to `soloist setup-api-key` on stdin, which keeps it (obfuscated) in `~/.local/share/soloist/credentials/api_key`; the
+  unit starts Soloist without `-k`, so the key is not in its command line. A fingerprint (`key_fp` in install-state) re-stores it
+  when soloist.env changes. Missing key: the installer asks (hidden input); `--yes`: Soloist is skipped with a warning.
 - **User units** (`system/home/.config/systemd/user/`, enabled by `.wants` symlinks, i.e. `systemctl --user enable` without needing a bus):
-  `amber-soloist.service` (`soloist -n <spotify.device_name> --pipewire-device amber_loopback --ws 127.0.0.1:<spotify.ws_port> -i 100`,
+  `amber-soloist.service` (`soloist -n <spotify.device_name> --audio-device amber_loopback --ws 127.0.0.1:<spotify.ws_port> -i 100`,
   `Restart=always`, skipped by `Condition*` until key and binary exist; `ExecStopPost` starts the update unit on exit status 10),
   `amber-soloist-update.service` (oneshot, `python -m amber.soloist_update`) and `amber-soloist-update.timer` (5 min after boot, weekly, persistent).
 - **Update policy** (`soloist_update.py`): download, extract only the `soloist` member, require that it runs and prints a parsable

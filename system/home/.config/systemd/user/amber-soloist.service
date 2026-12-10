@@ -2,14 +2,15 @@
 Description=Amber: Spotify Soloist (headless Spotify Connect client)
 After=pipewire.service wireplumber.service
 Wants=pipewire.service wireplumber.service
-# Skipped silently until the installer has the API key and the binary
+# Skipped silently until the installer has the API key, the binary and the key in Soloist's own store
 ConditionPathExists={{AMBER_ROOT}}/data/secrets/soloist.env
+ConditionPathExists={{AMBER_HOME}}/.local/share/soloist/credentials/api_key
 ConditionFileIsExecutable={{AMBER_HOME}}/.local/bin/soloist
 
 [Service]
-EnvironmentFile={{AMBER_ROOT}}/data/secrets/soloist.env
+# No -k: the key is read from Soloist's store (the installer runs `soloist setup-api-key`), so it is not in the command line.
 # Volume is applied by CamillaDSP; Soloist stays at 100 (the backend maps phone volume changes to the DSP).
-ExecStart={{AMBER_HOME}}/.local/bin/soloist -n "{{AMBER_SPOTIFY_NAME}}" -k ${SOLOIST_API_KEY} --pipewire-device amber_loopback --ws 127.0.0.1:{{AMBER_SPOTIFY_PORT}} -i 100
+ExecStart={{AMBER_HOME}}/.local/bin/soloist -n "{{AMBER_SPOTIFY_NAME}}" --audio-device amber_loopback --ws 127.0.0.1:{{AMBER_SPOTIFY_PORT}} -i 100
 # Exit status 10 = this build expired (90 days): fetch a new one without waiting for the timer
 ExecStopPost=-/bin/sh -c 'test "$$EXIT_STATUS" = 10 && exec systemctl --user start --no-block amber-soloist-update.service'
 Restart=always

@@ -39,7 +39,8 @@ Spotify Connect device ("Amber", setting `spotify.device_name`); the Amber UI sh
 1. Create an API key at <https://developer.spotify.com/dashboard/soloist>.
 2. `./install.sh` asks for it once (input hidden) and stores it in `data/secrets/soloist.env` (mode 600, gitignored; never
    committed or logged). With `--yes` and no key, Spotify is skipped with a warning; add the key later by running
-   `./install.sh` again (or write `SOLOIST_API_KEY=<key>` into that file).
+   `./install.sh` again (or write `SOLOIST_API_KEY=<key>` into that file and re-run `./install.sh`, which hands the
+   key to Soloist's own key store).
 3. The installer downloads Soloist from Spotify's CDN onto the Pi (`~/.local/bin/soloist`; the binary is never part of this
    repo, per Spotify's terms) and enables the user unit `amber-soloist.service`.
 4. First pairing: open any Spotify app on the same network, tap the Connect devices button and choose "Amber". The session
