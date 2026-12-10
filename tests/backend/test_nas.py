@@ -236,6 +236,7 @@ async def test_add_smb_mounts_in_mpd_and_keeps_the_password_secret(ctrl, env, ca
     sid = await add_smb(ctrl, username="me", password="p@ss/w:rd")
     assert sid == "fileserver"
     mounts = ctrl.mpd.lib.mounts
+    # (lib.mounts is the FAKE MPD's own state: the real MPD gets the login in its storage uri, that is not Amber state)
     assert mounts == {"nas-fileserver": "smb://me:p%40ss%2Fw%3Ard@nas.lan/Music"}        # credentials ride in the MPD storage uri, percent-encoded
     assert ctrl.snapshot()["nas"]["servers"] == [{"id": "fileserver", "name": "Fileserver", "type": "smb", "host": "nas.lan", "detail": "Music", "status": "ok"}]
     # the secret is only in the secrets file (mode 600), never in the registry, the state snapshot or the logs
@@ -290,6 +291,14 @@ async def test_add_validates_and_refuses_duplicates(ctrl):
     nfs = await ctrl.handle_cmd(None, "nas.add", {"type": "nfs", "host": "10.0.0.9", "path": "/export/music"})
     assert ctrl.mpd.lib.mounts["nas-" + nfs["id"]] == NFS_URI
     assert not (await ctrl.handle_cmd(None, "queue.get", {"source": "nas"}))["upcoming"]
+
+
+async def test_password_without_username_is_refused(ctrl):
+    with pytest.raises(CommandError, match="PASSWORD NEEDS A USERNAME"):
+        await add_smb(ctrl, password="pw")
+    with pytest.raises(CommandError, match="PASSWORD NEEDS A USERNAME"):
+        await ctrl.handle_cmd(None, "nas.test", {"type": "smb", "host": "nas.lan", "share": "Music", "password": "pw"})
+    assert ctrl.nas.servers == []
 
 
 async def test_registry_survives_a_restart_without_secrets_in_it(ctrl, env):

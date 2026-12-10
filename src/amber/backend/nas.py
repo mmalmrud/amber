@@ -182,6 +182,8 @@ def clean_server(a: dict, existing_id: str | None = None) -> dict:
             user = str(a.get("username") or "").strip()
             if len(user) > 64 or BAD_CHARS.search(user) or re.search(r"[:@/]", user):
                 raise NasError("BAD USERNAME")
+            if not user and a.get("password"):
+                raise NasError("PASSWORD NEEDS A USERNAME")
             s.update(share=share, username=user)
         else:
             path = str(a.get("path") or "").strip()

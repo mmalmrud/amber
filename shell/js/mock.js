@@ -215,7 +215,7 @@ function searchPage(q, types, offset) {
   return { title, items: [], next_offset: more ? offset + 10 : null, sections: secs.map(({ title: t, items }) => ({ title: t, items })) };
 }
 
-// ---- fake queues (same payload as backend/queue.py). Spotify: three groups, no remove/move/clear; NAS: the stub (everything allowed, empty).
+// ---- fake queues (same payload as backend/queue.py). Spotify: three groups, no remove/move/clear; NAS: MPD's queue (everything allowed, editable).
 const CAPS = { spotify: { remove: false, move: false, clear: false, jump: true, add: true }, nas: { remove: true, move: true, clear: true, jump: true, add: true } };
 const queueRow = (t, origin, index, id) => ({ ...t, id: id || t.uri + '#' + index, origin, index, jumpable: origin === 'context', browsable: false, playable: true });
 function freshSpotifyQueue(empty) {

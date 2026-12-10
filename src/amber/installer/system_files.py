@@ -10,6 +10,7 @@ from . import aloop, settings_step
 BEGIN, END = "# BEGIN amber", "# END amber"
 SPECIAL = ("boot-config.block", "boot-overlays")   # handled by boot_config.py
 HOME_DIRS = ["music", ".config/mpd/playlists", ".config/mpd/cache"]
+PRIVATE_DIRS = [".config/mpd", ".config/mpd/cache"]
 # our own user units (system/home/.config/systemd/user): enabled by symlink, as `systemctl --user enable` would
 OWN_USER_UNITS = {"amber-soloist.service": "default.target.wants", "amber-soloist-update.timer": "timers.target.wants"}
 # WirePlumber 0.4 (Bookworm) reads Lua config from main.lua.d; 0.5 (Trixie) reads only wireplumber.conf.d and warns about the Lua dir.
@@ -150,6 +151,13 @@ def run(ctx: Context) -> list[str]:
     for d in HOME_DIRS:
         if ctx.ensure_dir(ctx.home / d):
             changes.append(f"mkdir ~/{d}")
+    # MPD keeps NAS mounts, SMB login included, in its state file and names its per-mount cache after the storage uri: only the user may enter
+    for d in PRIVATE_DIRS:
+        path = ctx.target(ctx.home / d)
+        if path.is_dir() and (path.stat().st_mode & 0o077):
+            if not ctx.check:
+                path.chmod(0o700)
+            changes.append(f"chmod 700 ~/{d}")
 
     changes += retire_files(ctx)
     changes += enable_own_user_units(ctx)

@@ -767,9 +767,15 @@ Helper programs, all optional at run time: `smbclient` (list shares, check a log
 
 **Credentials.** The SMB password is kept in `data/secrets/nas.json` (`{server id: password}`, mode 600 in a mode 700 directory, atomic writes). The registry `data/nas.json`
 (id, name, type, host, share/export, username, DLNA udn + location) and the state snapshot never hold it; error texts from MPD are scrubbed of it (plain and percent-encoded)
-before they are stored or shown, and it is only ever in the arguments of `nas.shares/test/add` (the WebSocket is localhost only). Limitation: libsmbclient takes the login from the
-storage uri, so MPD itself holds `smb://user:pass@...` (visible to local clients as `listmounts`, and MPD may write mounts to its state file in the user's home, which is mode
-644 by default). Use a dedicated read-only account; guest/anonymous shares need no password. NFS has no credentials.
+before they are stored or shown, and it is only ever in the arguments of `nas.shares/test/add` (the WebSocket is localhost only). What MPD does with it (read in the MPD 0.24.4 source): its smbclient plugin has no login of its own (the libsmbclient auth callback is an unimplemented TODO that answers
+empty, so only a login inside the uri works; there is no auth file or smb.conf route to use instead). So MPD holds the login in the storage uri, and (1) `listmounts` shows it to
+any local client (MPD listens on 127.0.0.1:6600 without a password, so any local process can already control playback; the password is readable to the same processes), (2) the
+state file persists every mount as `mounted_url: smb://user:pass@host/share` in `~/.config/mpd/state`, (3) the simple database names the per-mount cache file after the storage uri
+(unsafe characters replaced by `_`), so the login can also sit in a file name under `~/.config/mpd/cache`. The installer therefore sets `~/.config/mpd` and `~/.config/mpd/cache` to
+mode 700 (the files inside keep MPD's umask, the directory keeps other users out). Removing a server unmounts it (the state file no longer lists it after MPD's next save) but MPD leaves
+the cache file behind: delete it by hand if the password matters. NFS and guest SMB shares carry no login. Accepted for a single-user appliance, use a dedicated read-only account.
+Still unverified without a real SMB server: that libsmbclient percent-decodes the userinfo (it does in its path parser to my knowledge; if not, passwords with `@ % : /` fail, plain ones
+work). A password without a username is refused ("PASSWORD NEEDS A USERNAME"). NFS has no credentials.
 
 **DLNA / UPnP: browsed over HTTP, queued as streams.** MPD's `upnp` neighbor plugin only discovers servers, so the backend does the browsing: SSDP `M-SEARCH` for
 `urn:schemas-upnp-org:device:MediaServer:1`, the device description (`ContentDirectory` control url), SOAP `Browse` (`BrowseDirectChildren`, `BrowseMetadata`, 100 per page),
