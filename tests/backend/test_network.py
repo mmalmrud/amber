@@ -324,40 +324,101 @@ async def test_poll_reports_changes_to_the_controller(ctrl):
 
 
 # ---- ethernet connect / disconnect and IP configuration
-async def test_connect_ethernet_device():
-    b, run = backend(**{"-t -f DEVICE,TYPE device": (0, "eth0:ethernet\nwlan0:wifi\n"), "-w 30 device connect eth0": (0, "")})
+async def test_connect_ethernet_device_does_not_wait_for_dhcp():
+    b, run = backend(**{"-t -f DEVICE,TYPE device": (0, "eth0:ethernet\nwlan0:wifi\n"), "-w 0 device connect eth0": (0, "")})
     await b.connect_device("ethernet")
-    assert ("-w", "30", "device", "connect", "eth0") in run.calls
+    assert ("-w", "0", "device", "connect", "eth0") in run.calls
     b, _ = backend(**{"-t -f DEVICE,TYPE device": (0, "wlan0:wifi\n")})
     with pytest.raises(NetworkError, match="NO ETHERNET PORT"):
         await b.connect_device("ethernet")
 
 
-def ip_backend():
-    return backend(**{"-t -f DEVICE,TYPE device": (0, "eth0:ethernet\nwlan0:wifi\n"),
-                      "-t -f DEVICE,STATE,CONNECTION device": (0, "wlan0:connected:Mock Home\neth0:connected:Wired connection 1\n"),
-                      "connection modify": (0, ""), "-w 30 connection up": (0, "")})
+async def test_connect_ethernet_that_is_getting_an_address_is_not_a_failure():
+    b, run = backend(**{"-t -f DEVICE,TYPE device": (0, "eth0:ethernet\n"),
+                        "-w 0 device connect eth0": (4, "Error: Connection activation failed: Carrier/link changed\n"),
+                        "-t -f DEVICE,STATE device": (0, "eth0:connecting (getting IP configuration)\nlo:connected (externally)\n")})
+    await b.connect_device("ethernet")                      # ok: the state shows the progress
+    b, _ = backend(**{"-t -f DEVICE,TYPE device": (0, "eth0:ethernet\n"),
+                      "-w 0 device connect eth0": (4, "Error: Connection activation failed: Carrier/link changed\n"),
+                      "-t -f DEVICE,STATE device": (0, "eth0:disconnected\n")})
+    with pytest.raises(NetworkError, match="CARRIER"):
+        await b.connect_device("ethernet")
 
 
-async def test_ipconfig_static_modifies_the_active_connection_and_reactivates():
+UUID_ETH = "cdf87fa8-5306-36c5-b61c-4252684e584f"
+UUID_WIFI = "64041600-b98c-4af2-b0f6-416de0d0cf99"
+CARRIER = "-t -f WIRED-PROPERTIES.CARRIER device show eth0"
+
+
+def ip_backend(eth_state="connecting (getting IP configuration)", eth_uuid=UUID_ETH, carrier="on", iface_name="", wifi_state="connected"):
+    """The states of the Pi: eth0 with a cable to a PC without DHCP server, wlan0 connected to Micci."""
+    return backend(**{
+        "-t -f DEVICE,TYPE device": (0, "eth0:ethernet\nwlan0:wifi\n"),
+        "-t -f DEVICE,STATE,CON-UUID device": (0, f"eth0:{eth_state}:{eth_uuid}\nlo:connected (externally):d2babec7-0ea3-41e0-9190-b08e13794ebf\n"
+                                                 f"wlan0:{wifi_state}:{UUID_WIFI if wifi_state == 'connected' else ''}\n"),
+        "-t -f NAME,UUID,TYPE connection show": (0, f"Wired connection 1:{UUID_ETH}:802-3-ethernet\nMicci:{UUID_WIFI}:802-11-wireless\n"),
+        f"-t -f connection.interface-name connection show uuid {UUID_ETH}": (0, f"connection.interface-name:{iface_name}\n"),
+        CARRIER: (0, f"WIRED-PROPERTIES.CARRIER:{carrier}\n"),
+        "connection modify": (0, ""), "-w 0 connection up": (0, ""), "-w 30 connection up": (0, "")})
+
+
+async def test_ipconfig_static_on_an_activating_ethernet_profile():
+    # eth0 "connecting (getting IP configuration)": no DHCP server, exactly when a static address is needed
     b, run = ip_backend()
-    await b.ipconfig("ethernet", "static", "10.0.0.7", 24, "10.0.0.1", ["10.0.0.1", "9.9.9.9"])
+    await b.ipconfig("ethernet", "static", "192.168.77.2", 24)
     mod = [c for c in run.calls if c[:2] == ("connection", "modify")][0]
-    assert mod == ("connection", "modify", "id", "Wired connection 1", "ipv4.method", "manual", "ipv4.addresses", "10.0.0.7/24",
-                   "ipv4.gateway", "10.0.0.1", "ipv4.dns", "10.0.0.1,9.9.9.9")
-    assert run.calls.index(mod) < run.calls.index(("-w", "30", "connection", "up", "id", "Wired connection 1"))
+    assert mod == ("connection", "modify", "uuid", UUID_ETH, "ipv4.method", "manual", "ipv4.addresses", "192.168.77.2/24",
+                   "ipv4.gateway", "", "ipv4.dns", "")
+    up = ("-w", "0", "connection", "up", "uuid", UUID_ETH)
+    assert up in run.calls and run.calls.index(mod) < run.calls.index(up)
 
 
-async def test_ipconfig_dhcp_clears_the_static_values():
+async def test_ipconfig_static_with_gateway_and_dns():
+    b, run = ip_backend(eth_state="connected")
+    await b.ipconfig("ethernet", "static", "10.0.0.7", 24, "10.0.0.1", ["10.0.0.1", "9.9.9.9"])
+    assert ("connection", "modify", "uuid", UUID_ETH, "ipv4.method", "manual", "ipv4.addresses", "10.0.0.7/24",
+            "ipv4.gateway", "10.0.0.1", "ipv4.dns", "10.0.0.1,9.9.9.9") in run.calls
+
+
+async def test_ipconfig_dhcp_on_the_activating_profile():
+    b, run = ip_backend()
+    await b.ipconfig("ethernet", "dhcp")
+    assert ("connection", "modify", "uuid", UUID_ETH, "ipv4.method", "auto", "ipv4.addresses", "", "ipv4.gateway", "", "ipv4.dns", "") in run.calls
+
+
+async def test_ipconfig_wifi_uses_the_active_uuid_and_waits():
     b, run = ip_backend()
     await b.ipconfig("wifi", "dhcp")
-    assert ("connection", "modify", "id", "Mock Home", "ipv4.method", "auto", "ipv4.addresses", "", "ipv4.gateway", "", "ipv4.dns", "") in run.calls
+    assert ("connection", "modify", "uuid", UUID_WIFI, "ipv4.method", "auto", "ipv4.addresses", "", "ipv4.gateway", "", "ipv4.dns", "") in run.calls
+    assert ("-w", "30", "connection", "up", "uuid", UUID_WIFI) in run.calls
 
 
-async def test_ipconfig_needs_an_active_connection():
-    b, _ = backend(**{"-t -f DEVICE,TYPE device": (0, "eth0:ethernet\n"), "-t -f DEVICE,STATE,CONNECTION device": (0, "eth0:disconnected:\n")})
-    with pytest.raises(NetworkError, match="CONNECT FIRST"):
+async def test_ipconfig_saved_ethernet_profile_when_nothing_is_active():
+    b, run = ip_backend(eth_state="disconnected", eth_uuid="")
+    await b.ipconfig("ethernet", "static", "192.168.77.2", 24)
+    assert ("connection", "modify", "uuid", UUID_ETH, "ipv4.method", "manual", "ipv4.addresses", "192.168.77.2/24", "ipv4.gateway", "", "ipv4.dns", "") in run.calls
+    assert ("-w", "0", "connection", "up", "uuid", UUID_ETH) in run.calls
+    # a profile bound to another interface is not ours
+    b, run = ip_backend(eth_state="disconnected", eth_uuid="", iface_name="eth1")
+    with pytest.raises(NetworkError, match="NO ETHERNET PROFILE"):
         await b.ipconfig("ethernet", "dhcp")
+    # one bound to this device is
+    b, run = ip_backend(eth_state="disconnected", eth_uuid="", iface_name="eth0")
+    await b.ipconfig("ethernet", "dhcp")
+    assert any(c[:2] == ("connection", "modify") for c in run.calls)
+
+
+async def test_ipconfig_without_carrier_only_saves_the_profile():
+    b, run = ip_backend(eth_state="unavailable", eth_uuid="", carrier="off")
+    await b.ipconfig("ethernet", "static", "192.168.77.2", 24)
+    assert any(c[:2] == ("connection", "modify") for c in run.calls)
+    assert not [c for c in run.calls if "up" in c]
+
+
+async def test_ipconfig_wifi_needs_a_connection():
+    b, _ = ip_backend(wifi_state="disconnected")
+    with pytest.raises(NetworkError, match="CONNECT TO A WI-FI NETWORK FIRST"):
+        await b.ipconfig("wifi", "dhcp")
 
 
 @pytest.mark.parametrize("args,msg", [
@@ -400,8 +461,9 @@ async def test_controller_ethernet_connect_disconnect_and_ipconfig(ctrl):
 async def test_controller_ipconfig_errors(ctrl):
     with pytest.raises(CommandError, match="BAD ADDRESS"):
         await ctrl.handle_cmd(None, "net.ipconfig", {"iface": "wifi", "method": "static", "address": "nope", "prefix": 24})
-    with pytest.raises(CommandError, match="CONNECT FIRST"):
-        await ctrl.handle_cmd(None, "net.ipconfig", {"iface": "ethernet", "method": "dhcp"})
+    await ctrl.handle_cmd(None, "net.disconnect", {"iface": "wifi"})
+    with pytest.raises(CommandError, match="CONNECT TO A WI-FI NETWORK FIRST"):
+        await ctrl.handle_cmd(None, "net.ipconfig", {"iface": "wifi", "method": "dhcp"})
     for cmd in ("net.connect", "net.disconnect", "net.ipconfig"):
         with pytest.raises(CommandError, match="iface"):
             await ctrl.handle_cmd(None, cmd, {"iface": "tun0"})
@@ -422,3 +484,10 @@ async def test_real_pi_output():
     assert st["ethernet"]["state"] == "connecting" and st["ethernet"]["connected"] is False and st["ethernet"]["mac"] == "98:FE:54:88:40:6E"
     assert st["ethernet"]["gateway"] is None and st["ethernet"]["method"] == "dhcp"
     assert st["wifi"]["state"] == "disconnected" and st["known"] == ["Micci"]
+
+
+async def test_ipconfig_wifi_on_an_activating_profile():
+    b, run = ip_backend(wifi_state="connecting (configuring)")
+    b._run.replies["-t -f DEVICE,STATE,CON-UUID device"] = (0, f"wlan0:connecting (getting IP configuration):{UUID_WIFI}\neth0:disconnected:\n")
+    await b.ipconfig("wifi", "static", "192.168.1.60", 24, "192.168.1.1")
+    assert ("connection", "modify", "uuid", UUID_WIFI, "ipv4.method", "manual", "ipv4.addresses", "192.168.1.60/24", "ipv4.gateway", "192.168.1.1", "ipv4.dns", "") in run.calls

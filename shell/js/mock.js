@@ -295,7 +295,7 @@ export function createMock(store) {
     'net.ipconfig': a => {
       dev.netCalls.push({ cmd: 'ipconfig', ...a }); needNet();
       const k = a.iface === 'ethernet' ? 'ethernet' : 'wifi';
-      if (k === 'ethernet' ? !nm.eth : !nm.ssid) throw new Error('NOT CONNECTED: CONNECT FIRST');
+      if (k === 'wifi' && !nm.ssid) throw new Error('CONNECT TO A WI-FI NETWORK FIRST');
       if (a.method === 'dhcp') netIp[k] = { method: 'dhcp', ip: k === 'wifi' ? '192.168.1.50' : '192.168.1.60', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] };
       else netIp[k] = { method: 'static', ip: a.address, prefix: a.prefix, gateway: a.gateway || null, dns: a.dns || [] };
       netSync();

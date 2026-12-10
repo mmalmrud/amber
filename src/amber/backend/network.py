@@ -289,7 +289,15 @@ class NmcliBackend:
                 raise NetworkError(explain(out))
 
     async def connect_device(self, iface: str) -> None:
-        rc, out = await self._run("-w", str(CONNECT_WAIT_S), "device", "connect", await self._dev(iface), timeout=CONNECT_WAIT_S + 10)
+        """Ethernet: start the activation and return (`-w 0`): a cable without a DHCP server keeps the device in "connecting" for a
+        long time and that is not a failure; the polled state shows the progress."""
+        wait = "0" if iface == "ethernet" else str(CONNECT_WAIT_S)
+        dev = await self._dev(iface)
+        rc, out = await self._run("-w", wait, "device", "connect", dev, timeout=CONNECT_WAIT_S + 10)
+        if rc and iface == "ethernet":                      # e.g. "Carrier/link changed" while it is in fact busy getting an address
+            rows = await self._rows("-f", "DEVICE,STATE", "device")
+            if any(r[0] == dev and r[1].split(" ")[0] in ("connecting", "connected") for r in rows if len(r) >= 2):
+                return
         if rc:
             raise NetworkError(explain(out))
 
@@ -298,24 +306,45 @@ class NmcliBackend:
         if rc:
             raise NetworkError(explain(out))
 
+    async def _profile_uuid(self, dev: str, iface: str) -> Optional[str]:
+        """The connection to configure for a device: the one active on it, else the one activating on it (CON-UUID of `nmcli device`),
+        else (Ethernet only) a saved Ethernet profile bound to the device or to no interface at all."""
+        rows = await self._rows("-f", "DEVICE,STATE,CON-UUID", "device")
+        u = next((r[2] for r in rows if len(r) >= 3 and r[0] == dev and r[2] and r[2] != "--"), None)
+        if u or iface != "ethernet":
+            return u        # Wi-Fi: with several saved networks a disconnected radio has no "its" profile; the shell offers IP CONFIG only when connected
+        for r in await self._rows("-f", "NAME,UUID,TYPE", "connection", "show"):
+            if len(r) >= 3 and r[2] == "802-3-ethernet":
+                rc, out = await self._run("-t", "-f", "connection.interface-name", "connection", "show", "uuid", r[1])
+                bound = out.strip().partition(":")[2].strip() if rc == 0 else None
+                if rc == 0 and bound in ("", "--", dev):
+                    return r[1]
+        return None
+
+    async def _carrier(self, dev: str) -> bool:
+        rc, out = await self._run("-t", "-f", "WIRED-PROPERTIES.CARRIER", "device", "show", dev)
+        return rc == 0 and out.strip().partition(":")[2].strip() == "on"
+
     async def ipconfig(self, iface: str, method: str, address: Optional[str] = None, prefix: Optional[int] = None,
                        gateway: Optional[str] = None, dns: Optional[list] = None) -> None:
-        """DHCP or a static IPv4 address on the connection that is active on the interface, then re-activate it."""
+        """DHCP or a static IPv4 address on the profile of the interface (active, activating or saved; by UUID), then activate it
+        when the link is usable (Wi-Fi connected, Ethernet with carrier). A wired activation is not waited for (`-w 0`)."""
         cfg = validate_ipconfig(method, address, prefix, gateway, dns)
         dev = await self._dev(iface)
-        rows = await self._rows("-f", "DEVICE,STATE,CONNECTION", "device")
-        conn = next((r[2] for r in rows if r[0] == dev and len(r) >= 3 and r[1].split(" ")[0] == "connected" and r[2]), None)
-        if not conn:
-            raise NetworkError("NOT CONNECTED: CONNECT FIRST")
+        uuid = await self._profile_uuid(dev, iface)
+        if not uuid:
+            raise NetworkError("CONNECT TO A WI-FI NETWORK FIRST" if iface == "wifi" else "NO ETHERNET PROFILE")
         if cfg["method"] == "dhcp":
             args = ["ipv4.method", "auto", "ipv4.addresses", "", "ipv4.gateway", "", "ipv4.dns", ""]
         else:
             args = ["ipv4.method", "manual", "ipv4.addresses", f"{cfg['address']}/{cfg['prefix']}", "ipv4.gateway", cfg["gateway"] or "",
                     "ipv4.dns", ",".join(cfg["dns"])]
-        rc, out = await self._run("connection", "modify", "id", conn, *args)
+        rc, out = await self._run("connection", "modify", "uuid", uuid, *args)
         if rc:
             raise NetworkError(explain(out))
-        rc, out = await self._run("-w", str(CONNECT_WAIT_S), "connection", "up", "id", conn, timeout=CONNECT_WAIT_S + 10)
+        if iface == "ethernet" and not await self._carrier(dev):
+            return                                              # saved; it applies when the cable is plugged in
+        rc, out = await self._run("-w", "0" if iface == "ethernet" else str(CONNECT_WAIT_S), "connection", "up", "uuid", uuid, timeout=CONNECT_WAIT_S + 10)
         if rc:
             raise NetworkError(explain(out))
 
@@ -408,8 +437,8 @@ class MockNetworkBackend:
         cfg = validate_ipconfig(method, address, prefix, gateway, dns)
         if iface not in self.ip:
             raise NetworkError("UNKNOWN INTERFACE")
-        if (iface == "wifi" and not self.active) or (iface == "ethernet" and not self.eth):
-            raise NetworkError("NOT CONNECTED: CONNECT FIRST")
+        if iface == "wifi" and not self.active:
+            raise NetworkError("CONNECT TO A WI-FI NETWORK FIRST")
         if cfg["method"] == "dhcp":
             self.ip[iface] = {"method": "dhcp", "ip": "192.168.1.50" if iface == "wifi" else "192.168.1.60", "prefix": 24,
                               "gateway": "192.168.1.1", "dns": ["192.168.1.1"]}
