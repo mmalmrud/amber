@@ -516,3 +516,21 @@ def test_network_package_and_polkit_rule(env, capsys):
     assert 'subject.user == "pi"' in rule and "{{" not in rule
     for action in ("network-control", "enable-disable-wifi", "wifi.scan", "settings.modify.system", "settings.modify.own"):
         assert f"org.freedesktop.NetworkManager.{action}" in rule
+
+
+def test_quiet_boot_cmdline_and_no_splash(env, capsys):
+    cmd = env.root / "boot/firmware/cmdline.txt"
+    cmd.write_text("console=tty1 root=/dev/sda2 quiet rootwait\n")
+    run(env.make(), capsys)
+    toks = cmd.read_text().split()
+    assert cmd.read_text().count("\n") == 1 and toks.count("quiet") == 1
+    assert {"loglevel=0", "logo.nologo", "vt.global_cursor_default=0", "consoleblank=0"} <= set(toks)
+    first = cmd.read_text()
+    run(env.make(), capsys)
+    assert cmd.read_text() == first
+    assert "disable_splash=1\n" in (env.root / "boot/firmware/config.txt").read_text()
+
+
+def test_chromium_launch_has_black_background_flag():
+    sh = (REAL_REPO / "system/home/.config/amber/chromium.sh").read_text()
+    assert "--default-background-color=ff000000" in sh

@@ -169,6 +169,14 @@ async def settle():
         await asyncio.sleep(0.01)
 
 
+async def until(cond, timeout=3.0):
+    """Wait for a condition instead of a fixed time (the event loop is shared with the fake mpv, so timings vary under load)."""
+    end = asyncio.get_running_loop().time() + timeout
+    while not cond():
+        assert asyncio.get_running_loop().time() < end, "condition not reached"
+        await asyncio.sleep(0.005)
+
+
 # ---------------------------------------------------------------- pure helpers
 async def test_parse_search_keeps_videos_only():
     items = yt.parse_search(ytdlp_out(A, B))
@@ -640,13 +648,13 @@ async def gone_rig(rig, wired=True, ctrl=None):
         calls.append(1)
     if wired:
         rig.on_gone = gone
-    rig.gone_delay = 0.05
+    rig.gone_delay = 0.3
     if ctrl is not None:
         await ctrl.handle_cmd(None, "browse.play", {"uri": f"youtube:video:{A}", "action": "now", "audio": False})
     else:
         await rig.play(f"youtube:video:{A}", "now", audio=False)
     rig.fake.emit("vo-configured", True)
-    await settle()
+    await until(lambda: rig._video_shown)                             # show_player ran: the window counts as shown
     return calls
 
 
@@ -672,7 +680,7 @@ async def test_mpv_gone_while_the_video_is_hidden_is_harmless(rig):
     await rig.hide_video()
     rig.fake.emit("vo-configured", False)
     await settle()
-    await asyncio.sleep(0.15)
+    await asyncio.sleep(0.5)                                          # longer than the grace time
     for w in rig.fake.writers:
         w.close()
     await settle()
@@ -694,17 +702,17 @@ async def test_audio_only_mpv_exit_does_not_touch_the_shell(rig):
 async def test_window_unmapping_by_itself_refocuses_after_the_grace_time(rig):
     calls = await gone_rig(rig)
     rig.fake.emit("vo-configured", False)                             # end of the video / an audio-only entry: mpv drops its window
-    await settle()
-    assert calls == []
-    await asyncio.sleep(0.2)
-    assert calls == [1]
+    await until(lambda: rig.props.get("vo-configured") is False)
+    assert calls == []                                                # inside the grace time
+    await until(lambda: calls == [1])
 
 
 async def test_video_to_video_flicker_does_not_refocus(rig):
     calls = await gone_rig(rig)
     rig.fake.emit("vo-configured", False)
     rig.fake.emit("vo-configured", True)
-    await asyncio.sleep(0.2)
+    await until(lambda: rig.props.get("vo-configured") is True)
+    await asyncio.sleep(0.5)                                          # longer than the grace time
     assert calls == []
 
 
@@ -776,7 +784,7 @@ async def test_two_reloads_then_stream_stalled_state_and_toast(rig):
     t[0] = 200
     await rig._check_stall()
     assert toasts == ["STREAM STALLED"] and len(reloads(rig)) == 2        # no loop, no second toast
-    rig.fake.emit("time-pos", 11.0)                                     # it moves again (e.g. the user seeks): the error clears
+    rig.fake.emit("time-pos", 15.0)                                     # real progress past where it stalled (10 s): the error clears
     await settle()
     assert rig.state()["error"] is None
 
@@ -836,3 +844,70 @@ async def test_stall_toast_reaches_the_controller_toast(ctrl, rig):
         await rig._check_stall()
         await settle()
     assert any("STREAM STALLED" in str(x) for x in sent)
+
+
+def watch_url_of(v):
+    return f"https://www.youtube.com/watch?v={v}"
+
+
+async def test_second_reload_keeps_the_saved_position_when_time_pos_is_unavailable(rig):
+    t, toasts = await stall_rig(rig)
+    rig.fake.emit("time-pos", 4000.0)
+    await settle()
+    rig.fake.cmds.clear()
+    t[0] += 9
+    await rig._check_stall()                                          # reload 1
+    await until(lambda: ["seek", 4000.0, "absolute"] in rig.fake.cmds)
+    rig.fake.emit("path", None)                                       # the reloaded entry never plays: mpv has no time-pos, the path blinks
+    rig.fake.emit("path", watch_url_of(A))
+    rig.fake.emit("time-pos", 0.0)                                    # first frame, before the seek lands
+    await settle()
+    assert rig.now()["position"] >= 4000                              # NOW does not fall back to 0 either
+    rig.fake.cmds.clear()
+    t[0] += 9
+    await rig._check_stall()                                          # reload 2
+    await until(lambda: ["seek", 4000.0, "absolute"] in rig.fake.cmds)
+    assert reloads(rig) == [["playlist-play-index", 0]]
+
+
+async def test_stream_stalled_error_and_toast_survive_late_reload_events(rig):
+    t, toasts = await stall_rig(rig)
+    rig.fake.emit("time-pos", 4000.0)
+    await settle()
+    for _ in range(2):
+        t[0] += 9
+        await rig._check_stall()
+        await settle()
+    t[0] += 9
+    await rig._check_stall()                                          # give up
+    assert toasts == ["STREAM STALLED"] and rig.state()["error"] == "STREAM STALLED"
+    rig.fake.emit("time-pos", 0.0)                                    # late first frames of the second reload
+    rig.fake.emit("time-pos", 1.0)
+    rig.fake.emit("path", None)
+    rig.fake.emit("idle-active", True)
+    await settle()
+    assert rig.state()["error"] == "STREAM STALLED"
+    await rig.stop()
+    assert rig.state()["error"] == "STREAM STALLED"                   # a stop does not hide it either
+    await rig.play(f"youtube:video:{B}", "now", audio=True)           # a new play does
+    assert rig.state()["error"] is None
+
+
+async def test_real_progress_past_the_stall_clears_the_error(rig):
+    t, _ = await stall_rig(rig)
+    rig.fake.emit("time-pos", 4000.0)
+    await settle()
+    for _ in range(3):
+        t[0] += 9
+        await rig._check_stall()
+        await settle()
+    assert rig.state()["error"]
+    rig.fake.emit("time-pos", 4005.0)
+    await until(lambda: rig.state()["error"] is None)
+
+
+async def test_queueing_while_playing_does_not_reset_the_position(rig):
+    t, _ = await stall_rig(rig)
+    before = rig.now()["position"]
+    await rig.play(f"youtube:video:{C}", "queue", audio=True)
+    assert rig.now()["position"] >= before >= 10
