@@ -114,8 +114,11 @@ class Fake:
         if request.method == "PUT" and request.path == "/v1/me/player" and isinstance(body, dict) and not self.player_status and self.transfer_lands:
             self.routes["/v1/me/player"] = {"device": {"id": body["device_ids"][0], "is_active": True}, "is_playing": body["play"]}   # the transfer lands
         if self.player_status:
-            status, reason = self.player_status.pop(0)
-            return web.json_response({"error": {"status": status, "message": "forced", "reason": reason}}, status=status)
+            status, reason, *message = self.player_status.pop(0)
+            err = {"status": status, "message": message[0] if message else "forced"}
+            if reason:
+                err["reason"] = reason
+            return web.json_response({"error": err}, status=status)
         return web.Response(status=204)
 
     async def api(self, request):
@@ -796,7 +799,7 @@ async def test_transfer_403_needs_reauth_and_404_refreshes_device(fake, env, env
         assert await w.ensure_active("Amber") is True
         assert [c[3]["device_ids"] for c in fake.player_calls] == [["dev1"], ["dev9"]]
         fake.routes["/v1/me/player"] = {"device": {"id": "dev2", "is_active": True}}
-        fake.player_status.append((403, "UNKNOWN"))
+        fake.player_status.append((403, "", "Insufficient client scope"))
         with pytest.raises(sa.NeedsReauth):
             await w.ensure_active("Amber")
         assert w.needs_reauth
@@ -826,6 +829,28 @@ async def test_player_404_refreshes_device_list_once(fake, env, env_file):
         await w.close()
 
 
+def test_reauth_403_classification():
+    assert sa.reauth_403("", "Insufficient client scope") and sa.reauth_403("UNKNOWN", "Insufficient client scope")
+    assert sa.reauth_403("", "Permissions missing")
+    assert not sa.reauth_403("NO_PREV_TRACK", "Player command failed: No previous track")
+    assert not sa.reauth_403("UNKNOWN", "Player command failed: Restriction violated")
+    assert not sa.reauth_403("", "Player command failed: Restriction violated")
+    assert not sa.reauth_403("", "User not registered in the Developer Dashboard")
+
+
+@pytest.mark.asyncio
+async def test_transfer_player_refusal_is_not_reauth(fake, env, env_file):
+    fake.routes["/v1/me/player"] = {"device": {"id": "dev2", "is_active": True}}
+    w = make_web(fake, env, sleeps=[])
+    try:
+        await sign_in(w, fake)
+        fake.player_status.append((403, "UNKNOWN", "Player command failed: Restriction violated"))
+        assert await w.ensure_active("Amber") is False                     # logged, goes on without the transfer
+        assert not w.needs_reauth
+    finally:
+        await w.close()
+
+
 @pytest.mark.asyncio
 async def test_player_403_needs_reauth_and_offset_fallback(fake, env, env_file):
     w = make_web(fake, env)
@@ -834,7 +859,14 @@ async def test_player_403_needs_reauth_and_offset_fallback(fake, env, env_file):
         fake.player_status.append((400, "INVALID"))
         await w.play("Amber", context_uri="spotify:playlist:pl1", offset={"uri": "spotify:track:gone"}, fallback_offset={"position": 7})
         assert [c[3].get("offset") for c in fake.player_calls] == [{"uri": "spotify:track:gone"}, {"position": 7}]
-        fake.player_status.append((403, "UNKNOWN"))
+        for reason, message in (("NO_NEXT_TRACK", "Player command failed: No next track"),
+                                ("UNKNOWN", "Player command failed: Restriction violated"), ("PREMIUM_REQUIRED", "Premium required")):
+            fake.player_status.append((403, reason, message))
+            with pytest.raises(sa.SpotifyApiError) as ei:                  # a player refusal: not a sign-in problem
+                await w.queue("Amber", "spotify:track:t1")
+            assert not isinstance(ei.value, sa.NeedsReauth) and ei.value.status == 403
+        assert not w.needs_reauth
+        fake.player_status.append((403, "", "Insufficient client scope"))
         with pytest.raises(sa.NeedsReauth):
             await w.queue("Amber", "spotify:track:t1")
         assert w.needs_reauth                         # remembered until the next sign-in

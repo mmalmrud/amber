@@ -1176,7 +1176,7 @@ class Controller:
 
     async def _web_player(self, label: str, call: Callable[[SpotifyWeb, str], Any]) -> tuple[bool, bool]:
         """Run a Web API player call on the Soloist device. Returns (done, needs_reauth); done=False means the caller must fall back
-        to Soloist commands (not signed in, missing scope, 403, or any other API failure; all logged)."""
+        to Soloist commands (not signed in, missing scope, a player refusal (403 with a reason), or any other API failure; all logged)."""
         web = self.spotify_web
         if not web.signed_in:
             log.info("spotify %s: Web API not signed in, falling back to Soloist", label)

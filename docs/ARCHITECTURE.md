@@ -240,7 +240,7 @@ computes the countdown), `devices` are the paired ones, `playing` = a phone is s
 `title/artist/album`, `duration`, `position` valid at `updated_at` (epoch s, like Spotify), `cover_url: null`, `playing`, plus `device` (name of the connected phone, `null` without one).
 Error states (S5): `services.spotify` = Soloist's websocket is connected, `services.spotify_paired` = Soloist's `auth_state.logged_in` (`null`
 unknown), `services.camilladsp` false = "DSP OFFLINE". `spotify.auth` = `ok | signed_out | expired` (Spotify revoked the refresh token) `| reauth`
-(token lacks the player scopes) `| refresh_failed` (the token endpoint refused a refresh: not offline, not revoked); `spotify.online` = the last Web API request
+(token lacks the player scopes, or a call answered 403 "Insufficient client scope"; player refusals such as NO_NEXT_TRACK are not reauth, see `reauth_403`) `| refresh_failed` (the token endpoint refused a refresh: not offline, not revoked); `spotify.online` = the last Web API request
 reached Spotify (`null`: none yet). `spotify.engine` (backend/engine.py) is read from `install-state.json` section `soloist` (and `soloist --version` when it has
 no expiry) every 10 min in a thread: `days_left` is whole days from `expires` (negative = expired), `warn` = `expiring` (< 14 days) | `check_failed` (the last
 update run failed, `check_ok: false`, or none ran for 21 days) | `null`. `soloist_update` and the installer step write `checked`, `check_ok`, `check_error`.

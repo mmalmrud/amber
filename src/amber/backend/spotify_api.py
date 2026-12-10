@@ -66,7 +66,19 @@ class NotSignedIn(SpotifyApiError):
 
 
 class NeedsReauth(SpotifyApiError):
-    """A player call was refused (403) or the stored token lacks a player scope: the user must sign in again."""
+    """The token lacks a scope (403 "Insufficient client scope", see reauth_403) or a player scope: the user must sign in again."""
+
+
+def reauth_403(reason: str, message: str) -> bool:
+    """Whether a 403 means "sign in again". Player refusals are 403s too and carry a reason code (NO_NEXT_TRACK,
+    ALREADY_PAUSED, PREMIUM_REQUIRED, ...) or "Player command failed: ..." (often with reason UNKNOWN, e.g. Restriction
+    violated): signing in again does not help those. A missing scope says so in the message, without a reason."""
+    m = (message or "").lower()
+    if "scope" in m:
+        return True
+    if reason or m.startswith("player command failed") or "not registered" in m:
+        return False
+    return True
 
 
 # ---------------------------------------------------------------- PKCE (RFC 7636)
@@ -585,7 +597,7 @@ class SpotifyWeb:
             err = err if isinstance(err, dict) else {}
             msg, reason = err.get("message") or "", err.get("reason") or ""
             log.info("spotify api: %s %s -> %s %s %s", method, name, status, reason, msg)
-            cls = NeedsReauth if status == 403 else SpotifyApiError
+            cls = NeedsReauth if status == 403 and reauth_403(reason, msg) else SpotifyApiError
             e = cls(f"Spotify API {name} failed ({status}) {reason or msg}".strip(), status)
             e.reason = reason
             raise e
@@ -604,7 +616,8 @@ class SpotifyWeb:
 
     async def _on_device(self, device_name: str, call: Callable[[str], Any]) -> Any:
         """Run `call(device_id)` for the Soloist device; a 404 (device gone/not listed) refreshes the device list once and retries.
-        403 (or a token without the player scopes) raises NeedsReauth."""
+        A missing scope (403, see reauth_403, or a token without the player scopes) raises NeedsReauth; other 403s
+        (player refusals) raise SpotifyApiError."""
         if not self.signed_in:
             raise NotSignedIn("not signed in to Spotify")
         if not self.has_scopes(*PLAYER_SCOPES):
@@ -643,7 +656,7 @@ class SpotifyWeb:
         until it shows as active. `play` True also resumes/starts playback on it, False keeps the paused/playing state of the transfer.
         Returns True when a transfer was made. Only done when ANOTHER device is active: with none active there is nothing to transfer
         (Spotify answers a transfer 500) and a play call with device_id starts it on Amber anyway. Errors as in _on_device, except that
-        a failing state check or transfer (not 403/404) is logged and the caller goes on without it."""
+        a failing state check or transfer (other than a missing scope, or a 404 during the transfer) is logged and the caller goes on without it."""
         async def call(did: str) -> bool:
             try:
                 active = await self._active_device()
@@ -652,8 +665,6 @@ class SpotifyWeb:
             except NeedsReauth:
                 raise
             except SpotifyApiError as e:
-                if e.status == 403:
-                    raise NeedsReauth(str(e), 403) from e
                 log.info("spotify: cannot read the player state (%s); not taking over", e)
                 return False
             log.info("spotify: %r is not the active device: transferring playback (play=%s)", device_name, play)
@@ -665,7 +676,7 @@ class SpotifyWeb:
                 try:
                     await self._send("PUT", "transfer", "/me/player", None, {"device_ids": [did], "play": play})
                 except SpotifyApiError as e:
-                    if isinstance(e, NeedsReauth) or e.status in (403, 404):
+                    if isinstance(e, NeedsReauth) or e.status == 404:
                         raise
                     log.warning("spotify: transfer failed (%s); going on without it", e)
                     return False
@@ -675,7 +686,7 @@ class SpotifyWeb:
                         if await self._is_active(did):
                             break
                     except SpotifyApiError as e:
-                        if isinstance(e, NeedsReauth) or e.status == 403:
+                        if isinstance(e, NeedsReauth):
                             raise
                 else:
                     log.info("spotify: %r not reported active after %.1fs, going on", device_name, TRANSFER_POLLS * TRANSFER_POLL_S)
