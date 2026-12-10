@@ -4,6 +4,7 @@ import { h } from '../dom.js';
 import { settingRow, segmented } from '../controls.js';
 import { subhead } from './dsp.js';
 import { createOutputs, outputsSummary } from './outputs.js';
+import { createUpdate, isUpdate } from './update.js';
 
 const DISPLAY_KEYS = ['display.brightness', 'display.glow', 'display.scanlines', 'display.motion'];
 const col = (title, rows) => h('div', {}, h('div', { class: 'lab' }, title), h('div', { class: 'stack' }, rows));
@@ -13,6 +14,7 @@ function menu(ctx, items) {
   const entries = [
     ['ROOM CORRECTION', 'WIZARD', 'room'], ['OUTPUT MODE', s.output.label, 'output'], ['OUTPUTS', outputsSummary(), 'outputs'], ['AUDIO SETTINGS', 'FORMAT · LIMITS', 'audio'],
     ['DISPLAY & IDLE', 'GLOW · TIMERS', 'display'], ['NETWORK', 'WI-FI', 'network'],
+    ['UPDATE', updateSummary(s.update), 'update'],
     ['POWER DOWN', '', 'poweroff'],
   ];
   const rows = entries.map(([name, sub, to]) => {
@@ -21,6 +23,9 @@ function menu(ctx, items) {
     items.push({ el: r, kind: 'press', activate: go }); return r;
   });
   return h('div', { class: 'stack scroll sysmenu' }, rows);
+}
+function updateSummary(u) {
+  return { available: 'AVAILABLE', checking: 'CHECKING', applying: 'INSTALLING', failed: 'FAILED', up_to_date: 'UP TO DATE' }[u?.status] || 'VERSION · AUTO';
 }
 function placeholder(ctx, items, title, msg) {
   return h('div', {}, subhead(ctx, items, title), h('div', { class: 'center' }, h('div', {}, msg), h('div', { class: 'd' }, 'NOT AVAILABLE YET')));
@@ -61,14 +66,15 @@ function poweroff(ctx, items) {
 
 const isOut = sub => sub === 'outputs' || (sub || '').startsWith('out:');
 export function createSys(ctx, route) {
-  const outs = createOutputs(ctx, route);
+  const outs = createOutputs(ctx, route), upd = createUpdate(ctx, route);
   return {
-    sig: () => store.state ? (isOut(route.sub) ? outs.sig() : JSON.stringify([route.sub, store.state.output, store.settings.values, Object.keys(store.settings.schema).length, route.sub ? 0 : outputsSummary()])) : '',
+    sig: () => store.state ? (isOut(route.sub) ? outs.sig() : isUpdate(route.sub) ? upd.sig() : JSON.stringify([route.sub, store.state.output, store.settings.values, Object.keys(store.settings.schema).length, route.sub ? 0 : [outputsSummary(), store.state.update?.status]])) : '',
     sheetOpen: outs.sheetOpen, back: outs.back, leave: outs.leave,
-    parent: sub => (isOut(sub) ? outs.parent(sub) : null),          // BACK from OUTPUTS sub-screens goes one level up
+    parent: sub => (isOut(sub) ? outs.parent(sub) : sub?.startsWith('update:') ? 'update' : null),          // BACK from OUTPUTS sub-screens goes one level up
     build(items) {
       if (!store.state) return h('div');
       if (isOut(route.sub)) return outs.build(items);
+      if (isUpdate(route.sub)) return upd.build(items);
       switch (route.sub) {
         case 'room': return placeholder(ctx, items, 'SYS / ROOM CORRECTION', 'ROOM CORRECTION WIZARD · MILESTONE 5');
         case 'network': return placeholder(ctx, items, 'SYS / NETWORK', 'WI-FI SETTINGS');

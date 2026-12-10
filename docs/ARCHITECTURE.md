@@ -205,6 +205,10 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
 | `app.home` | | hide the keyboard, focus the shell window (encoder long-press does the same; also closes the sign-in window's focus) |
 | `osk.show` / `osk.hide` / `osk.toggle` | | on-screen keyboard (squeekboard) |
 | `system.poweroff` | `{confirm:true}` | mute, stop, `systemctl poweroff` |
+| `system.reboot` | | same steps as poweroff, then `systemctl reboot` (login1, polkit rule `50-amber-power.rules`); the shell asks first (SYS > UPDATE > REBOOT) |
+| `system.restart` | | reply and toast first, then (0.5 s later) the backend stops itself with SIGTERM; `amber-backend.service` has `Restart=always`, so systemd brings it back (a plain `on-failure` would not restart a clean exit). The shell reconnects |
+| `update.check` | | `git fetch` + compare with the tracked upstream; result `{current, available, behind, checked_at}`; offline or no upstream: state `update.status` becomes `failed` with `error` (the command still replies ok) |
+| `update.apply` | | only when `update.status` is `available`: starts `amber-update.service` (`systemctl start --no-block`, polkit rule `53-amber-update.rules`, that one unit and verb only) and returns at once; see "Updates" |
 
 ### State snapshot
 
@@ -226,6 +230,8 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
   "bluetooth": {"available":false,"pairing":{"active":false,"until":null},
                 "devices":[{"addr":"AA:BB:CC:00:11:22","name":"Phone","paired":true,"connected":false,"trusted":true}],
                 "connected":false,"playing":false},
+  "update": {"status":"idle","current":"a44826f","current_date":"2026-12-09","available":null,"behind":0,
+             "last_checked":null,"error":null},
   "devices": [{"id":"alsa:sndrpihifiberry","name":"HiFiBerry DAC8x","card_id":"sndrpihifiberry","channels":8,
                "rates":[44100,48000],"formats":["S32_LE"],"connected":false,"role":"primary","kind":"platform",
                "capture":false,"outputs":["mains","vu","sub","headphones"]}],
@@ -723,6 +729,33 @@ reference, which cancels the analog path) with `camilla_gen.response_db`, the re
 - **Mock mode**: `?mock=1&source=spotify` has a fake queue with all three groups (`&queue=empty`: empty), `queue.jump` works in the mock,
   `browse.play` next/queue appends to it; calls are recorded in `window.amberMock.dev.queueCalls`. Tests: `tests/backend/test_queue.py`, `tests/shell/test_shell_queue.py`
   (`AMBER_S4_SHOTS=<dir>` keeps 960x544 screenshots).
+
+## Updates (SYS > UPDATE)
+
+`src/amber/backend/updates.py` (`UpdateService`, `MockUpdates` under `--mock-hw`; `ctrl.updates`, its task started by `Controller.start`).
+State `update` = `{status, current, current_date, available, behind, last_checked, error}`; `status` is `idle` (never checked) `| checking | up_to_date |
+available | applying | failed`. `current` is the short sha of HEAD (`current_date` its commit date), `available` the short sha of the upstream when `behind` > 0,
+`last_checked` epoch s of the last successful check, `error` the reason of a `failed` (offline, no upstream, unit failure with the hint `journalctl -u amber-update.service`).
+- **Check**: `git fetch` (60 s timeout), then `rev-list --count HEAD..@{u}`. Offline, not a git checkout or no upstream branch is `failed` with a text, never an exception.
+- **Apply**: `systemctl start --no-block amber-update.service`. The unit (`system/etc/systemd/system/amber-update.service`, oneshot, `User=<login user>`,
+  `WorkingDirectory=<clone>`) runs `git pull --ff-only && ./install.sh --yes --no-reboot-prompt`, i.e. exactly the manual update; the installer uses sudo for its system
+  steps (it needs the login user's passwordless sudo, as on Raspberry Pi OS) and restarts `amber-backend.service` itself when the version changed, so the update
+  must not be a child of the backend: that is why it is its own unit. The installer never enables or restarts `amber-update.service`
+  (`ONESHOT_UNITS` in `installer/system_files.py`). Polkit rule `53-amber-update.rules` lets the login user start that unit (`manage-units`, `unit == amber-update.service`,
+  `verb == start`), nothing else.
+- **Result**: while `applying` the backend polls `systemctl show` of the unit every 3 s; a failed unit (`ActiveState=failed` or `Result` not success) becomes
+  `failed` (`exit N`, journal hint). Because the installer restarts the backend, `resume()` at start repeats that look: unit still running = `applying`, unit failed = `failed`.
+  After a successful update the new backend has a new `version`, so the shell reloads itself. A failed update is sticky on purpose: it is shown again after every backend start until a successful
+  CHECK FOR UPDATES (which also runs `systemctl reset-failed amber-update.service`, allowed by the same polkit rule) or a new apply. `inactive` only counts as finished once the unit's
+  `InvocationID` differs from the one before the start (or it was seen running); a unit that never starts within 60 s is `failed`. The unit first runs `sudo -n true`: the installer
+  refuses to run as root and calls sudo itself, so the login user needs passwordless sudo (Raspberry Pi OS default); without it the update fails with that message in the journal.
+- **Automatic updates** (`system.auto_update`, default false, live): `auto_step()` every 60 s: with the setting on, check 300 s after the first look (after start) and then every 24 h;
+  when `available` and `Controller.is_playing()` is false (nothing playing, no audio in the last seconds), apply. While something plays it only stays `available` and is applied at
+  the first quiet minute. A `failed` status is not retried until the next daily check. Times, `run`, `wall`, `sleep` are constructor arguments (tests).
+- **Shell**: `screens/update.js` (route `sys` / `update`, confirm pages `update:now`, `update:reboot`, `update:restart`): installed version, last check, status line, the
+  AUTOMATIC UPDATES row, CHECK FOR UPDATES, UPDATE NOW (enabled only when `available`; confirm: playback stops and the panel reloads), and a SYSTEM section with REBOOT and
+  RESTART BACKEND (each with a confirm page). Mock: `?update=available|offline|fail`; `amberMock.dev.updateCalls` / `systemCalls`.
+- **Settings**: `system.auto_update` (bool, ui, live).
 
 ## Error and empty states (milestone S5)
 
