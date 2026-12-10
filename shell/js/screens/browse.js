@@ -18,10 +18,17 @@ const srcOf = uri => String(uri || '').split(':', 1)[0];
 const IN_CONTEXT = /^(spotify:(album|playlist):[A-Za-z0-9]+|nas:(album|dir|dlna):.+)$/;
 const DETAIL = /^(spotify:(album|playlist|artist):|nas:(album|artist|dir|dlna):)/;
 const ALL = { 'spotify:recent': 'RECENT', 'spotify:playlists': 'PLAYLISTS', 'spotify:saved_albums': 'SAVED ALBUMS' };   // home section -> full list
+const MAX_REVERSE = 1000;                                   // rows: a longer list is not loaded whole to be reversed
+// REVERSE is remembered per list kind ("spotify:playlist", "nas:dir", ...) in localStorage, not per list.
+const revKey = path => String(path || '').split(':').slice(0, 2).join(':');
+const revGet = path => { try { return !!JSON.parse(localStorage.getItem('amber.reverse') || '{}')[revKey(path)]; } catch { return false; } };
+function revSet(path, on) {
+  try { const m = JSON.parse(localStorage.getItem('amber.reverse') || '{}'); if (on) m[revKey(path)] = true; else delete m[revKey(path)]; localStorage.setItem('amber.reverse', JSON.stringify(m)); } catch { /* private mode */ }
+}
 const covers = new Map();                                   // "url|g" -> dithered canvas (so re-rendered lists do not reload)
 
 export function createBrowse(ctx) {
-  let stack = [], serial = 0, cur = null, focusItems = [], root = null, list = null, crumbEl = null, input = null, sheet = null, obs = null, more = null;
+  let stack = [], serial = 0, cur = null, focusItems = [], root = null, list = null, crumbEl = null, input = null, revBtn = null, sheet = null, obs = null, more = null;
   let searchTimer = 0, searchToken = 0;
   const api = { build, update, sig, back, openRoot, open, search, sheetOpen: () => !!sheet, get stack() { return stack; } };
   ctx.browse = api;
@@ -39,12 +46,12 @@ export function createBrowse(ctx) {
     if (!caps?.ready) return toast(`${(caps?.name || source).toUpperCase()} NOT CONFIGURED`);
     if (stack.length && (stack[0].source || srcOf(stack[0].path)) === source) return show(stack.at(-1));          // resume where we left
     // YOUTUBE has no library to browse: its root is the search
-    stack = [caps.search ? frame({ kind: 'search', source, q: '', groups: null, recent: [], label: 'SEARCH' }) : frame({ kind: 'page', path: caps.root, label: caps.name })];
+    stack = [caps.search ? frame({ kind: 'search', source, q: '', groups: null, recent: [], label: 'SEARCH' }) : frame({ kind: 'page', path: caps.root, label: caps.name, rev: revGet(caps.root) })];
     show(stack[0]);
   }
   function open(item) {
     leave();
-    const f = frame({ kind: 'page', path: item.uri, label: item.name });
+    const f = frame({ kind: 'page', path: item.uri, label: item.name, rev: revGet(item.uri) });
     stack.push(f); show(f);
   }
   function search(source = 'spotify') {
@@ -94,7 +101,8 @@ export function createBrowse(ctx) {
       if (!cur.q && !cur.autofocused) { cur.autofocused = true; setTimeout(() => input?.isConnected && input.focus(), 60); }
     } else {
       crumbEl = h('div', { class: 'crumb' }, crumbText());
-      head = h('div', { class: 'bhead' }, back, crumbEl,
+      revBtn = h('button', { class: 'btn big brev', 'data-act': 'reverse', onclick: () => toggleRev(cur), hidden: true }, 'REVERSE');
+      head = h('div', { class: 'bhead' }, back, crumbEl, revBtn,
         h('button', { class: 'btn big', onclick: () => api.search(srcOf(cur.path)) }, 'SEARCH'));
     }
     root = h('div', { class: 'br' }, head, list);
@@ -124,8 +132,24 @@ export function createBrowse(ctx) {
       f.loaded = true;
     } catch (e) {
       f.error = String(e.message || e); f.signin = /not signed in/i.test(f.error); f.loaded = true;
-    } finally { f.loading = false; if (f === cur) { if (crumbEl && f.title) crumbEl.textContent = crumbText(); renderBody(); } }
+    } finally {
+      f.loading = false;
+      if (f.rev && f.next != null && !f.error) {                        // REVERSE needs the whole list: keep loading pages (capped)
+        if (f.items.length >= MAX_REVERSE) { f.rev = false; revSet(f.path, false); if (f === cur) toast('LIST TOO LONG TO REVERSE'); }
+        else queueMicrotask(() => load(f, true));
+      }
+      if (f === cur) { if (crumbEl && f.title) crumbEl.textContent = crumbText(); renderBody(); }
+    }
   }
+  // REVERSE: the order is flipped in the shell over the whole list. The backend pages (50 Spotify / 100 NAS rows) cannot be sorted from the end,
+  // so the remaining pages are loaded first (up to MAX_REVERSE rows) and the list shows LOADING... meanwhile.
+  function toggleRev(f) {
+    f.rev = !f.rev; revSet(f.path, f.rev);
+    if (list) { list.scrollTop = 0; f.scroll = 0; f.idx = 0; }
+    if (f.rev && f.next != null && !f.loading && !f.error) load(f, true);
+    renderBody(); if (list) focus.setIndex(0);
+  }
+  const reversible = f => f.kind === 'page' && !f.sections && !f.signin && f.items.length > 1;
 
   function runSearch(q, now) {
     const f = cur; if (!f || f.kind !== 'search') return;
@@ -243,6 +267,7 @@ export function createBrowse(ctx) {
     if (f.kind === 'search') searchBody(f, kids); else pageBody(f, kids);
     list.replaceChildren(...kids);
     list.scrollTop = keep;
+    if (revBtn) { revBtn.hidden = !reversible(f); revBtn.classList.toggle('on', !!f.rev); }
     if (sheet) return;                                        // the action sheet owns the encoder until it closes (closeSheet restores)
     focus.set(focusItems); focus.setIndex(keepIdx); ctx.syncInput?.();
   }
@@ -263,11 +288,13 @@ export function createBrowse(ctx) {
       }
       if (f.loaded && !shown && !f.signin && !f.error) kids.push(note('NOTHING HERE YET', 'd'));
     } else {
-      f.items.forEach((it, i) => kids.push(rowEl(it, f, i)));
+      const n = f.items.length, wait = f.rev && f.next != null && !f.error;       // reversed: only once the whole list is here
+      if (!wait) f.items.forEach((it, i) => { const k = f.rev ? n - 1 - i : i; kids.push(rowEl(f.items[k], f, k)); });
+      else if (!f.loading) kids.push(note('LOADING...', 'd'));
     }
     const unavail = f.loaded && !f.items.length && !f.sections && (f.unavailable || []).length && !f.error;
     kids.push(...status(f, f.loaded && !f.items.length && !f.sections ? (unavail ? 'NOT AVAILABLE FOR THIS ACCOUNT' : 'NOTHING HERE') : null, banner));
-    if (f.next != null && !f.error) { const s = h('div', { class: 'sentinel' }); kids.push(s); more.observe(s); }
+    if (f.next != null && !f.error && !f.rev) { const s = h('div', { class: 'sentinel' }); kids.push(s); more.observe(s); }
   }
 
   function detail(f) {

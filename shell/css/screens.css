@@ -278,3 +278,21 @@
 .rcfile{display:flex;gap:8px}
 .rcfile .row{flex:1}
 .note.bad{color:var(--a)}
+
+/* SCROLL BAR (shell/js/scrollbar.js): 28 px touch strip at the list's right edge, 10 px amber track, thumb >= 56 px; the list keeps the strip free */
+.hasbar{position:relative}
+#view>.hasbar{position:absolute}
+.blist{padding-right:28px}
+.sbar{position:absolute;width:28px;z-index:3;touch-action:none;cursor:pointer}
+.sbar.thin{width:24px}      /* screens with 24 px side padding (SYS, DSP, ...): the strip fits inside it */
+.sbar[hidden]{display:none}
+.sbtrack{position:absolute;right:9px;top:4px;bottom:4px;width:2px;background:var(--b)}
+.sbthumb{position:absolute;right:4px;top:0;width:12px;background:#000;border:2px solid var(--d);box-sizing:border-box;margin-top:0}
+.sbar.drag .sbthumb{background:var(--a);border-color:var(--a)}
+.sbbub{position:absolute;right:36px;top:0;width:64px;height:64px;line-height:60px;text-align:center;font-size:40px;background:#000;border:2px solid var(--a);box-sizing:border-box;display:none;pointer-events:none}
+.sbar.drag .sbbub{display:block}
+.sbbub[hidden]{display:none!important}
+
+/* LONG LISTS: REVERSE toggle in the browse header */
+.bhead .brev{min-width:0;width:152px;height:64px;font-size:26px;padding:0;flex:none}
+.bhead .brev[hidden]{display:none}

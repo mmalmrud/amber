@@ -13,6 +13,7 @@ import { createSys } from './screens/sys.js';
 import { createBrowse } from './screens/browse.js';
 import { createQueue } from './screens/queue.js';
 import { createBluetooth } from './screens/bluetooth.js';
+import { attachBars } from './scrollbar.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -68,6 +69,7 @@ function render(force) {
   lastSig = sig;
   const items = [], el = v.build(items), view = $('view');
   if (view.firstChild !== el) view.replaceChildren(el);
+  attachBars(el);
   v.update?.();
   focus.set(items); input.sync();
 }
