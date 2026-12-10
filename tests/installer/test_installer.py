@@ -307,6 +307,27 @@ def test_generated_config_change_marks_camilladsp(env, capsys):
     assert restarts == ["camilladsp.service"]
 
 
+def test_second_install_does_not_regenerate_or_restart_camilladsp(env, capsys):
+    run(env.make(), capsys)
+    active = env.data / "generated/active.yml"
+    active.write_text("# the running backend rewrote this with its extra-output blocks\n")   # differs from the installer's own render
+    mark = len(env.runner.log)
+    rc, out = run(env.make(), capsys)
+    assert rc == 0 and "generated" not in out
+    assert active.read_text().startswith("# the running backend")
+    assert not [c for c in env.runner.log[mark:] if c[:2] == ["systemctl", "restart"] and c[-1] == "camilladsp.service"]
+
+
+def test_changed_settings_regenerate_camilladsp_configs(env, capsys):
+    run(env.make(), capsys)
+    env.settings.test_output = True                    # changes settings.effective()
+    (env.data / "generated/active.yml").unlink()       # FakeGen only writes a missing file
+    mark = len(env.runner.log)
+    rc, out = run(env.make(), capsys)
+    assert "generated 1 CamillaDSP config" in out
+    assert [c[-1] for c in env.runner.log[mark:] if c[:2] == ["systemctl", "restart"]] == ["camilladsp.service"]
+
+
 def test_state_file_and_pending_reboot_survive_rerun(env, capsys, tmp_path):
     run(env.make(), capsys)
     state = json.loads((env.data / "install-state.json").read_text())
