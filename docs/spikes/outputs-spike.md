@@ -407,3 +407,33 @@ Fabric. With extras mapped to a connected card the main instance writes ALL chan
 plays it on its card. No `timer_source`, no `multi` against hardware. The switch costs one device reopen (about 1 s, muted) and happens only
 while an extra output is mapped to a connected card; without extras the main plays straight to the primary exactly as before. The price is about
 78 ms of extra latency on all outputs while extras run and the primary depending on its bridge process for as long as extras run.
+
+## 10. Deployed fabric: verification on the Pi (2026-12-10)
+
+Deploy of `d6064af` (then `4f6987c`, `b0ba355`): 670 tests passed, 1 skipped on the Pi. With no extras mapped `data/generated/active.yml` stayed
+byte-identical (md5 `db7310ec...`, playback `hdmi:CARD=vc4hdmi0,DEV=0`), `snd-aloop` came up with `index=10,11 id=Loopback,Loopback2 pcm_substreams=1,5`
+(card 10 unchanged), no bridge unit ran. The second deploy found the module already right and did not reload it (a Y/N readback bug in the
+convergence check was fixed in `b0ba355`).
+
+Mapping `rear` = CODEC (`outputs.set_extra`): main renders `amber_multi_2_1` (4 channels: HDMI test pair + the CODEC pair), two bridges start
+(`alsa-sndrpihifiberry`, `usb-08bb-2902-usb1-1-2`), both `running`, S16LE, 44100, no resampler.
+
+Soak: 23 min, main volume -40 dB, **silence** (no player running, so the legs carried digital zeros; nothing audible, no quiet-material test).
+- Both cards `RUNNING`, hw_ptr advancing throughout (HDMI and CODEC within ~1.7k frames of each other).
+- Bridges: 0 xruns, 0 restarts, 0 journal warnings. Buffer levels flat (HDMI bridge 1009-1236, CODEC 915-1161; no creep, the 35 ppm drift of the
+  `timer_source` variant is gone), rate_adjust 0.99988-1.00007.
+- CPU: main CamillaDSP 2.2 %, bridges 1.0 % and 0.7 % of one core; bridge `load` 0.02.
+
+**Open finding: the main instance underruns on its playback about once every 3-4 minutes** (`PB: Prepare playback after buffer underrun`; 6 in 23
+min, with SCHED_OTHER; 3 in 9 min after forcing SCHED_FIFO 40 on all threads of all three processes, so it is not scheduling latency). Without
+extras the same Pi had none over the 6 h it ran idle on Dec 9 after start-up (only a start-up burst, 15:47 to 16:36). Same rate as the throwaway
+fabric (127 in 6.5 h). CamillaDSP recovers by itself in one period; the bridges never saw it. It is inherent to the main's capture
+(`Loopback`, jiffies) and playback (`Loopback2`, jiffies) being two free-running timers; whether it is audible with music playing, and whether a
+larger main chunk/queue or `Loopback2` period removes it, still has to be listened for and measured. Extras are therefore opt-in per mapping, and
+the master switch `outputs.extra_enabled` turns the fabric off completely.
+
+Unplug (simulated by `systemctl stop` of the CODEC bridge, not a real unplug): its state went to `error`, the primary bridge and the main kept
+running, and the manager restarted the unit after 3 polls (~12 s; this case, a unit stopped from outside, was added in `4f6987c`). With a real
+unplug the hot-plug scan stops that bridge and drops the block at the next idle moment.
+
+`outputs.remove_extra rear`: the main went back to the direct HDMI output, both bridge units stopped, `active.yml` md5 back to `db7310ec...`.
