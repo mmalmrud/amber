@@ -153,6 +153,7 @@ for numbers, `label` for display. `data/settings.json` = `{"schema_version": N, 
 - `GET /api/settings` -> `{"schema": ..., "values": <effective>}`.
 - `GET /api/dsp-stats` -> `{sent, skipped, restarts, ducks, last_ms}`: counters of the DSP apply strategy since backend start (verification aid).
 - `GET /ws` websocket, JSON messages.
+- `GET /nas/art?s=<server id>&u=<ref>` cover art of a NAS track (MPD `albumart`, then `readpicture`; DLNA: the item's `albumArtURI`, only from the server's own host), 404 without a picture.
 - `GET/POST /cal` only while a calibration-upload window is open (milestone 5; stub now).
 
 ### WebSocket protocol
@@ -181,13 +182,21 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `spotify.play` | `{uri}` | `spotify:track|album|playlist|episode:<id>` via Soloist; selects source `spotify` (for browse screens) |
 | `spotify.auth_status` / `spotify.login` / `spotify.logout` | | Web API account: `{signed_in, display_name, scopes, unavailable, endpoints}`; login opens the sign-in window on the panel; logout deletes the token file |
 | `browse.open` | `{path, offset?}` | shared browser page `{title, items, next_offset, sections?, header?, unavailable?}`, see Browse below |
-| `browse.search` | `{q, source: spotify\|nas, types?, offset?}` | same Page shape |
+| `browse.search` | `{q, source: spotify\|nas, types?, offset?}` | same Page shape (NAS: MPD `search` over the mounts + ContentDirectory `Search`) |
 | `browse.play` | `{path or uri, action?: now\|next\|queue\|from_here, shuffle?: bool, from_item_id?, index?}` | Spotify, see "Browse UI and queues (S3)": `now` = Soloist `play {uri}` (+ `set_shuffle` when `shuffle` is given); `next`/`queue` = `add_to_queue` (tracks; albums/playlists add their tracks, first 50; result `{added, capped}`); `from_here` = play the context `path`, skip to track `from_item_id` (`index` = its position), result `{mode: context\|alone}`. Without `action`, `from_item_id` alone plays that track |
 | `browse.recent_queries` | `{add?: q, clear?: true}` | the last 8 search queries, newest first (kept in `state.json`); `add` drops an entry the new one extends |
 | `queue.get` | `{source?}` | the Queue payload of `source` (default: the current source), see "Queue screen (S4)" |
 | `queue.jump` / `queue.remove` | `{index or id, source?}` | by position in `upcoming` or by item id; "not supported for Spotify" where the capability is false |
 | `queue.move` | `{from, to, source?}` | indexes in `upcoming` |
-| `queue.clear` | `{source?}` | |
+| `queue.clear` | `{source?}` | NAS: removes what comes after the playing song |
+| `queue.shuffle` | `{on: bool, source?}` | NAS (MPD `random`) |
+| `queue.repeat` | `{mode: off\|all\|one, source?}` | NAS (MPD `repeat` + `single`) |
+| `nas.discover` | `{type: smb\|nfs\|dlna}` | find servers: `avahi-browse -rtp _smb._tcp` / `_nfs._tcp`, SSDP M-SEARCH `MediaServer:1` + device description; result `{servers: [{type, name, host, udn?, location?}], message?}`, also stored in `state.nas.discovered` |
+| `nas.shares` | `{type: smb\|nfs, host, username?, password?}` | the shares (`smbclient -L -g`, password in the environment, not argv) or exports (`showmount -e`) for the picker |
+| `nas.test` | `{type, host, share\|path\|udn+location, username?, password?, name?}` | check before saving (smbclient opens the share / the export is listed / the DLNA description answers); never touches the registry. Result `{ok, message}` or an error text |
+| `nas.add` | same fields | validates, stores the record (`data/nas.json`) and the password (`data/secrets/nas.json`), mounts the share in MPD and starts a scan; result `{id}` |
+| `nas.remove` | `{id}` | unmounts, deletes the record and the password |
+| `nas.rescan` | `{id?}` | `update nas-<id>` for one or all servers (DLNA: re-check); result `{started}` |
 | `source.select` | `{source}` | `nas` / `spotify` / `bluetooth` / `youtube`; leaving `spotify` pauses Soloist, leaving `bluetooth` pauses the phone over AVRCP (see "Bluetooth source") |
 | `bt.pair_start` | `{seconds?}` (5..600, default `bluetooth.pair_window_s`) | open the pairing window (Discoverable + Pairable); result `{until}` (epoch s); again = restart the window |
 | `bt.pair_cancel` | | close the window |
@@ -226,6 +235,8 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
   "bluetooth": {"available":false,"pairing":{"active":false,"until":null},
                 "devices":[{"addr":"AA:BB:CC:00:11:22","name":"Phone","paired":true,"connected":false,"trusted":true}],
                 "connected":false,"playing":false},
+  "nas": {"servers":[{"id":"fileserver","name":"Fileserver","type":"smb","host":"nas.lan","detail":"Music","status":"ok"}],
+          "scanning":false,"discovering":false,"discovered":[]},
   "devices": [{"id":"alsa:sndrpihifiberry","name":"HiFiBerry DAC8x","card_id":"sndrpihifiberry","channels":8,
                "rates":[44100,48000],"formats":["S32_LE"],"connected":false,"role":"primary","kind":"platform",
                "capture":false,"outputs":["mains","vu","sub","headphones"]}],
@@ -636,27 +647,27 @@ reference, which cancels the analog path) with `camilla_gen.response_db`, the re
 - **Browse layer** `backend/browse.py`: provider interface `browse(path, offset)` / `search(q, types, offset)` returning Pages of
   Items (`id, uri, type, name, subtitle, image, duration_ms, browsable, playable`). Paths are namespaced (`spotify:home`,
   `spotify:playlist:<id>`, `spotify:album:<id>`, `spotify:artist:<id>`, `spotify:saved_tracks|saved_albums|artists|recent|playlists`,
-  `spotify:search?q=&types=`). `SpotifyProvider` is built on `SpotifyWeb`; `NasProvider` is a stub for S3 (MPD, `nas:*` paths).
+  `spotify:search?q=&types=`). `SpotifyProvider` is built on `SpotifyWeb`; `NasProvider` (`nas_browse.py`) serves the `nas:*` paths, see "NAS design".
 
 
 ## Browse UI and queues (milestone S3)
 
 - **One browser, one queue per source.** The shell's BROWSE screen (route `browse`, under the SRC tab) and its search are the same
   for every source; what differs is the queue. Spotify's queue is Spotify's own Connect queue (Soloist, shared with phones); NAS
-  will use the MPD queue. There is no mixed queue. The action sheet only offers what the source supports (`CAPS` in
+  uses the MPD queue. There is no mixed queue. The action sheet only offers what the source supports (`CAPS` in
   `shell/js/screens/browse.js`): Spotify has PLAY NOW, PLAY NEXT, ADD TO QUEUE, PLAY FROM HERE (tracks inside an album/playlist) and,
-  for albums/playlists/artists, SHUFFLE. Remove and reorder do not exist for Spotify (no API) and are hidden; NAS will set `edit: true`.
-- **Shell.** `SRC > SPOTIFY` selects the source and opens `spotify:home`; the NAS row is greyed ("NAS NOT CONFIGURED").
+  for albums/playlists/artists, SHUFFLE. Remove and reorder do not exist for Spotify (no API) and are hidden; NAS sets `edit: true`.
+- **Shell.** `SRC > SPOTIFY` selects the source and opens `spotify:home`; the NAS row is greyed ("NAS NOT CONFIGURED") until a server is configured, then it opens the NAS browser (`nas:home`).
   SRC rows: a `.srow` container (carries the row border, amber when active) holds the source button and, for NAS, SPOTIFY and BLUETOOTH, a 96x64 EDIT
   button at the right edge (YOUTUBE has none). EDIT opens `ctx.go('src', id)`: SRC / SPOTIFY SETTINGS, SRC / BLUETOOTH SETTINGS or SRC / NAS SETTINGS
-  (a placeholder); BACK, Backspace and encoder long-press return to the SRC list. Encoder focus order: row, its EDIT, next row. SYS has six rows
+  (the server list and the ADD NAS flow, `screens/nas.js`); BACK, Backspace and encoder long-press return to the SRC list. Encoder focus order: row, its EDIT, next row. SYS has six rows
   (no SPOTIFY / BLUETOOTH). Header: BACK
   (64 px high), breadcrumb (`SPOTIFY › PLAYLISTS › CHILL`), SEARCH. Rows are 72 px: 56 px dithered cover (lazy, `IntersectionObserver`,
   `ditherCover` in `dither.js`), name, dim subtitle, chevron (browsable) or duration (track). Home shows 5 rows per section and a
   SEE ALL row; infinite scroll requests `next_offset` near the end. Album/playlist/artist pages start with a detail header (cover,
   PLAY, SHUFFLE). Tap a browsable row = drill in; tap a track = action sheet; long-press (500 ms) any playable row = action sheet.
   Encoder (via `input.grab`): rotate = highlight (auto-scroll), push = open / open the sheet, long-press = close the sheet, else back one
-  level, from the root home. Search: field (on-screen keyboard on focus), 400 ms debounce, SPOTIFY | NAS toggle (NAS greyed), groups
+  level, from the root home. Search: field (on-screen keyboard on focus), 400 ms debounce, SPOTIFY | NAS toggle (NAS greyed until a server is configured), groups
   TRACKS/ALBUMS/ARTISTS/PLAYLISTS (10 each) with MORE per group (`types:[t]`, offset paging), recent queries when the field is empty.
   States: not signed in = SIGN IN TO SPOTIFY (`spotify.login`; the page loads by itself once `state.spotify.signed_in` flips), error =
   retry row, empty or unavailable sections are hidden. The home Page also carries per-section `path` and a LIBRARY section
@@ -705,9 +716,11 @@ reference, which cancels the analog path) with `camilla_gen.response_db`, the re
   Capabilities `{jump: true, add: true}`; remove/move/clear raise "not supported for Spotify". **Jump** = Web API play with `context_uri` + `offset {uri}`
   for an item with `origin: "context"` when the playing context is an album or playlist (shuffle untouched), never the Soloist fallback (that would restart
   the context); it needs the Web API sign-in. Adding stays `browse.play` (`next`/`queue`).
-- **NAS provider** (`NasQueue`): stub, capabilities all true, empty lists, a note; its actions raise "the NAS queue is not built yet". The MPD version maps
-  `playlistinfo` -> upcoming (origin `queue`), `currentsong` -> current, jump = `playid`, remove = `deleteid`, move = `moveid`, clear = `clear`, and pushes on
-  MPD's `playlist` idle event; the shell needs no change (it renders from `capabilities`, and an editable queue is shown as one UP NEXT list).
+- **NAS provider** (`NasQueue`, `nas_queue.py`): MPD's queue. `current` = `status.song`, `previous` = the last 10 songs before it, `upcoming` = the rest (cap 500,
+  origin `queue`, every row jumpable); jump = `playid`, remove = `deleteid`, move = `moveid` (indexes in `upcoming` + the current position), clear = `delete cur+1:END`
+  (`clear` when nothing plays). The payload also carries `modes: {random, repeat: off|all|one}` and the queue screen shows SHUFFLE / REPEAT buttons when it is present.
+  The controller broadcasts the NAS queue when MPD's playlist version, current song or play modes change while the source is `nas` (`MpdService.queue_sig`,
+  also for changes made from another MPD client).
 - **Shell** (`shell/js/screens/queue.js`, route `que`): a sub-screen of NOW (S5; it was a fifth tab in S4). NOW's bottom control band (anchored to the bottom edge)
   holds prev / play / next (88 x 64), QUEUE (152 x 64) and volume - / value / + (72 x 64); the queue opens from there (`ctx.openQueue()`), or from the VIEW QUEUE
   toast of the browser (any tab), with the NOW tab lit either way. The tab bar is back to four 128 px tabs (NOW SRC DSP SYS). Layout: a 72 px row (64 px BACK,
@@ -735,19 +748,51 @@ reference, which cancels the analog path) with `camilla_gen.response_db`, the re
 - Review fixes (S5): the aiohttp access log is off (it would print the OAuth `code` of `/spotify/callback`); a failing Soloist event handler is logged and the
   connection kept (it used to be dropped without closing the socket); token file writes are serialised and run in a thread; sign-in/pending/cursor caches are bounded.
 
-## NAS design (postponed; `NasProvider` is a stub)
+## NAS design
 
-One `NasProvider` over MPD, whichever way the files are reached. Paths `nas:artists`, `nas:artist:<name>`, `nas:album:<artist>/<album>`,
-`nas:dir:<path>` (folders), search through MPD `search`/`find` (types track/album/artist). Playback uses the MPD queue with full editing
-(`browse.play` actions map to `add`/`addid` + `play`, `play next` = `addid ... position = current+1`, remove = `deleteid`, reorder =
-`moveid`); the action sheet then sets `edit: true` and shows remove/move in the queue view. Three ways to reach the music (pick per
-installation, `nas.mode` setting):
+The NAS source is MPD plus three ways to reach the music, chosen per server (`type`). Code: `backend/nas.py` (registry, secrets, discovery, mounts, art),
+`nas_dlna.py` (SSDP, device description, ContentDirectory SOAP, DIDL-Lite), `nas_browse.py` (`NasProvider`, uri -> tracks), `nas_queue.py` (`NasQueue`, `NasPlayer`),
+`mpd.py` (`MpdService.call`), `mpd_fake.py` (the in-memory MPD behind `MockMpd`).
 
-1. **SMB**: a cifs mount through systemd units (`mnt-nas.mount` + `mnt-nas.automount`, `x-systemd.automount,_netdev,ro`), credentials in
-   `data/secrets/nas-smb.cred` (mode 600, gitignored, `credentials=` option, never logged). MPD `music_directory` points at the mount.
-2. **NFS**: the same with an NFS systemd mount (`mnt-nas.mount`, `type=nfs`, `ro,soft,_netdev`), no credentials.
-3. **DLNA/UPnP**: MPD's `upnp` database plugin discovers the media server; nothing is mounted (browsing follows the server's own
-   tree, so `nas:dir` paths are UPnP container ids and album art comes from the server).
+**SMB and NFS: MPD storage mounts (no root).** `mount nas-<id> smb://[user:pass@]host/share` / `nfs://host/export` makes the share part of MPD's virtual tree,
+`update nas-<id>` scans it (status `updating_db` = `state.nas.scanning`), and browsing, `search`, `find`, `list`, `addid` work over it like over the local library.
+MPD 0.24.4 on the Pi lists the `smbclient` and `nfs` storage plugins, mounts are read only, and nothing needs sudo, polkit, fstab or systemd mount units. The simple
+database needs a `cache_directory` for mounted databases, so `system/home/.config/mpd/mpd.conf` uses a `database { plugin "simple" ... cache_directory }` block (the installer
+creates `~/.config/mpd/cache`). The backend mounts every configured server when it starts and again from its 15 s poll (offline servers are retried every 60 s; MPD forgets
+mounts when it restarts). Errors become the server status (`ok | offline | error` + `error` text; "THIS MPD HAS NO SMB SUPPORT" when MPD answers an unknown storage uri).
+Rejected fallback (only if a future MPD build lacks the plugins): systemd mount units under a fixed directory in `music_directory` plus a polkit rule scoped to those units
+(pattern of `51-amber-bridges.rules`) and a root-readable cifs credentials file; not built.
+Helper programs, all optional at run time: `smbclient` (list shares, check a login; the password goes in `PASSWD`, never on the command line), `showmount -e` (NFS exports),
+`avahi-browse` (discovery). apt packages `smbclient avahi-utils nfs-common` are in `deps/apt.txt`.
 
-Until built, `NasProvider` returns an empty Page with a single "NAS NOT CONFIGURED" section, the SRC row is greyed with that text and
-the search source toggle's NAS button is disabled; `play_uri` refuses `nas:` paths.
+**Credentials.** The SMB password is kept in `data/secrets/nas.json` (`{server id: password}`, mode 600 in a mode 700 directory, atomic writes). The registry `data/nas.json`
+(id, name, type, host, share/export, username, DLNA udn + location) and the state snapshot never hold it; error texts from MPD are scrubbed of it (plain and percent-encoded)
+before they are stored or shown, and it is only ever in the arguments of `nas.shares/test/add` (the WebSocket is localhost only). Limitation: libsmbclient takes the login from the
+storage uri, so MPD itself holds `smb://user:pass@...` (visible to local clients as `listmounts`, and MPD may write mounts to its state file in the user's home, which is mode
+644 by default). Use a dedicated read-only account; guest/anonymous shares need no password. NFS has no credentials.
+
+**DLNA / UPnP: browsed over HTTP, queued as streams.** MPD's `upnp` neighbor plugin only discovers servers, so the backend does the browsing: SSDP `M-SEARCH` for
+`urn:schemas-upnp-org:device:MediaServer:1`, the device description (`ContentDirectory` control url), SOAP `Browse` (`BrowseDirectChildren`, `BrowseMetadata`, 100 per page),
+`GetSearchCapabilities` and `Search` (only when `dc:title` is searchable; the three search types are `object.item.audioItem`, `object.container.album`, `object.container.person`).
+DIDL-Lite is parsed with `xml.etree` (documents with entity declarations are refused). A playable item becomes `addid <resource url>` followed by `addtagid Title/Artist/Album`,
+and `NasManager.streams` keeps the cover and the object id for NOW and the queue (a play of a container walks its children, depth 3, at most 300 tracks). A server whose address changes
+is found again by its UDN. Status is a description fetch every 60 s.
+
+**Paths** (components are percent-encoded): `nas:home` (the servers; with one server its own page), `nas:server:<id>` (SMB/NFS: ARTISTS | ALBUMS | FOLDERS; DLNA: root container),
+`nas:artists:<id>`, `nas:albums:<id>`, `nas:artist:<id>:<artist>`, `nas:album:<id>:<artist>:<album>` (artist may be empty), `nas:dir:<id>:<path>`, `nas:file:<id>:<path>` (a track),
+`nas:dlna:<id>:<object>` (a container), `nas:item:<id>:<object>` (a DLNA track). Lists page 100 rows (`next_offset`); an empty library shows a notice section (`notice: true`:
+`SCANNING THE LIBRARY...` / `NOTHING HERE YET` / `NAS NOT CONFIGURED`). Search: three MPD `search` calls per server (`title`, `album`, `artist|albumartist` `contains`, window 0:400) grouped
+into TRACKS | ALBUMS | ARTISTS, cached 30 s so MORE pages are free; DLNA servers answer through `Search`.
+**Playing**: `browse.play` with a `nas:` uri: `now` = clear the queue, add, `random` = `shuffle`, `playid` (a random track when shuffling); `next` = insert after the current song;
+`queue` = append; `from_here` = the context's tracks, play the one whose uri is `from_item_id` (an unknown one plays alone). Folders, albums and artists are capped at 500 tracks (`capped`).
+Cover art: MPD `albumart` then `readpicture` through `/nas/art`; the same url is the NOW cover (`MpdService.cover_fn`).
+
+**State** `nas`: `{servers: [{id, name, type, host, detail, status: ok|offline|error, error?}], scanning, discovering, discovered: [{type, name, host, udn?, location?}]}`.
+
+**Shell.** SRC > NAS LIBRARY is enabled once a server exists (otherwise it toasts and EDIT is the way in); its small text is `n SERVERS` (+ `OFFLINE`/`SCANNING`). EDIT opens
+`SRC / NAS SERVERS` (`screens/nas.js`, route `src` sub `nas`): a row per server (status badge, RESCAN, REMOVE with a confirm sheet) and `+ ADD NAS`. The flow (sub `nas:+`):
+SAMBA | NFS | DLNA > the discovered servers (+ ENTER MANUALLY, SEARCH AGAIN) > a form (NAME, HOST, SHARE/EXPORT with PICK from `nas.shares`, USERNAME, PASSWORD; DLNA needs only the device
+or its description url), TEST (`nas.test`), SAVE (`nas.add`). BACK walks the steps up. Text fields use the on-screen keyboard like the DSP and outputs forms.
+Mock mode: `?mock=1&nas=1` (a SAMBA and a DLNA server), `&nas=smb` (one), `&nas=offline`; `window.amberMock.dev.nasCalls` records the `nas.*` calls.
+What only a Pi with real servers can show: the libsmbclient/libnfs mounts and their error texts, `albumart` over a mount, tag-based lists on a large library, SSDP replies
+and DIDL quirks of real media servers, MPD behaviour with `addid` on http streams from DLNA servers.

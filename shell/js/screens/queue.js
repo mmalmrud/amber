@@ -22,6 +22,8 @@ export function createQueue(ctx) {
   const source = () => store.state?.now?.source || 'nas';
   const toast = t => ctx.toast(t);
 
+  const mode = (cmd, args) => ctx.cmd(cmd, args).catch(e => toast('ERR ' + String(e.message || e).toUpperCase().slice(0, 50)));
+
   function back() {
     if (sheet) return closeSheet();
     const from = ctx.queueFrom || { tab: 'now', sub: null };
@@ -53,7 +55,7 @@ export function createQueue(ctx) {
     if (!store.queues[src] && !fetching[src]) fetchQueue(src);
     if (key() !== shownKey) repaint();
   }
-  const key = () => { const q = store.queues[source()]; return source() + '|' + authState() + '|' + (q ? JSON.stringify([q.current?.uri, q.current?.name, q.upcoming.map(i => i.id + i.origin), q.context, q.note]) : '-'); };
+  const key = () => { const q = store.queues[source()]; return source() + '|' + authState() + '|' + (q ? JSON.stringify([q.current?.uri, q.current?.name, q.upcoming.map(i => i.id + i.origin), q.context, q.note, q.modes]) : '-'); };
 
   // ---------------------------------------------------------------- rendering
   function cover(url, size) {
@@ -96,7 +98,16 @@ export function createQueue(ctx) {
         h('div', { class: 'sb d' }, cur?.subtitle || ' ')));
     const clear = caps.clear && q.upcoming?.length ? h('button', { class: 'btn big qclear', onclick: () => confirmClear() }, 'CLEAR') : null;
     const backBtn = h('button', { class: 'btn big qback', onclick: () => api.back() }, '< BACK');
-    const lab = h('div', { class: 'qsrc' }, backBtn, h('span', { class: 'qlab' }, LABELS[src] || src.toUpperCase()), clear);
+    // MPD's play modes (NAS only: the payload carries `modes`): SHUFFLE on/off, REPEAT off > all > one
+    const modes = [];
+    if (q?.modes) {
+      const rep = q.modes.repeat || 'off', nextRep = { off: 'all', all: 'one', one: 'off' }[rep];
+      const sh = h('button', { class: 'btn big qmode' + (q.modes.random ? ' on' : ''), 'data-act': 'shuffle', onclick: () => mode('queue.shuffle', { source: src, on: !q.modes.random }) }, q.modes.random ? 'SHUFFLE ON' : 'SHUFFLE');
+      const rp = h('button', { class: 'btn big qmode' + (rep !== 'off' ? ' on' : ''), 'data-act': 'repeat', onclick: () => mode('queue.repeat', { source: src, mode: nextRep }) }, rep === 'off' ? 'REPEAT' : rep === 'all' ? 'REPEAT ALL' : 'REPEAT ONE');
+      items.push({ el: sh, kind: 'press', activate: () => sh.click() }, { el: rp, kind: 'press', activate: () => rp.click() });
+      modes.push(sh, rp);
+    }
+    const lab = h('div', { class: 'qsrc' }, backBtn, h('span', { class: 'qlab' }, LABELS[src] || src.toUpperCase()), ...modes, clear);
     head.replaceChildren(lab, now);
 
     // up next

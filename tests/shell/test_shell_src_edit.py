@@ -10,7 +10,7 @@ pw = pytest.importorskip("playwright.sync_api")
 from browser_helper import launch_chromium  # noqa: E402
 
 SHELL = Path(__file__).resolve().parents[2] / "shell"
-TITLES = {"NAS": "SRC / NAS SETTINGS", "SPOTIFY": "SRC / SPOTIFY SETTINGS", "BLUETOOTH": "SRC / BLUETOOTH SETTINGS"}
+TITLES = {"NAS": "SRC / NAS SERVERS", "SPOTIFY": "SRC / SPOTIFY SETTINGS", "BLUETOOTH": "SRC / BLUETOOTH SETTINGS"}
 
 
 @pytest.fixture(scope="module")
@@ -68,13 +68,12 @@ def test_edit_opens_settings_and_back_returns(page):
     assert page.errors == []
 
 
-def test_nas_settings_is_a_placeholder(page):
+def test_nas_edit_lists_servers_and_the_unconfigured_row_only_toasts(page):
     srow(page, "NAS").locator(".edit").click()
     text = page.inner_text("#view")
-    for needle in ("SMB · NFS · DLNA", "NOT SET", "NOT SCANNED", "NAS BROWSING IS NOT BUILT YET"):
-        assert needle in text
+    assert "NO NAS SERVERS YET" in text and "+ ADD NAS" in text
     page.click(".subhead .btn")
-    srow(page, "NAS").locator(".row").click()                              # the NAS row itself only toasts
+    srow(page, "NAS").locator(".row").click()                              # not configured: the row only toasts
     assert "NAS NOT CONFIGURED" in page.inner_text("#toast")
     assert page.locator(".srow").count() == 4
 

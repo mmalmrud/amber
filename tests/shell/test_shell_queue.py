@@ -220,11 +220,11 @@ def test_empty_state_has_browse_button(browser, server):
     pg.close()
 
 
-def test_nas_queue_is_the_stub(browser, server):
+def test_nas_queue_empty_state(browser, server):
     pg = open_page(browser, server, "mock=1")                              # mock source is NAS
     open_queue(pg)
     assert pg.locator(".qlab").inner_text() == "NAS QUEUE"
-    assert "QUEUE IS EMPTY" in pg.locator(".qempty").inner_text() and "MPD" in pg.locator(".qnote").inner_text()
+    assert "QUEUE IS EMPTY" in pg.locator(".qempty").inner_text()
     pg.close()
 
 

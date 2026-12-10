@@ -225,3 +225,14 @@
 .note.bad,.smsg.bad{color:var(--a)}
 .sbtn.dis{opacity:.45}
 .outs .subhead .rm{margin-left:auto}
+
+/* NAS: server list rows (RESCAN / REMOVE buttons like EDIT) and the add flow fields */
+.nasv .nasrow{height:84px}
+.nasv .orow .nb{width:118px;margin-right:8px;font-size:22px}
+.nasv .orow .nb:last-child{margin-right:14px}
+.nasv .orow .bdg{align-self:center}
+.nasv .ntype,.nasv .nsrv,.nasv .nopt{height:68px}
+.nasv .ntype span.d,.nasv .nsrv span.d,.nasv .nopt span.d{font-size:20px;max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nasv .nrow .sfield.withpick{width:330px}
+.nasv .nrow .nfpick{width:84px;height:52px;margin-left:6px;padding:0;font-size:24px;flex:none}
+.qsrc .qmode{height:64px;min-width:0;padding:0 12px;font-size:22px;flex:none}

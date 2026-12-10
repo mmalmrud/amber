@@ -348,7 +348,7 @@ class NasManager:
                 found = await self._discover_dlna()
             else:
                 try:
-                    rc, out, _err = await self.run(["avahi-browse", "-rtp", f"_{'smb' if typ == 'smb' else 'nfs'}._tcp"], timeout=8)
+                    rc, out, _err = await self.run(["avahi-browse", "-rtp", f"_{'smb' if typ == 'smb' else 'nfs'}._tcp"], timeout=6)
                 except FileNotFoundError:
                     found, message = [], "AVAHI-UTILS IS NOT INSTALLED"
                 else:
@@ -361,9 +361,9 @@ class NasManager:
         self._changed()
         return {"servers": found, "message": message}
 
-    async def _fetch_description(self, location: str) -> dict | None:
+    async def _fetch_description(self, location: str, timeout: float = 3.0) -> dict | None:
         try:
-            status, data = await self.http("GET", location, None, None, timeout=4)
+            status, data = await self.http("GET", location, None, None, timeout=timeout)
             if status != 200:
                 return None
             return dlna.parse_description(data, location)
@@ -376,7 +376,7 @@ class NasManager:
 
     async def _discover_dlna(self) -> list[dict]:
         try:
-            raw = await self.ssdp(dlna.MEDIA_SERVER, 3.0)
+            raw = await self.ssdp(dlna.MEDIA_SERVER, 2.5)
         except OSError as e:
             log.info("SSDP search failed: %s", e)
             return []
@@ -401,7 +401,7 @@ class NasManager:
             raise NasError("ENTER A HOST NAME OR IP ADDRESS")
         try:
             if typ == "nfs":
-                rc, out, err = await self.run(["showmount", "-e", "--no-headers", host], timeout=10)
+                rc, out, err = await self.run(["showmount", "-e", "--no-headers", host], timeout=7)
                 if rc != 0:
                     raise NasError("CANNOT LIST EXPORTS: " + ("SERVER NOT REACHABLE" if _offline_text(err + out) or "RPC" in err else err.strip()[:40].upper() or "FAILED"))
                 return parse_showmount(out)
@@ -414,7 +414,7 @@ class NasManager:
                     argv.append("-N")
             else:
                 argv.append("-N")
-            rc, out, err = await self.run(argv, env=env, timeout=12)
+            rc, out, err = await self.run(argv, env=env, timeout=7)
             shares = parse_smb_shares(out)
             if rc != 0 and not shares:
                 raise NasError(smb_error(err + out))
@@ -422,8 +422,22 @@ class NasManager:
         except FileNotFoundError:
             raise NasError("SMBCLIENT IS NOT INSTALLED" if typ == "smb" else "NFS-COMMON IS NOT INSTALLED") from None
 
+    async def _fill_dlna(self, a: dict) -> dict:
+        """A DLNA server entered by hand has only its description URL: read the device id and name from it."""
+        if str(a.get("type") or "").lower() != "dlna" or a.get("udn"):
+            return a
+        loc = str(a.get("location") or "").strip()
+        u = urlparse(loc)
+        if u.scheme not in ("http", "https") or not u.hostname:
+            raise NasError("BAD DEVICE ADDRESS")
+        d = await self._fetch_description(loc)
+        if not d:
+            raise NasError("THE MEDIA SERVER DOES NOT ANSWER")
+        return {**a, "udn": d["udn"], "name": a.get("name") or d["name"]}
+
     async def test(self, a: dict) -> dict:
         """Check a server before it is saved: reachable, the share/export exists, the credentials work. Never touches the registry."""
+        a = await self._fill_dlna(a)
         s = clean_server(a)
         pw = password_of(a)
         if s["type"] == "dlna":
@@ -445,7 +459,7 @@ class NasManager:
         else:
             argv.append("-N")
         try:
-            rc, out, err = await self.run(argv, env=env, timeout=15)
+            rc, out, err = await self.run(argv, env=env, timeout=7)
         except FileNotFoundError:
             raise NasError("SMBCLIENT IS NOT INSTALLED") from None
         if rc != 0:
@@ -454,6 +468,7 @@ class NasManager:
 
     # ---- add / remove
     async def add(self, a: dict) -> dict:
+        a = await self._fill_dlna(a)
         async with self._lock:
             if len(self.servers) >= MAX_SERVERS:
                 raise NasError(f"AT MOST {MAX_SERVERS} SERVERS")

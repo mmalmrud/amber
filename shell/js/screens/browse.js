@@ -7,15 +7,15 @@ import { focus } from '../focus.js';
 import { ditherCover } from '../dither.js';
 import { authBanner, authState, netDown } from '../banner.js';
 
-// What each source's queue supports. Spotify: one Connect queue shared with phones, no remove/reorder. NAS (later): MPD queue, full editing.
+// What each source's queue supports. Spotify: one Connect queue shared with phones, no remove/reorder. NAS: the MPD queue, full editing.
 export const CAPS = {
   spotify: { name: 'SPOTIFY', root: 'spotify:home', ready: true, now: true, next: true, queue: true, shuffle: true, fromHere: true, edit: false },
-  nas: { name: 'NAS', root: 'nas:artists', ready: false, now: true, next: true, queue: true, shuffle: true, fromHere: true, edit: true },
+  nas: { name: 'NAS', root: 'nas:home', get ready() { return (store.state?.nas?.servers?.length || 0) > 0; }, now: true, next: true, queue: true, shuffle: true, fromHere: true, edit: true },
 };
 const HOME_ROWS = 5, LONG_MS = 500, DEBOUNCE_MS = 400, SEARCH_PAGE = 10, GROUPS = ['track', 'album', 'artist', 'playlist'];
 const srcOf = uri => String(uri || '').split(':', 1)[0];
-const IN_CONTEXT = /^spotify:(album|playlist):[A-Za-z0-9]+$/;
-const DETAIL = /^spotify:(album|playlist|artist):/;
+const IN_CONTEXT = /^(spotify:(album|playlist):[A-Za-z0-9]+|nas:(album|dir|dlna):.+)$/;
+const DETAIL = /^(spotify:(album|playlist|artist):|nas:(album|artist|dir|dlna):)/;
 const ALL = { 'spotify:recent': 'RECENT', 'spotify:playlists': 'PLAYLISTS', 'spotify:saved_albums': 'SAVED ALBUMS' };   // home section -> full list
 const covers = new Map();                                   // "url|g" -> dithered canvas (so re-rendered lists do not reload)
 
@@ -223,7 +223,7 @@ export function createBrowse(ctx) {
       focusItems.push({ el: out.at(-1).querySelector('button'), kind: 'press', activate: go });
     } else if (f.error) {
       const off = netDown(f.error);
-      out.push(note(off ? 'NETWORK DOWN: CANNOT REACH SPOTIFY' : 'COULD NOT LOAD: ' + f.error.toUpperCase().slice(0, 60), 'd neterr'));
+      out.push(note(off && (f.kind === 'search' ? f.source : srcOf(f.path)) === 'spotify' ? 'NETWORK DOWN: CANNOT REACH SPOTIFY' : 'COULD NOT LOAD: ' + f.error.toUpperCase().slice(0, 60), 'd neterr'));
       out.push(pressRow('retry', 'TAP TO RETRY', () => (f.kind === 'search' ? runSearch(f.q, true) : load(f, f.items.length > 0 && f.next != null))));
     } else if (f.loading) out.push(note('LOADING...', 'd'));
     else if (empty) out.push(note(empty, 'd'));
@@ -251,7 +251,7 @@ export function createBrowse(ctx) {
     if (f.sections) {
       let shown = 0;
       for (const s of f.sections) {
-        if (/NOT CONFIGURED/.test(s.title) && !s.items.length) { kids.push(h('div', { class: 'bcenter' }, h('div', {}, s.title))); shown++; continue; }
+        if ((s.notice || /NOT CONFIGURED/.test(s.title)) && !s.items.length) { kids.push(h('div', { class: 'bcenter' }, h('div', {}, s.title))); shown++; continue; }
         if (!s.items.length) continue;                       // unavailable / empty endpoint: hide the section
         shown++;
         kids.push(section(s.title, true));

@@ -116,11 +116,69 @@ const albumItem = i => mk('album', 'al' + i, ALBUMS[i], ARTISTS[i % 5 === 3 ? 3 
 const playlistItem = ([id, name, n], i) => mk('playlist', id, name, `Mock User · ${n} tracks`, i + 2);
 const artistItem = i => mk('artist', 'ar' + i, ARTISTS[i], i % 2 ? 'jazz, bebop' : 'rock, psychedelic', i, {});
 const slice = (all, offset, n = 50) => ({ items: all.slice(offset, offset + n), next_offset: offset + n < all.length ? offset + n : null });
-const NOT_CONFIGURED = { title: 'NAS', items: [], next_offset: null, sections: [{ title: 'NAS NOT CONFIGURED', items: [] }] };
+// ---- fake NAS: one SMB library (also used for NFS) and one DLNA server, same Page/Item shapes as backend/nas_browse.py
+const LIB = { 'Miles Davis': { 'Kind of Blue': ['So What', 'Freddie Freeloader', 'Blue in Green', 'All Blues', 'Flamenco Sketches'], 'Sketches of Spain': ['Concierto de Aranjuez', 'Will o the Wisp'] },
+  Sade: { 'Love Deluxe': ['No Ordinary Love', 'Cherish the Day', 'Pearls', 'Bullet Proof Soul'] }, Khruangbin: { 'Con Todo El Mundo': ['Maria Tambien', 'Evan Finds the Third Room'] } };
+const ENC = encodeURIComponent;
+const NAME_OF = { smb: 'SAMBA', nfs: 'NFS', dlna: 'DLNA' };
+const nasMk = (type, uri, name, subtitle, extra = {}) => ({ id: uri, uri, type, name, subtitle, image: null, duration_ms: null, browsable: type !== 'track', playable: true, ...extra });
+const nasTrack = (sid, ar, al, t, i) => nasMk('track', `nas:file:${sid}:${ENC(ar)}/${ENC(al)}/${ENC(t)}.flac`, t, ar, { duration_ms: 180000 + i * 17000, image: cv(i) });
+const nasAlbum = (sid, ar, al) => nasMk('album', `nas:album:${sid}:${ENC(ar)}:${ENC(al)}`, al, ar);
+const nasAlbumTracks = (sid, ar, al) => LIB[ar][al].map((t, i) => nasTrack(sid, ar, al, t, i));
+const DLNA_TRACKS = sid => ["Moment's Notice", 'Locomotion'].map((t, i) => nasMk('track', `nas:item:${sid}:64$1$${i + 1}`, t, 'John Coltrane · Blue Train', { browsable: false, duration_ms: 545000, image: cv(i + 2) }));
+// the tracks behind a nas: uri (what browse.play adds to the queue)
+function nasTracksOf(uri) {
+  const [, kind, sid, a1, a2] = uri.split(':').map(decodeURIComponent);
+  if (kind === 'file') { const t = a1.split('/'); return [nasMk('track', uri, t[2].replace(/\.flac$/, ''), t[0], { browsable: false, duration_ms: 200000, image: cv(1) })]; }
+  if (kind === 'album') return nasAlbumTracks(sid, a1, a2);
+  if (kind === 'artist') return Object.keys(LIB[a1] || {}).flatMap(al => nasAlbumTracks(sid, a1, al));
+  if (kind === 'dlna' || kind === 'item') return DLNA_TRACKS(sid);
+  if (kind === 'dir') return Object.keys(LIB).flatMap(ar => Object.keys(LIB[ar]).flatMap(al => nasAlbumTracks(sid, ar, al)));
+  return [];
+}
+function nasPage(path, offset, st) {
+  const [, kind, sid, a1, a2] = path.split(':').map(decodeURIComponent);
+  const servers = st.nas.servers;
+  if (kind === 'home') {
+    if (!servers.length) return { title: 'NAS', items: [], next_offset: null, sections: [{ title: 'NAS NOT CONFIGURED', items: [], notice: true }] };
+    if (servers.length > 1) return { title: 'NAS', next_offset: null, items: servers.map(s => nasMk('folder', `nas:server:${s.id}`, s.name.toUpperCase(), NAME_OF[s.type] + (s.status === 'ok' ? '' : ' · ' + s.status.toUpperCase()))) };
+    return nasPage('nas:server:' + servers[0].id, offset, st);
+  }
+  const srv = servers.find(x => x.id === sid);
+  if (!srv) throw new Error('THAT SERVER IS NOT CONFIGURED');
+  if (srv.status !== 'ok') throw new Error((srv.name + ': ' + (srv.error || 'OFFLINE')).toUpperCase());
+  if (srv.type === 'dlna') {
+    if (kind === 'server') return { title: srv.name, next_offset: null, items: [nasMk('folder', `nas:dlna:${sid}:64`, 'Albums', '1 ITEMS')] };
+    if (a1 === '64') return { title: 'Albums', next_offset: null, items: [nasMk('album', `nas:dlna:${sid}:64$1`, 'Blue Train', 'John Coltrane')] };
+    return { title: 'Blue Train', next_offset: null, header: nasMk('album', `nas:dlna:${sid}:64$1`, 'Blue Train', 'John Coltrane'), items: DLNA_TRACKS(sid) };
+  }
+  if (kind === 'server') return { title: srv.name, next_offset: null, items: [nasMk('folder', `nas:artists:${sid}`, 'ARTISTS', 'FROM THE LIBRARY TAGS'), nasMk('folder', `nas:albums:${sid}`, 'ALBUMS', 'FROM THE LIBRARY TAGS'), nasMk('folder', `nas:dir:${sid}:`, 'FOLDERS', 'AS THEY ARE ON THE SHARE')] };
+  if (kind === 'artists') return { title: 'ARTISTS', next_offset: null, items: Object.keys(LIB).sort().map(n => nasMk('artist', `nas:artist:${sid}:${ENC(n)}`, n, '')) };
+  if (kind === 'albums') return { title: 'ALBUMS', next_offset: null, items: Object.entries(LIB).flatMap(([ar, als]) => Object.keys(als).map(al => nasAlbum(sid, ar, al))) };
+  if (kind === 'artist') return { title: a1, next_offset: null, header: nasMk('artist', `nas:artist:${sid}:${ENC(a1)}`, a1, ''), items: Object.keys(LIB[a1] || {}).map(al => nasAlbum(sid, a1, al)) };
+  if (kind === 'album') return { title: a2, next_offset: null, header: { ...nasAlbum(sid, a1, a2), image: cv(1) }, items: nasAlbumTracks(sid, a1, a2) };
+  if (kind === 'dir') return { title: srv.name, next_offset: null, items: Object.keys(LIB).map(ar => nasMk('folder', `nas:dir:${sid}:${ENC(ar)}`, ar, '')) };
+  throw new Error('bad NAS path');
+}
+function nasSearch(q, types, offset, st) {
+  const title = 'SEARCH: ' + q.toUpperCase();
+  if (!st.nas.servers.length) return { title, items: [], next_offset: null, sections: [{ title: 'NAS NOT CONFIGURED', items: [], notice: true }] };
+  const sid = st.nas.servers[0].id, ql = q.toLowerCase(), all = { track: [], album: [], artist: [] };
+  for (const [ar, als] of Object.entries(LIB)) {
+    if (ar.toLowerCase().includes(ql)) all.artist.push(nasMk('artist', `nas:artist:${sid}:${ENC(ar)}`, ar, ''));
+    for (const [al, ts] of Object.entries(als)) {
+      if (al.toLowerCase().includes(ql)) all.album.push(nasAlbum(sid, ar, al));
+      ts.forEach((t, i) => { if (t.toLowerCase().includes(ql)) all.track.push(nasTrack(sid, ar, al, t, i)); });
+    }
+  }
+  const ts = types?.length ? types : ['track', 'album', 'artist'];
+  if (ts.length === 1) return { title, items: all[ts[0]].slice(offset, offset + 10), next_offset: null };
+  return { title, items: [], next_offset: null, sections: ts.map(t => ({ title: t.toUpperCase() + 'S', items: all[t].slice(0, 10) })).filter(x => x.items.length) };
+}
 
 function browsePage(path, offset, mockState) {
   const [ns, what, id] = path.split(':');
-  if (ns === 'nas') return NOT_CONFIGURED;
+  if (ns === 'nas') return nasPage(path, offset, mockState.st);
   const unav = mockState.unavailable;
   if (what === 'home') {
     const secs = [{ title: 'RECENTLY PLAYED', path: 'spotify:recent', items: [albumItem(0), playlistItem(PLAYLISTS[0], 0), albumItem(4), albumItem(1), artistItem(3), albumItem(2)] },
@@ -183,6 +241,7 @@ export function createMock(store) {
     spotify: spotifyState(new URLSearchParams(location.search).get('signed') !== '0'),
     bluetooth: { available: true, pairing: { active: false, until: null }, connected: false, playing: false,
       devices: [{ addr: 'AA:BB:CC:00:11:22', name: 'Mock Phone', paired: true, connected: false, trusted: true }, { addr: 'AA:BB:CC:33:44:55', name: 'Kitchen Tablet With A Rather Long Name', paired: true, connected: false, trusted: true }] },
+    nas: { servers: [], scanning: false, discovering: false, discovered: [] },
     services: { camilladsp: true, mpd: true, bluetooth: true, spotify: true, spotify_paired: true }, hardware: { dac_present: false, encoder: false, headphone_detect: false },
   };
   const settings = { schema: SCHEMA, values: structuredClone(VALUES) };
@@ -233,9 +292,20 @@ export function createMock(store) {
   if (btMode === 'off') { st.bluetooth.available = false; st.bluetooth.devices = []; }
   else if (params.get('source') === 'bluetooth' && btMode !== 'none') { st.bluetooth.devices[0].connected = true; st.bluetooth.playing = true; }
   btSync();
-  const mq = { spotify: freshSpotifyQueue(params.get('queue') === 'empty') };
+  // ?nas=1: a SAMBA server and a DLNA server are configured (&nas=smb: only the first, &nas=offline: the first one is offline)
+  const nasMode = params.get('nas');
+  if (nasMode) {
+    st.nas.servers.push({ id: 'fileserver', name: 'Fileserver', type: 'smb', host: '192.168.1.20', detail: 'Music', status: nasMode === 'offline' ? 'offline' : 'ok', ...(nasMode === 'offline' ? { error: 'CANNOT REACH THE SERVER' } : {}) });
+    if (nasMode === '1') st.nas.servers.push({ id: 'minidlna', name: 'MiniDLNA', type: 'dlna', host: '192.168.1.50', detail: '', status: 'ok' });
+  }
+  const mq = { spotify: freshSpotifyQueue(params.get('queue') === 'empty'), nas: { list: [], cur: null, random: false, repeat: 'off', n: 0 } };
   function queuePayload(src) {
-    if (src === 'nas') return { source: 'nas', current: null, previous: [], upcoming: [], capabilities: CAPS.nas, note: 'NAS QUEUE ARRIVES WITH THE MPD MILESTONE' };
+    if (src === 'nas') {
+      const q = mq.nas, rowOf = (t, i, o) => ({ ...t, id: t.qid, origin: 'queue', index: i, jumpable: true, browsable: false, playable: true, ...o });
+      const cur = q.cur == null ? null : rowOf(q.list[q.cur], null);
+      return { source: 'nas', current: cur, previous: q.cur == null ? [] : q.list.slice(0, q.cur).map((t, i, a) => rowOf(t, i - a.length)),
+        upcoming: q.list.slice(q.cur == null ? 0 : q.cur + 1).map((t, i) => rowOf(t, i)), capabilities: CAPS.nas, modes: { random: q.random, repeat: q.repeat } };
+    }
     if (src !== 'spotify') return { source: src, current: null, previous: [], upcoming: [], capabilities: { remove: false, move: false, clear: false, jump: false, add: false }, note: 'NO QUEUE FOR THIS SOURCE' };
     const q = mq.spotify, n = st.now;
     let i = 0;
@@ -244,7 +314,7 @@ export function createMock(store) {
     return { source: 'spotify', current: cur, previous: [], upcoming: up, capabilities: CAPS.spotify, context: { uri: q.contextUri, name: q.contextName } };
   }
   const pushQueue = src => store.setQueue(queuePayload(src));
-  const dev = { unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [] };
+  const dev = { unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [] };
   let btTimer = 0;
   const btPairEnd = () => { clearTimeout(btTimer); st.bluetooth.pairing = { active: false, until: null }; push(); };
   const sp = (name, f) => (a = {}) => {                       // browse commands: honour sign-in, a forced failure and a fake latency
@@ -253,12 +323,28 @@ export function createMock(store) {
     const r = f(a);
     return dev.delay ? new Promise(res => setTimeout(() => res(r), dev.delay)) : r;
   };
+  const nasQ = (a, f) => { f(mq.nas); sync(true); pushQueue('nas'); };
+  const nasIdx = (q, a) => { const s0 = q.cur == null ? 0 : q.cur + 1; const k = a.id != null ? q.list.findIndex(t => t.qid === a.id) : s0 + a.index; if (k < 0) throw new Error('that track is no longer in the queue'); return k; };
+  const nasShow = () => { const q = mq.nas, t = q.cur == null ? null : q.list[q.cur]; Object.assign(st.now, { source: 'nas', title: t ? t.name : '', artist: t ? t.subtitle.split(' · ')[0] : '', album: '', duration: t ? t.duration_ms / 1000 : 0, position: 0, playing: !!t, cover_url: t ? t.image : null }); };
+  function nasPlay(a, uri) {
+    const tracks = nasTracksOf(uri).map(t => ({ ...t, qid: 'q' + (++mq.nas.n) })), q = mq.nas;
+    if (!tracks.length) throw new Error('NOTHING TO PLAY HERE');
+    if (a.action === 'next' || a.action === 'queue') {
+      q.list.splice(a.action === 'next' && q.cur != null ? q.cur + 1 : q.list.length, 0, ...tracks);
+      pushQueue('nas'); return { action: a.action, added: tracks.length, capped: false };
+    }
+    q.list = tracks; q.random = !!a.shuffle; q.cur = 0;
+    if (a.action === 'from_here') { const k = tracks.findIndex(t => t.uri === a.from_item_id); q.cur = Math.max(0, k); }
+    nasShow(); sync(true); pushQueue('nas');
+    return a.action === 'from_here' ? { action: 'from_here', mode: 'queue' } : { action: 'now', added: tracks.length };
+  }
   const handlers = {
-    'browse.open': sp('open', a => browsePage(a.path, a.offset || 0, dev)),
-    'browse.search': sp('search', a => { dev.searches.push({ ...a }); return a.source === 'nas' ? NOT_CONFIGURED : searchPage(a.q, a.types, a.offset || 0); }),
+    'browse.open': sp('open', a => browsePage(a.path, a.offset || 0, { ...dev, st })),
+    'browse.search': sp('search', a => { dev.searches.push({ ...a }); return a.source === 'nas' ? nasSearch(a.q, a.types, a.offset || 0, st) : searchPage(a.q, a.types, a.offset || 0); }),
     'browse.play': a => {
       dev.plays.push({ ...a });
       const uri = a.uri || a.path;
+      if (String(uri).startsWith('nas:')) return nasPlay(a, uri);
       if (a.action === 'next' || a.action === 'queue') {
         const n = /^spotify:(album|playlist):/.test(uri) ? (uri.includes('chill') ? 60 : 9) : 1;
         mq.spotify.queued.push(...Array.from({ length: Math.min(n, 50) }, (_, k) => trk(40 + mq.spotify.queued.length + k)));
@@ -277,6 +363,7 @@ export function createMock(store) {
     'queue.get': a => queuePayload(a.source || st.now.source),
     'queue.jump': a => {
       dev.queueCalls.push({ cmd: 'jump', ...a });
+      if ((a.source || st.now.source) === 'nas') return nasQ(a, q => { q.cur = nasIdx(q, a); nasShow(); });
       const q = mq.spotify;
       const row = queuePayload('spotify').upcoming.find(r => r.id === a.id || r.index === a.index);
       if (!row || row.origin !== 'context') throw new Error('JUMP only works for tracks of the playing album or playlist');
@@ -284,9 +371,38 @@ export function createMock(store) {
       Object.assign(st.now, { title: row.name, artist: row.subtitle.split(' · ')[0], duration: Math.round(row.duration_ms / 1000), position: 0, playing: true, source: 'spotify' });
       q.context = q.context.slice(k + 1); sync(true); pushQueue('spotify');
     },
-    'queue.remove': a => { dev.queueCalls.push({ cmd: 'remove', ...a }); throw new Error(st.now.source === 'nas' ? 'the NAS queue is not built yet' : 'not supported for Spotify'); },
-    'queue.move': a => { dev.queueCalls.push({ cmd: 'move', ...a }); throw new Error(st.now.source === 'nas' ? 'the NAS queue is not built yet' : 'not supported for Spotify'); },
-    'queue.clear': a => { dev.queueCalls.push({ cmd: 'clear', ...a }); throw new Error(st.now.source === 'nas' ? 'the NAS queue is not built yet' : 'not supported for Spotify'); },
+    'queue.remove': a => { dev.queueCalls.push({ cmd: 'remove', ...a }); nasQ(a, q => { const k = nasIdx(q, a); q.list.splice(k, 1); if (q.cur != null && k < q.cur) q.cur--; }); },
+    'queue.move': a => { dev.queueCalls.push({ cmd: 'move', ...a }); nasQ(a, q => { const s0 = q.cur == null ? 0 : q.cur + 1, [t] = q.list.splice(s0 + a.from, 1); q.list.splice(s0 + a.to, 0, t); }); },
+    'queue.clear': a => { dev.queueCalls.push({ cmd: 'clear', ...a }); nasQ(a, q => { q.list.length = q.cur == null ? 0 : q.cur + 1; }); },
+    'queue.shuffle': a => { dev.queueCalls.push({ cmd: 'shuffle', ...a }); nasQ(a, q => { q.random = !!a.on; }); },
+    'queue.repeat': a => { dev.queueCalls.push({ cmd: 'repeat', ...a }); nasQ(a, q => { q.repeat = a.mode; }); },
+    'nas.discover': a => {
+      dev.nasCalls.push({ cmd: 'discover', ...a });
+      const found = { smb: [{ type: 'smb', name: 'FILESERVER', host: '192.168.1.20' }, { type: 'smb', name: 'PI NAS', host: '192.168.1.30' }], nfs: [{ type: 'nfs', name: 'NFS BOX', host: '192.168.1.40' }],
+        dlna: [{ type: 'dlna', name: 'Living Room MiniDLNA', host: '192.168.1.50', udn: 'uuid:abc-123', location: 'http://192.168.1.50:8200/rootDesc.xml' }] }[a.type];
+      if (!found) throw new Error('TYPE MUST BE SMB, NFS OR DLNA');
+      return { servers: dev.nasNone ? [] : found, message: null };
+    },
+    'nas.shares': a => {
+      dev.nasCalls.push({ cmd: 'shares', ...a });
+      if (a.type === 'smb') { if (a.password === 'wrong') throw new Error('WRONG USERNAME OR PASSWORD'); return [{ name: 'Music', comment: 'Family music' }, { name: 'photos', comment: '' }]; }
+      return [{ path: '/export/music', clients: '192.168.1.0/24' }, { path: '/export/video', clients: '*' }];
+    },
+    'nas.test': a => {
+      dev.nasCalls.push({ cmd: 'test', ...a });
+      if (a.password === 'wrong') throw new Error('WRONG USERNAME OR PASSWORD');
+      if (a.host === 'bad') throw new Error('CANNOT REACH THE SERVER');
+      return { ok: true, message: a.type === 'dlna' ? 'MEDIA SERVER FOUND' : a.type === 'nfs' ? 'EXPORT FOUND' : 'SHARE OPENED' };
+    },
+    'nas.add': a => {
+      dev.nasCalls.push({ cmd: 'add', ...a });
+      if (a.host === 'bad') throw new Error('CANNOT REACH THE SERVER');
+      const name = a.name || a.share || a.host || 'NAS', id = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || a.type;
+      st.nas.servers.push({ id, name, type: a.type, host: a.host || '192.168.1.50', detail: a.share || a.path || '', status: 'ok' });
+      push(); return { id };
+    },
+    'nas.remove': a => { dev.nasCalls.push({ cmd: 'remove', ...a }); st.nas.servers = st.nas.servers.filter(s => s.id !== a.id); push(); },
+    'nas.rescan': a => { dev.nasCalls.push({ cmd: 'rescan', ...a }); return { started: a.id ? 1 : st.nas.servers.length }; },
     'spotify.login': () => { st.spotify = { ...st.spotify, ...spotifyState(true), engine: st.spotify.engine }; dev.logins = (dev.logins || 0) + 1; push(); },
     'spotify.logout': () => { st.spotify = { ...st.spotify, ...spotifyState(false), engine: st.spotify.engine }; push(); },
     'volume.set': a => { st.volume.db = Math.max(st.volume.min_db, Math.min(st.volume.max_db, a.db)); vol(); push(); },
