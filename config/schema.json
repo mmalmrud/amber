@@ -410,6 +410,12 @@
       "apply": "restart",
       "label": "CamillaDSP capture device"
     },
+    "services.loopback_extra": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "label": "ALSA card id of the loopback that carries the extra outputs to their bridges"
+    },
     "hardware.dac_present": {
       "type": "bool",
       "ui": false,
@@ -502,7 +508,16 @@
       "type": "bool",
       "ui": false,
       "apply": "live",
-      "label": "Render extra outputs (needs the multi-device bridge)"
+      "label": "Extra outputs master switch (they still need a mapped output on a connected card)"
+    },
+    "outputs.bridge_latency_ms": {
+      "type": "number",
+      "ui": false,
+      "apply": "live",
+      "min": 0,
+      "max": 500,
+      "unit": "ms",
+      "label": "Delay on the primary outputs while extra outputs run (the bridges' extra latency)"
     },
     "outputs.multi_device": {
       "type": "string",

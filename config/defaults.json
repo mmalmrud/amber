@@ -239,7 +239,8 @@
     "camilla_port": 1234,
     "mpd_host": "127.0.0.1",
     "mpd_port": 6600,
-    "loopback_capture": "hw:Loopback,1"
+    "loopback_capture": "hw:Loopback,1",
+    "loopback_extra": "Loopback2"
   },
   "hardware": {
     "_comment": "GPIO pins are PLACEHOLDERS until the build is wired; check them against the real wiring before enabling the overlays in boot-config.",
@@ -320,8 +321,9 @@
       "mute": false
     },
     "extra": {},
-    "extra_enabled": false,
-    "multi_device": "amber_multi"
+    "extra_enabled": true,
+    "multi_device": "amber_multi",
+    "bridge_latency_ms": 15.0
   },
   "apps": {
     "_comment": "The Chromium --app window used for the Spotify sign-in, driven through sway. app_id patterns are regexes matched (re.search) against the sway app_id; Chromium names them chrome-<host>__<path>-<profile>.",

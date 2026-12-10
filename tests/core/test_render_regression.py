@@ -60,4 +60,5 @@ def test_pi_settings_keep_devices_section_stable(env):
     cfg["outputs"]["sub"].update(trim_db=2.0)
     cfg["outputs"]["extra"] = {"extra1": {"device": "usb:08bb:2902@usb1/1-2", "channels": [0, 1], "trim_db": 0.0, "delay_ms": 0.0, "mute": False}}
     for mode in g.MODES:
-        assert g.render(cfg, mode)["devices"] == base
+        assert g.render(cfg, mode)["devices"] == base                          # mapped, but no card connected: nothing rendered
+        assert g.render(cfg, mode, active=set())["devices"] == base

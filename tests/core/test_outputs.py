@@ -55,7 +55,7 @@ def test_schema_is_v3_and_defaults_describe_todays_layout(env):
     assert list(d["devices"]) == [DAC] and d["devices"][DAC]["role"] == "primary" and d["devices"][DAC]["channels"] == 8
     for name, chans in {"mains": [0, 1], "vu": [2, 3], "sub": [4, 5], "headphones": [6, 7]}.items():
         assert d["outputs"][name] == out(DAC, chans)
-    assert d["outputs"]["extra"] == {} and d["outputs"]["extra_enabled"] is False
+    assert d["outputs"]["extra"] == {} and d["outputs"]["extra_enabled"] is True and d["outputs"]["bridge_latency_ms"] == 15.0
     assert settings.validate({k: v for k, v in d.items() if k in ("devices", "outputs")}) == []
 
 
@@ -130,15 +130,17 @@ def test_device_registry_validation(env):
 
 
 def test_settings_stay_valid_and_render_with_a_missing_device(env, cfg):
-    """Nothing checks that a registered card is plugged in; outputs on other devices are simply not rendered (flag off)."""
-    c = with_extra(cfg, flag=False)
+    """Nothing checks that a registered card is plugged in; outputs on other devices are simply not rendered (not active)."""
+    c = with_extra(cfg)
+    c["hardware"]["dac_present"] = True
     assert settings.validate({"outputs": {"extra": c["outputs"]["extra"]}, "devices": {CODEC: c["devices"][CODEC]}}) == []
     conf = g.render(c, "sub_mono")
-    assert conf == g.render(cfg, "sub_mono")                                       # identical to no extra at all
+    plain = copy.deepcopy(cfg)
+    plain["hardware"]["dac_present"] = True
+    assert conf == g.render(plain, "sub_mono")                                     # identical to no extra at all
     c["outputs"]["extra"]["ghost"] = out("usb:dead:beef:UNKNOWN")                    # not even in the registry
     assert g.render(c, "sub_mono") == conf
-    c["outputs"]["extra_enabled"] = True
-    assert g.render(c, "sub_mono")["mixers"]["to12"]["channels"]["out"] == 12      # unknown card: 2-channel block reserved
+    assert g.render(c, "sub_mono", active={CODEC, "usb:dead:beef:UNKNOWN"})["mixers"]["to12"]["channels"]["out"] == 12   # 2-channel blocks
 
 
 # ------------------------------------------------------------------ generator
@@ -210,15 +212,18 @@ def test_trim_goes_before_limiter_and_dither(cfg):
 
 def test_extra_outputs_flag_off_changes_nothing(cfg):
     for mode in g.MODES:
-        assert g.render(with_extra(cfg, flag=False), mode) == g.render(cfg, mode)
+        assert g.render(with_extra(cfg, flag=False), mode, active={CODEC}) == g.render(cfg, mode)
 
 
 def test_extra_outputs_rendered_behind_the_flag(cfg):
     c = with_extra(cfg, trim=-2.0, delay=60.0)
+    c["outputs"]["bridge_latency_ms"] = 0.0          # (the compensation delay on the primary is tested in test_bridge_gen)
+    c["hardware"]["dac_present"] = True
+    cfg["hardware"]["dac_present"] = True
     for mode in g.MODES:
-        conf = g.render(c, mode)
+        conf = g.render(c, mode, active={CODEC})
         assert conf["mixers"]["to10"]["channels"] == {"in": 2, "out": 10}
-        assert conf["devices"]["playback"] == {"type": "File", "channels": 10, "filename": "/dev/null", "format": "S32LE"}
+        assert conf["devices"]["playback"]["channels"] == 10
         by = {m["dest"]: m for m in conf["mixers"]["to10"]["mapping"]}
         assert sorted(by) == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] if mode != "sub_off" else True
         assert by[8]["sources"] == [{"channel": 0, "gain": 0.0, "scale": "dB"}] and by[9]["sources"][0]["channel"] == 1
@@ -230,14 +235,14 @@ def test_extra_outputs_rendered_behind_the_flag(cfg):
         assert [m for m in conf["mixers"]["to10"]["mapping"] if m["dest"] < 8] == base["mixers"]["to8"]["mapping"]
         for ch in range(8):
             assert steps_for(conf, ch) == steps_for(base, ch)
-    assert g.render(c, "sub_off", headphones=True)["mixers"]["to10"]["mapping"][-1]["sources"][0]["mute"] is True
+    assert g.render(c, "sub_off", headphones=True, active={CODEC})["mixers"]["to10"]["mapping"][-1]["sources"][0]["mute"] is True
 
 
 def test_extra_outputs_use_the_multi_device_with_a_dac(cfg):
     c = with_extra(cfg)
     c["hardware"]["dac_present"] = True
-    pb = g.render(c, "sub_off")["devices"]["playback"]
-    assert pb == {"type": "Alsa", "channels": 10, "device": "amber_multi", "format": "S32LE"}
+    pb = g.render(c, "sub_off", active={CODEC})["devices"]["playback"]
+    assert pb == {"type": "Alsa", "channels": 10, "device": "amber_multi_8_1", "format": "S32LE"}
     c["outputs"]["extra_enabled"] = False
     assert g.render(c, "sub_off")["devices"]["playback"] == {"type": "Alsa", "channels": 8, "device": "hw:sndrpihifiberry", "format": "S32LE"}
 
@@ -245,9 +250,11 @@ def test_extra_outputs_use_the_multi_device_with_a_dac(cfg):
 def test_two_extra_cards_get_consecutive_blocks_and_mono_sum(cfg):
     c = with_extra(cfg)
     c["outputs"]["extra"]["extra2"] = out("usb:1111:2222:SER1", (0,))
-    conf = g.render(c, "sub_off")
-    lay = g.layout(c)
-    assert lay.dest["extra1"] == [8, 9] and lay.dest["extra2"] == [10] and lay.total == 12
+    c["hardware"]["dac_present"] = True
+    act = {CODEC, "usb:1111:2222:SER1"}
+    conf = g.render(c, "sub_off", active=act)
+    lay = g.layout(c, act)
+    assert lay.dest["extra1"] == [8, 9] and lay.dest["extra2"] == [10] and lay.total == 12      # a block per card, 2 channels
     m = next(m for m in conf["mixers"]["to12"]["mapping"] if m["dest"] == 10)
     assert [s["channel"] for s in m["sources"]] == [0, 1] and all(s["gain"] == -6.0 for s in m["sources"])
 
@@ -255,6 +262,6 @@ def test_two_extra_cards_get_consecutive_blocks_and_mono_sum(cfg):
 def test_extras_with_the_hdmi_test_output(cfg):
     c = with_extra(cfg)
     c["hardware"]["test_output"]["enabled"] = True
-    conf = g.render(c, "sub_off")
-    assert conf["mixers"]["test_out"]["channels"] == {"in": 10, "out": 2}
-    assert conf["devices"]["playback"]["channels"] == 2
+    conf = g.render(c, "sub_off", active={CODEC})
+    assert conf["mixers"]["test_out"]["channels"] == {"in": 10, "out": 4}
+    assert conf["devices"]["playback"]["channels"] == 4
