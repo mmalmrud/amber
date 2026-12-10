@@ -71,6 +71,9 @@ def sync_key(ctx: Context, binary: Path, keyfile: Path, state_path: Path) -> lis
     what = "store the Soloist API key in Soloist's key store (not on its command line)"
     if ctx.check:
         return [what]
+    if ctx.live:      # setup-api-key needs the data directory's lock, which a running Soloist holds (verified on the Pi)
+        env = {"XDG_RUNTIME_DIR": f"/run/user/{ctx.uid}", "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{ctx.uid}/bus"}
+        ctx.runner.run(["systemctl", "--user", "stop", su.UNIT], env=env)
     r = ctx.runner.run([str(binary), "setup-api-key"], input=key + "\n")
     if r.rc != 0:
         ctx.warn(f"soloist setup-api-key failed (exit {r.rc}); Spotify will not start until ./install.sh is re-run")

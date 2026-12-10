@@ -168,6 +168,8 @@ def test_step_stores_the_key_in_soloists_store_via_stdin(env, served, capsys):
     changes = step.run(ctx)
     calls = [c for c in env.runner.log if c[-1] == "setup-api-key"]
     assert calls == [[str(env.root / "home/pi/.local/bin/soloist"), "setup-api-key"]]   # the key is not an argument
+    i = env.runner.log.index(calls[0])
+    assert env.runner.log[i - 1] == ["systemctl", "--user", "stop", "amber-soloist.service"]   # it holds the data-dir lock
     assert env.runner.stored_key == "sk-secret-123456"
     assert any("key store" in c for c in changes) and "amber-soloist.service" in ctx.user_restart
     state = (env.data / "install-state.json").read_text()
