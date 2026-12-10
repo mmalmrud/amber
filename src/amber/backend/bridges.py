@@ -184,7 +184,12 @@ class BridgeManager:
                     await self.systemd.restart(unit)
                     log.info("bridge %s restarted (%s)", plan.slug, "config changed" if changed else "legs reopened")
                 elif not running:
-                    await self.systemd.start(unit)
+                    # a unit that is already up was started by something else (the installer restarting units, a previous
+                    # backend) and may run older config files: restart it so it reads the ones just written
+                    if (await self.systemd.show(unit))["active"] in ("active", "activating"):
+                        await self.systemd.restart(unit)
+                    else:
+                        await self.systemd.start(unit)
                     log.info("bridge %s started (card %s, %s Hz, %s)", plan.slug, plan.card_id, plan.rate, plan.format)
                 else:
                     continue
@@ -267,18 +272,19 @@ class MockBridges(BridgeManager):
     class _Fake:
         def __init__(self):
             self.calls: list[tuple[str, str]] = []
+            self.up: set[str] = set()
 
         async def start(self, unit):
-            self.calls.append(("start", unit)); return True
+            self.calls.append(("start", unit)); self.up.add(unit); return True
 
         async def restart(self, unit):
-            self.calls.append(("restart", unit)); return True
+            self.calls.append(("restart", unit)); self.up.add(unit); return True
 
         async def stop(self, unit):
-            self.calls.append(("stop", unit)); return True
+            self.calls.append(("stop", unit)); self.up.discard(unit); return True
 
         async def show(self, unit):
-            return {"active": "active", "sub": "running", "restarts": 0}
+            return {"active": "active" if unit in self.up else "inactive", "sub": "running" if unit in self.up else "dead", "restarts": 0}
 
         async def xruns(self, unit, since):
             return 0

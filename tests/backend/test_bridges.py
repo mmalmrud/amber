@@ -215,3 +215,10 @@ async def test_a_unit_stopped_from_outside_is_restarted_while_its_card_is_planne
     assert ("restart", unit) in mgr.systemd.calls
     await mgr.poll()
     assert mgr.status(CODEC)["state"] == "running"
+
+
+async def test_a_unit_that_is_already_up_when_the_manager_first_syncs_is_restarted_to_read_the_new_files(cfg, mgr):
+    for unit in (PUNIT, unit_name("usb-08bb-2902-usb1-1-2")):        # started by the installer, with the files of the previous version
+        mgr.systemd.units[unit] = {"active": "active", "sub": "running", "restarts": 0}
+    await mgr.sync(P(cfg), {CODEC, DAC})
+    assert mgr.systemd.calls == [("restart", PUNIT), ("restart", unit_name("usb-08bb-2902-usb1-1-2"))]
