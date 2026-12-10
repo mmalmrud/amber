@@ -110,6 +110,8 @@ class FakeMpdLibrary:
         return {"file": file}                           # a stream url or something unknown
 
     def _new(self, file: str, pos: int | None) -> dict:
+        if file.startswith("nas-") and file not in self.db:
+            raise MpdError("No such song")
         self._id += 1
         s = {**self.song(file), "id": str(self._id)}
         if pos is None or pos >= len(self.queue):

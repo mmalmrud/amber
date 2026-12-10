@@ -42,3 +42,9 @@ mpv
 bluez
 # Bluetooth audio input: the PipeWire/WirePlumber bluez5 plugin (A2DP sink)
 libspa-0.2-bluetooth
+
+# NAS source: smbclient lists SMB shares and checks logins, avahi-browse finds SMB/NFS servers, showmount (nfs-common) lists NFS exports.
+# SMB and NFS themselves are mounted by MPD (libsmbclient / libnfs inside the mpd package), no cifs-utils or fstab entries needed.
+smbclient
+avahi-utils
+nfs-common
