@@ -74,6 +74,7 @@ test output stands in for the DAC.
    4. Swedish localisation setting in SYS;
    5. SYS > UPDATE submenu: auto-update toggle, check for updates, update now.
 7. **Remaining milestones:** room correction wizard (5), YouTube (6), standby and power handling (7), NAS (postponed).
-8. **Known small issues:** adding an album to the queue makes up to 50 sequential calls (slow, may time out);
-   any Spotify 403 is treated as needs-reauth; the Soloist key is visible in the process command line; the tab-bar
+8. **Known small issues:** (fixed after hand-over: adding an album to the queue now replies after the first track and
+   adds the rest in order in the background, without retrying the Web API per track once it failed; not yet tried
+   on the Pi with a real album) any Spotify 403 is treated as needs-reauth; the Soloist key is visible in the process command line; the tab-bar
    status line can clip; the squeekboard amber styling is unverified; sub measurement cases not run yet.

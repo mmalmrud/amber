@@ -79,6 +79,12 @@ async def play(c, **a):
     return await c.handle_cmd(None, "browse.play", a)
 
 
+async def drained(c):
+    """Wait for the background queue worker (tracks after the first of an album/playlist add)."""
+    if c._queue_task is not None:
+        await c._queue_task
+
+
 async def test_now_plays_context_through_the_web_api(ctrl):
     assert await play(ctrl, path="spotify:album:al1", action="now") == {"action": "now"}
     assert await play(ctrl, path="spotify:album:al1", action="now", shuffle=True) == {"action": "now"}
@@ -99,6 +105,7 @@ async def test_queue_and_next_use_the_web_queue(ctrl):
     assert r == {"action": "queue", "added": 1, "capped": False}
     r = await play(ctrl, uri="spotify:album:al1", action="next")
     assert r["added"] == 3 and not r["capped"]
+    await drained(ctrl)
     assert [c[2] for c in ctrl.spotify_web.calls if c[0] == "queue"] == ["spotify:track:t5", *TRACKS[:3]]
     assert ctrl.spotify.sent == []
 
@@ -107,12 +114,50 @@ async def test_queue_falls_back_to_soloist_and_is_capped(ctrl):
     ctrl.spotify_web.fail = SpotifyApiError("boom", 500)
     r = await play(ctrl, uri="spotify:playlist:big", action="queue")
     assert r == {"action": "queue", "added": 50, "capped": True}
+    await drained(ctrl)
+    assert len(ctrl.spotify_web.calls) == 1               # the Web API is not retried for every track once it failed
     assert len(ctrl.spotify.sent) == 50 and ctrl.spotify.sent[0] == ("add_to_queue", {"uri": TRACKS[0]})
     with pytest.raises(CommandError):
         await play(ctrl, uri="spotify:artist:a1", action="queue")
     ctrl.spotify = None
     with pytest.raises(CommandError, match="not connected"):
         await play(ctrl, uri="spotify:track:t1", action="queue")
+
+
+async def test_queue_replies_after_the_first_track_and_keeps_the_order(ctrl):
+    gate = asyncio.Event()
+    web = ctrl.spotify_web
+    orig = web.queue
+
+    async def slow(device, uri):
+        await orig(device, uri)
+        if len(web.calls) == 2:                           # hold the worker after its first track
+            await gate.wait()
+    web.queue = slow
+    r = await play(ctrl, uri="spotify:playlist:big", action="queue")
+    assert r == {"action": "queue", "added": 50, "capped": True}
+    await asyncio.sleep(0)
+    assert len(web.calls) == 2                            # replied after one track; the worker is held on the second
+    r = await play(ctrl, uri="spotify:track:t79", action="next")
+    assert r == {"action": "next", "added": 1, "capped": False}   # queued behind the pending tracks, not before them
+    gate.set()
+    await drained(ctrl)
+    assert [c[2] for c in web.calls] == [*TRACKS[:50], TRACKS[79]]
+    assert not ctrl._queue_busy and not ctrl._queue_pending
+
+
+async def test_queue_worker_drops_the_rest_when_soloist_goes_away(ctrl):
+    ctrl.spotify_web.fail = SpotifyApiError("boom", 500)
+    sent = ctrl.spotify.sent
+
+    async def send(command, **args):
+        sent.append((command, args))
+        return len(sent) < 3
+    ctrl.spotify.send = send
+    r = await play(ctrl, uri="spotify:album:al1", action="queue")
+    assert r["added"] == 3
+    await drained(ctrl)
+    assert len(sent) == 3 and not ctrl._queue_busy and not ctrl._queue_pending
 
 
 async def test_from_here_plays_context_with_offset(ctrl):
