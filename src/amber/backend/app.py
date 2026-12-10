@@ -76,36 +76,11 @@ async def nas_art(request: web.Request) -> web.Response:
 
 
 async def cal(request: web.Request) -> web.Response:
-    """Room-correction mic calibration upload: a small page that exists only while the wizard's window is open (rc.cal_open)."""
+    """Room-correction mic calibration upload on the local server too (the phone uses the LAN listener, see roomcorr.py)."""
     rc = request.app[CTRL].roomcorr
-    if rc is None or not rc.cal_window_open():
+    if rc is None:
         return web.Response(status=404, text="calibration upload window is not open")
-    if request.method == "GET":
-        return web.Response(text=rc.cal_page(), content_type="text/html", headers={"Cache-Control": "no-store"})
-    if request.method != "POST":
-        return web.Response(status=405)
-    if (request.content_length or 0) > rc_mod.CAL_MAX_POST:
-        rc.close_window()
-        return web.Response(status=413, text="file too large (max 200 KB)")
-    data, name = b"", ""
-    try:
-        part = await (await request.multipart()).next()
-        if part is None:
-            raise ValueError("no file")
-        name = part.filename or ""
-        while chunk := await part.read_chunk(32768):
-            data += chunk
-            if len(data) > 200 * 1024 + 1:
-                break
-    except Exception:
-        return web.Response(status=400, text="bad upload")
-    try:
-        await rc.cal_upload(data, name)
-    except rc_mod.RcError as e:
-        rc.notify()
-        return _page("File rejected", str(e))
-    rc.notify()
-    return _page("Uploaded", "continue on the panel")
+    return await rc.cal_http(request)
 
 
 async def index(request: web.Request) -> web.StreamResponse:

@@ -32,8 +32,8 @@ def browser():
         b.close()
 
 
-def open_room(browser, server, query="mock=1"):
-    pg = browser.new_page(viewport={"width": 960, "height": 544})
+def open_room(browser, server, query="mock=1", touch=False):
+    pg = browser.new_context(viewport={"width": 960, "height": 544}, has_touch=touch).new_page()
     pg.errors = []
     pg.on("pageerror", lambda e: pg.errors.append(str(e)))
     pg.set_default_timeout(8000)
@@ -84,7 +84,7 @@ def test_menu_row_and_idle_screen(browser, server):
     pg = open_room(browser, server)
     t = pg.inner_text(".rcscreen")
     assert "NONE FOR THIS OUTPUT MODE" in t and "START WIZARD" in t and "LOAD MIC CALIBRATION" in t
-    assert "TARGET CURVE" in t and "MIC POSITIONS" in t and "MAX BOOST" in t and "HIGHEST CORRECTED" in t
+    assert "TARGET" in t and "POSITIONS" in t and "MAX BOOST" in t and "HIGH LIMIT" in t and "LOW LIMIT" in t and "SWEEP LEVEL" in t
     assert pg.errors == []
     pg.close()
 
@@ -241,7 +241,8 @@ def test_calibration_screen_window_pending_accept_and_files(browser, server):
     pg.wait_for_selector("[data-act=open]")
     act(pg, "open")
     pg.wait_for_selector("[data-role=url]")
-    assert "/CAL" in pg.inner_text("[data-role=url]") and "LEFT" in pg.inner_text("[data-role=countdown]")
+    assert pg.inner_text("[data-role=url]") == "10.10.30.17:8081/CAL" and pg.inner_text("[data-role=url2]") == "AMBER.LOCAL:8081/CAL"   # the LAN address
+    assert "LEFT" in pg.inner_text("[data-role=countdown]") and "127.0.0.1" not in pg.inner_text("body")
     pg.evaluate("""() => { const c = window.amberMock.state.roomcorr.cal; c.window = {open: false, remaining_s: 0};
         c.pending = {serial: '7012345', f_lo: 20, f_hi: 20000, rows: 160, orientation: '90', filename: 'cal_90deg.txt', serial_mismatch: false, mic_serial: null}; window.amberMock.push(); }""")
     pg.wait_for_selector("[data-role=serial]")
@@ -298,4 +299,75 @@ def test_after_an_output_mode_change_the_wizard_offers_a_new_measurement(browser
     pg.click(".subhead .btn")
     pg.wait_for_selector(".sysmenu")
     assert "RE-MEASURE" in pg.locator(".sysmenu .row", has_text="ROOM CORRECTION").inner_text()
+    pg.close()
+
+
+def test_cal_window_without_a_network_address_says_so(browser, server):
+    pg = open_room(browser, server, "mock=1&rc=nolan")
+    act(pg, "cal")
+    act(pg, "open")
+    pg.wait_for_function("document.body.innerText.includes('NO NETWORK ADDRESS')")
+    assert pg.locator("[data-role=url]").count() == 0
+    pg.close()
+
+
+def test_noise_floor_input_does_not_read_level_ok(browser, server):
+    pg = open_room(browser, server, "mock=1&rc=quiet")
+    act(pg, "start")
+    wait_step(pg, "setup")
+    pg.wait_for_function("document.querySelector('[data-role=miclevel]')?.innerText.includes('TOO QUIET')")
+    t = pg.inner_text("[data-role=miclevel]")
+    assert "LEVEL OK" not in t and "-69 DB" in t
+    pg.close()
+
+
+# ---- layout at the panel's 960x544
+def no_truncated_labels(pg):
+    """No label or value is cut by an ellipsis or by overflow."""
+    bad = pg.evaluate("""() => [...document.querySelectorAll('.rcscreen .row span')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.innerText)""")
+    assert bad == []
+
+
+def test_idle_screen_status_does_not_overlap_and_labels_are_whole(browser, server):
+    pg = open_room(browser, server)
+    st = pg.locator("[data-role=status]")
+    lab, val = st.locator(".rl").bounding_box(), st.locator(".rv").bounding_box()
+    assert lab["x"] + lab["width"] <= val["x"] + 0.5                      # STATUS label and its (wrapped) value do not overlap
+    row = st.bounding_box()
+    assert val["y"] >= row["y"] - 1 and val["y"] + val["height"] <= row["y"] + row["height"] + 1
+    labels = pg.locator(".rcidle .lbl").all_inner_texts()
+    assert labels == ["TARGET", "POSITIONS", "MAX BOOST", "HIGH LIMIT", "LOW LIMIT", "SWEEP LEVEL"]
+    no_truncated_labels(pg)
+    pg.close()
+
+
+def test_idle_screen_scrolls_by_touch(browser, server):
+    pg = open_room(browser, server, touch=True)
+    sc = pg.locator(".rcscreen")
+    assert sc.evaluate("e => getComputedStyle(e).overflowY") in ("auto", "scroll")
+    assert sc.evaluate("e => e.getBoundingClientRect().bottom") <= 544 + 1
+    assert sc.evaluate("e => e.scrollHeight > e.clientHeight")           # more content than the 544 px panel shows
+    cdp = pg.context.new_cdp_session(pg)                                  # a real touch drag
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": 480, "y": 400}]})
+    for i in range(1, 11):
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": 480, "y": 400 - i * 20}]})
+        pg.wait_for_timeout(16)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    pg.wait_for_function("document.querySelector('.rcscreen').scrollTop > 20")
+    last = pg.locator(".rcidle .row").last.bounding_box()
+    assert last["y"] + last["height"] <= 544 + 1
+    pg.close()
+
+
+def test_wizard_setup_keeps_the_action_row_visible(browser, server):
+    pg = open_room(browser, server)
+    act(pg, "start")
+    wait_step(pg, "setup")
+    for name in ("start", "cancel"):
+        b = pg.locator(f"[data-act={name}]").bounding_box()
+        assert b["y"] >= 0 and b["y"] + b["height"] <= 544 + 1, name      # START and CANCEL are on screen without scrolling
+    no_truncated_labels(pg)
+    pg.locator(".rcscreen").evaluate("e => { e.scrollTop = e.scrollHeight }")
+    b = pg.locator("[data-act=start]").bounding_box()
+    assert b["y"] + b["height"] <= 544 + 1
     pg.close()

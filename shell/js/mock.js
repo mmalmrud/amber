@@ -39,10 +39,10 @@ const SCHEMA = {
   'bluetooth.pair_window_s': { type: 'int', min: 30, max: 300, step: 10, unit: 's', label: 'Pairing window', ui: true, apply: 'live' },
   'bluetooth.auto_source': { type: 'bool', label: 'Switch to Bluetooth when a phone starts playing', ui: true, apply: 'live' },
   'room_correction.enabled': { type: 'bool', label: 'Room correction', ui: true, apply: 'live' },
-  'room_correction.target': E(['flat', 'warm', 'harman'], 'Target curve', { value_labels: { flat: 'FLAT', warm: 'WARM (+2 DB BASS)', harman: 'FULL BASS (+4 DB)' } }),
-  'room_correction.max_boost_db': N(0, 6, 0.5, 'dB', 'Max boost'), 'room_correction.min_hz': N(20, 60, 5, 'Hz', 'Lowest corrected frequency'),
-  'room_correction.max_hz': N(100, 500, 25, 'Hz', 'Highest corrected frequency'), 'room_correction.sweep_db': N(-40, -6, 1, 'dBFS', 'Sweep level'),
-  'room_correction.positions': { type: 'int', min: 3, max: 5, step: 1, label: 'Mic positions', ui: true, apply: 'live' },
+  'room_correction.target': E(['flat', 'warm', 'harman'], 'Target', { value_labels: { flat: 'FLAT', warm: 'WARM (+2 DB BASS)', harman: 'FULL BASS (+4 DB)' } }),
+  'room_correction.max_boost_db': N(0, 6, 0.5, 'dB', 'Max boost'), 'room_correction.min_hz': N(20, 60, 5, 'Hz', 'Low limit'),
+  'room_correction.max_hz': N(100, 500, 25, 'Hz', 'High limit'), 'room_correction.sweep_db': N(-40, -6, 1, 'dBFS', 'Sweep level'),
+  'room_correction.positions': { type: 'int', min: 3, max: 5, step: 1, label: 'Positions', ui: true, apply: 'live' },
   'room_correction.mic_device': { type: 'string', label: 'Measurement microphone', ui: true, apply: 'live' },
   'room_correction.cal_file': { type: 'string', label: 'Microphone calibration file', ui: true, apply: 'live' },
   'youtube.default_mode': E(['video', 'audio'], 'YouTube default mode'), 'youtube.max_height': E([480, 540, 720], 'YouTube max resolution', { unit: 'p' }),
@@ -398,7 +398,7 @@ export function createMock(store) {
         warnings: [], outliers: [], preview: 'off', mic: { level: 'none', peak_db: null, rms_db: null, error: null, device: null, name: null, present: false, devices: [], selected: '' },
         checks: { mic: false, audio_stopped: true, cal: false, blocker: null, can_start: false },
         cal: { active: rcMode === 'cal' ? 'umik1-7012345-0deg.txt' : null, files: rcMode === 'cal' ? [{ name: 'umik1-7012345-0deg.txt', serial: '7012345', orientation: '0', f_lo: 20, f_hi: 20000 }] : [],
-          window: { open: false, remaining_s: 0 }, pending: null, error: null },
+          window: { open: false, remaining_s: 0 }, lan: rcMode === 'nolan' ? [] : ['http://10.10.30.17:8081/cal', 'http://amber.local:8081/cal'], pending: null, error: null },
         active: { mode: st.output.mode, has: false, enabled: true, bands: 0, created: null, limit_hz: null, target: null, positions: null, preamp_db: 0, uncalibrated: false },
         can_undo: false, result: null };
       if (rcMode === 'cal') settings.values.room_correction.cal_file = 'umik1-7012345-0deg.txt';
@@ -422,7 +422,7 @@ export function createMock(store) {
   }
   function rcMeter() {
     const R = rcState();
-    const tick = () => { if (R.step !== 'setup') return; R.mic.level = R.mic.present ? 'ok' : 'none'; R.mic.rms_db = R.mic.present ? -52 : null; R.mic.peak_db = R.mic.present ? -40 : null; rcRefresh(); push(); };
+    const tick = () => { if (R.step !== 'setup') return; const quiet = rcMode === 'quiet'; R.mic.level = R.mic.present ? (quiet ? 'low' : 'ok') : 'none'; R.mic.rms_db = R.mic.present ? (quiet ? -82 : -52) : null; R.mic.peak_db = R.mic.present ? (quiet ? -69.5 : -40) : null; rcRefresh(); push(); };
     tick(); rcTimers.push(setInterval(tick, 400));
   }
   function rcSweep(pos) {
@@ -676,7 +676,7 @@ export function createMock(store) {
     // both lists are read by tests: dev.systemCalls (update screen), dev.sysCalls (restart/reboot-needed banner)
     'system.reboot': () => { dev.systemCalls.push('reboot'); dev.sysCalls = (dev.sysCalls || []).concat('reboot'); },
     'system.restart': () => { dev.systemCalls.push('restart'); dev.sysCalls = (dev.sysCalls || []).concat('restart'); },
-    // ---- room correction wizard (SYS > ROOM CORRECTION). ?rc=nomic: no capture device, ?rc=weak: the first sweep is too quiet, ?rc=cal: a calibration file is active.
+    // ---- room correction wizard (SYS > ROOM CORRECTION). ?rc=nomic: no capture device, ?rc=quiet: an uncabled input's noise floor, ?rc=nolan: no network address, ?rc=weak: the first sweep is too quiet, ?rc=cal: a calibration file is active.
     // window.amberMock.dev.rcCalls records the commands; a sweep takes 300 ms per channel here; dev.rcPlaying = true simulates other audio playing.
     'rc.status': () => rcState(),
     'rc.devices': () => rcDevices(),
@@ -719,7 +719,7 @@ export function createMock(store) {
       R.can_undo = false; rcReset(); R.step = 'idle'; rcRefresh(); push();
     },
     'rc.disable': () => { rcCall('disable'); settings.values.room_correction.enabled = false; rcState().active.enabled = false; Object.values(rcProfiles).forEach(p => { p.enabled = false; }); pushSettings(); push(); },
-    'rc.cal_open': () => { rcCall('cal_open'); const c = rcState().cal; c.pending = null; c.error = null; c.window = { open: true, remaining_s: 120 }; push(); return { seconds: 120 }; },
+    'rc.cal_open': () => { rcCall('cal_open'); const c = rcState().cal; if (!c.lan.length) throw new Error('NO NETWORK ADDRESS: CONNECT WI-FI OR ETHERNET'); c.pending = null; c.error = null; c.window = { open: true, remaining_s: 120 }; push(); return { seconds: 120, urls: c.lan }; },
     'rc.cal_close': () => { rcCall('cal_close'); rcState().cal.window = { open: false, remaining_s: 0 }; push(); },
     'rc.cal_accept': a => {
       rcCall('cal_accept', a); const c = rcState().cal, p = c.pending;

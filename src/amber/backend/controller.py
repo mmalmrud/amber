@@ -613,9 +613,21 @@ class Controller:
             return "UNMUTE FIRST"
         return None
 
+    def _lan_ips(self) -> list[str]:
+        """Usable IPv4 addresses of the connected interfaces (Ethernet first): where a phone on the LAN can reach the Pi."""
+        n = self.network.snapshot() if self.network is not None else {}
+        out = []
+        for key in ("ethernet", "wifi"):
+            x = n.get(key) or {}
+            ip = x.get("ip")
+            if ip and (x.get("connected") or x.get("state") == "connected") and not ip.startswith(("127.", "169.254.")):
+                out.append(ip)
+        return out
+
     def attach_roomcorr(self, audio: Any, **kw) -> rc_mod.RoomCorrection:
         host = rc_mod.Host(cfg=lambda: self.cfg, mode=lambda: self.cfg["output"]["mode"], blocker=self._rc_blocker, playing=self.is_playing,
-                           set_flat=self._rc_set_flat, set_override=self._rc_set_override, set_setting=self.set_setting, changed=self.changed)
+                           set_flat=self._rc_set_flat, set_override=self._rc_set_override, set_setting=self.set_setting, changed=self.changed,
+                           lan_ips=self._lan_ips, mdns_name=rc_mod.default_mdns_name)
         self.roomcorr = rc_mod.RoomCorrection(host, audio, **kw)
         return self.roomcorr
 

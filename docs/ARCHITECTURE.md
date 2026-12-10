@@ -146,7 +146,7 @@ headphone detect and the VU backlight, see "GPIO map"; the DAC device and channe
 Types: `bool`, `int`, `number`, `string`, `enum`, `object`, `list`. `min`/`max`/`step`/`unit`
 for numbers, `label` for display. `data/settings.json` = `{"schema_version": N, "values": {...nested overrides...}}`.
 
-## Backend (aiohttp on 127.0.0.1:8080 and LAN for /cal only)
+## Backend (aiohttp on 127.0.0.1:8080; /cal alone on the LAN while the upload window is open)
 
 - `GET /` and static files: `shell/`.
 - `GET /api/state` -> state snapshot (same as WS `state.data`).
@@ -741,7 +741,7 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   below the crossover. camilla_gen therefore puts the correction (`rc_mains_*`) **before the crossover on every speaker path**: ahead of `mains_hp`
   on the mains and ahead of `sub_lp` on the sub (the same filters, so mains and sub are corrected together), never on the headphone or VU
   channels. The optional `sub` list of the file is still applied after the sub delay; the wizard leaves it empty.
-* **Calibration file.** `rc.cal_open` opens a 2-minute window; the phone loads `http://<host>:8080/cal` (the panel shows the URL and a countdown),
+* **Calibration file.** `rc.cal_open` opens a 2-minute window; the phone loads the LAN URL below (the panel shows it and a countdown),
   uploads one text file. Validated by `rcmath.parse_cal` (header `Sens Factor / AGain / SERNO` optional, two numeric columns, increasing,
   covering 20 Hz-20 kHz, within +-30 dB); a rejected file is never saved. The user picks 0 or 90 degrees (default from the file name); a serial that
   differs from the connected mic's USB serial (sysfs, best effort) needs `confirm`. Saved unchanged as `umik1-<serial>-<0|90>deg.txt`, name in
@@ -770,8 +770,14 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   shutdown/poweroff. The backend owns `settings.json` while it runs; the installer restarts it after changes.
 - **WebSocket Origin:** `/ws` refuses an `Origin` header other than `http://127.0.0.1:<port>` / `http://localhost:<port>`
   (no header is fine: local tools). The backend binds to 127.0.0.1 by default.
-- **TODO (milestone 5):** `/cal` must get its own LAN listener (separate aiohttp site/app, only open during the upload
-  window, no `/ws`, no `/api`). Do not bind the main app to the LAN to make it work.
+- **LAN upload listener.** The main app stays on 127.0.0.1:8080. `rc.cal_open` starts a second `aiohttp` app (`AppRunner` + `TCPSite` on 0.0.0.0,
+  port `room_correction.upload_port`, default 8081, config-only) whose only route is `/cal` (no `/ws`, no `/api`, no shell, 404 for everything
+  else, same 200 KB limit). It is stopped when the window closes: upload done, `rc.cal_close`, an oversize POST, the 2-minute timeout, or `stop()`.
+  The URL the panel shows is `state.roomcorr.cal.lan`: `http://<LAN IPv4>:<port>/cal` (the Ethernet address first, else Wi-Fi, from
+  `state.network`; link-local and disconnected interfaces are skipped) plus `http://<hostname>.local:<port>/cal` when the avahi socket exists.
+  Without a LAN address `rc.cal_open` refuses with NO NETWORK ADDRESS and the panel says so. A busy port gives PORT IN USE.
+- **Mic level in SETUP** (`level_of`): `high` above -3 dBFS peak, `none` below -105 dBFS rms, `low` (TOO QUIET) when the peak is below -55 dBFS (an
+  uncabled input sits near -70), else `ok`; the panel also shows the peak in dB, so a quiet room is never mistaken for a dead mic.
 
 
 ## Spotify Web API and browse (milestone S2)
