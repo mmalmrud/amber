@@ -316,7 +316,7 @@ async def test_nothing_mapped_changes_nothing(bctrl):
 async def test_mapping_a_connected_card_switches_to_the_legs_and_starts_both_bridges(bctrl):
     r = await map_rear(bctrl, trim_db=-3, delay_ms=2)
     await settle(bctrl)
-    assert r["output"] == {"device": CID, "channels": [0, 1], "trim_db": -3.0, "delay_ms": 2.0, "mute": False}
+    assert r["output"] == {"device": CID, "channels": [0, 1], "trim_db": -3.0, "delay_ms": 2.0, "mute": False, "source": "mains"}
     assert bctrl._active == {CID}
     assert playback(bctrl) == {"type": "Alsa", "channels": 4, "device": "amber_multi_2_1", "format": "S16LE"}
     assert calls(bctrl) == [("start", PUNIT), ("start", CUNIT)]
