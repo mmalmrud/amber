@@ -35,7 +35,7 @@ const SCHEMA = {
   'display.standby_after_min': E([0, 10, 30, 60, 120, 240], 'Soft standby after', { unit: 'min' }),
   'hardware.dac_present': { type: 'bool', ui: false, apply: 'restart' },
   'bluetooth.enabled': { type: 'bool', label: 'Bluetooth audio input (A2DP sink)', ui: true, apply: 'restart' },
-  'bluetooth.device_name': { type: 'string', label: 'Bluetooth device name', ui: true, apply: 'live' },
+  'bluetooth.device_name': { type: 'string', label: 'Bluetooth device name', ui: true, apply: 'live', min_len: 1, max_len: 32 },
   'bluetooth.pair_window_s': { type: 'int', min: 30, max: 300, step: 10, unit: 's', label: 'Pairing window', ui: true, apply: 'live' },
   'bluetooth.auto_source': { type: 'bool', label: 'Switch to Bluetooth when a phone starts playing', ui: true, apply: 'live' },
   // outputs (schema 3): objects {device, channels, trim_db, delay_ms, mute}; vu, extra_enabled, bridge_latency_ms, multi_device and the registry are not editable (ui:false)
@@ -317,6 +317,8 @@ export function createMock(store) {
         const cur = settings.values.outputs[a.key.slice(8)];      // mains / sub / headphones: device and channels are locked (settings.stage_value)
         if (cur && (a.value.device !== cur.device || JSON.stringify(a.value.channels) !== JSON.stringify(cur.channels))) throw new Error(`${a.key}: device and channels are fixed (only trim, delay and mute can be changed)`);
       }
+      const sk = SCHEMA[a.key];
+      if (sk?.type === 'string' && (typeof a.value !== 'string' || (sk.max_len && a.value.length > sk.max_len) || (sk.min_len && a.value.length < sk.min_len))) throw new Error(`${a.key}: invalid text`);
       dev.sets.push({ key: a.key, value: a.value });
       setPath(a.key, a.value);
       if (a.key === 'output.mode') { st.output.mode = a.value; st.output.label = LABEL[a.value]; push(); }
@@ -327,7 +329,7 @@ export function createMock(store) {
         push();
       }
       if (a.key.startsWith('outputs.')) { syncDevices(); push(); }
-      pushSettings(); return 'live';
+      pushSettings(); return sk?.apply || 'live';
     },
     // same rules as controller.set_extra_output / remove_extra_output
     'outputs.set_extra': a => {
@@ -389,6 +391,8 @@ export function createMock(store) {
     'display.sleep': () => { st.display.power = 'off'; push(); },
     'input.grab': a => { grabbed = !!a.on; },
     'app.home': () => {}, 'osk.toggle': () => {}, 'osk.show': () => {}, 'osk.hide': () => {},
+    'system.restart': () => { dev.sysCalls = (dev.sysCalls || []).concat('restart'); },
+    'system.reboot': () => { dev.sysCalls = (dev.sysCalls || []).concat('reboot'); },
     'system.poweroff': () => { setTimeout(() => { st.display.power = 'off'; push(); }, 1200); },
   };
   function setHeadphones(on) {

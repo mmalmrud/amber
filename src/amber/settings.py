@@ -300,6 +300,12 @@ def _check_value(key: str, spec: dict, value: Any) -> str | None:
     elif t == "string":
         if not isinstance(value, str):
             return "must be a string"
+        if "min_len" in spec and len(value.strip()) < spec["min_len"]:
+            return f"must be at least {spec['min_len']} character(s)"
+        if "max_len" in spec and len(value) > spec["max_len"]:
+            return f"must be at most {spec['max_len']} characters"
+        if "pattern" in spec and not re.fullmatch(spec["pattern"], value):
+            return "contains characters that are not allowed"
     elif t == "enum":
         if isinstance(value, bool) or value not in spec["values"]:
             return f"must be one of {spec['values']}"

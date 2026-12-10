@@ -1,13 +1,74 @@
 // Generic "setting control" components driven by a schema entry.
 import { store } from './store.js';
 import { h, clamp, pct, blocks, labelFor, fmtValue, pretty } from './dom.js';
+import { focus } from './focus.js';
 
 let ctl = { cmd: () => Promise.resolve() };
 export const bindControls = c => { ctl = c; };
 
 export function setValue(key, value) {
   store.setLocal(key, value);
-  ctl.cmd('settings.set', { key, value }).catch(e => ctl.toast?.('ERR ' + e.message));
+  return ctl.cmd('settings.set', { key, value }).then(level => { noteApply(level); return level; }, e => { ctl.toast?.('ERR ' + e.message); });
+}
+
+// ---- RESTART NEEDED / REBOOT NEEDED: a setting with apply restart|reboot takes effect only after that. The banner stays (bottom of the
+// content area, above everything) until its button is pressed; a reboot need supersedes a restart need. One helper for every screen.
+let needed = null, bar = null;
+export const applyNeeded = () => needed;
+export function noteApply(level) {
+  if (level !== 'restart' && level !== 'reboot') return;
+  if (needed === 'reboot') return;
+  needed = level; drawBar();
+}
+function drawBar() {
+  bar?.remove(); bar = null;
+  if (!needed) return;
+  const lv = needed, word = lv === 'reboot' ? 'REBOOT' : 'RESTART';
+  const go = () => {
+    bar?.remove(); bar = null; needed = null;
+    ctl.cmd('system.' + lv).catch(e => ctl.toast?.('ERR ' + e.message));
+  };
+  bar = h('div', { class: 'applybar', 'data-need': lv }, h('span', {}, word + ' NEEDED'), h('button', { class: 'btn big tbtn', 'data-act': 'apply-' + lv, onclick: go }, word + ' NOW'));
+  (document.getElementById('content') || document.body).append(bar);
+}
+
+// ---- text entry for string settings. Rules come from the schema entry: min_len, max_len, pattern (regex source), values (enum-like list).
+export function textProblem(sc, v) {
+  const t = String(v).trim();
+  if (sc.min_len != null && t.length < sc.min_len) return sc.min_len <= 1 ? 'TYPE A VALUE' : `AT LEAST ${sc.min_len} CHARACTERS`;
+  if (sc.max_len != null && t.length > sc.max_len) return `AT MOST ${sc.max_len} CHARACTERS`;
+  if (sc.pattern && !new RegExp(sc.pattern).test(t)) return 'CHARACTERS NOT ALLOWED';
+  if (Array.isArray(sc.values) && !sc.values.includes(t)) return 'NOT AN ALLOWED VALUE';
+  return '';
+}
+let textSheet = null;
+export function closeTextSheet() { if (textSheet) { const s = textSheet; textSheet = null; s.el.remove(); document.removeEventListener('click', s.tabs, true); ctl.refresh?.(); focus.setIndex(s.idx); ctl.syncInput?.(); } }
+export function editText(key) {
+  const sc = store.schemaFor(key); if (!sc || textSheet) return;
+  const input = h('input', { class: 'sfield', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': labelFor(key, sc), value: String(store.get(key) ?? '') });
+  if (sc.max_len) input.maxLength = sc.max_len;
+  const msg = h('div', { class: 'note smsg' }, '');
+  const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'text-save' }, 'SAVE'), cancel = h('button', { class: 'btn big sbtn', 'data-act': 'text-cancel', onclick: closeTextSheet }, 'CANCEL');
+  const refresh = () => { const p = textProblem(sc, input.value); msg.textContent = p; msg.classList.toggle('bad', !!p); };
+  const save = async () => {
+    const p = textProblem(sc, input.value); if (p) { msg.textContent = p; msg.classList.add('bad'); return; }
+    const v = input.value.trim();
+    try { await ctl.cmd('settings.set', { key, value: v }); store.setLocal(key, v); input.blur(); closeTextSheet(); noteApply(sc.apply); ctl.toast?.('SAVED'); }
+    catch (e) { msg.textContent = 'ERR ' + String(e.message || e).toUpperCase().slice(0, 60); msg.classList.add('bad'); }
+  };
+  ok.onclick = save;
+  input.addEventListener('input', refresh);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape') { e.preventDefault(); input.blur(); closeTextSheet(); } });
+  const box = h('div', { class: 'sheet top' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, labelFor(key, sc).toUpperCase())), input, msg, h('div', { class: 'sgrid' }, cancel, ok));
+  const el = h('div', { class: 'sheetwrap', 'data-sheet': 'text' }, h('div', { class: 'scrim', onclick: closeTextSheet }), box);
+  const tabs = ev => { if (ev.target.closest?.('.tab')) closeTextSheet(); };
+  textSheet = { el, tabs, idx: focus.index() };
+  document.addEventListener('click', tabs, true);
+  (document.getElementById('content') || document.body).append(el);
+  const its = [{ el: cancel, kind: 'press', activate: closeTextSheet }, { el: ok, kind: 'press', activate: save }];
+  focus.set(its); focus.setIndex(1); focus.show(); ctl.syncInput?.();
+  refresh();
+  setTimeout(() => { if (input.isConnected) { input.focus(); input.select(); } }, 60);
 }
 const decimals = s => (String(s).split('.')[1] || '').length;
 
@@ -35,6 +96,9 @@ export function settingRow(key, items, opts = {}) {
   if (sc.type === 'bool') {
     row = h('button', { class: 'row pad', onclick: () => step(1) }, h('span', { class: 'lbl' }, label), h('span', { class: v ? '' : 'd' }, v ? '[X] ON' : '[ ] OFF'));
     items.push({ el: row, kind: 'press', activate: () => step(1) });
+  } else if (sc.type === 'string') {
+    row = h('button', { class: 'row pad', 'data-edit': 'text', onclick: () => editText(key) }, h('span', { class: 'lbl' + (opts.dim ? ' d' : '') }, label), h('span', { class: 'v' }, String(v ?? '') || '-'));
+    items.push({ el: row, kind: 'press', activate: () => editText(key) });
   } else {
     const bar = sc.unit === '%' && sc.min != null ? blocks(pct(v, sc.min, sc.max), 6) + ' ' : '';
     row = h('div', { class: 'row' }, h('span', { class: 'lbl' + (opts.dim ? ' d' : '') }, label),
