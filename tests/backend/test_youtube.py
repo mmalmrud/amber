@@ -784,7 +784,7 @@ async def test_two_reloads_then_stream_stalled_state_and_toast(rig):
     t[0] = 200
     await rig._check_stall()
     assert toasts == ["STREAM STALLED"] and len(reloads(rig)) == 2        # no loop, no second toast
-    rig.fake.emit("time-pos", 11.0)                                     # it moves again (e.g. the user seeks): the error clears
+    rig.fake.emit("time-pos", 15.0)                                     # real progress past where it stalled (10 s): the error clears
     await settle()
     assert rig.state()["error"] is None
 
@@ -844,3 +844,70 @@ async def test_stall_toast_reaches_the_controller_toast(ctrl, rig):
         await rig._check_stall()
         await settle()
     assert any("STREAM STALLED" in str(x) for x in sent)
+
+
+def watch_url_of(v):
+    return f"https://www.youtube.com/watch?v={v}"
+
+
+async def test_second_reload_keeps_the_saved_position_when_time_pos_is_unavailable(rig):
+    t, toasts = await stall_rig(rig)
+    rig.fake.emit("time-pos", 4000.0)
+    await settle()
+    rig.fake.cmds.clear()
+    t[0] += 9
+    await rig._check_stall()                                          # reload 1
+    await until(lambda: ["seek", 4000.0, "absolute"] in rig.fake.cmds)
+    rig.fake.emit("path", None)                                       # the reloaded entry never plays: mpv has no time-pos, the path blinks
+    rig.fake.emit("path", watch_url_of(A))
+    rig.fake.emit("time-pos", 0.0)                                    # first frame, before the seek lands
+    await settle()
+    assert rig.now()["position"] >= 4000                              # NOW does not fall back to 0 either
+    rig.fake.cmds.clear()
+    t[0] += 9
+    await rig._check_stall()                                          # reload 2
+    await until(lambda: ["seek", 4000.0, "absolute"] in rig.fake.cmds)
+    assert reloads(rig) == [["playlist-play-index", 0]]
+
+
+async def test_stream_stalled_error_and_toast_survive_late_reload_events(rig):
+    t, toasts = await stall_rig(rig)
+    rig.fake.emit("time-pos", 4000.0)
+    await settle()
+    for _ in range(2):
+        t[0] += 9
+        await rig._check_stall()
+        await settle()
+    t[0] += 9
+    await rig._check_stall()                                          # give up
+    assert toasts == ["STREAM STALLED"] and rig.state()["error"] == "STREAM STALLED"
+    rig.fake.emit("time-pos", 0.0)                                    # late first frames of the second reload
+    rig.fake.emit("time-pos", 1.0)
+    rig.fake.emit("path", None)
+    rig.fake.emit("idle-active", True)
+    await settle()
+    assert rig.state()["error"] == "STREAM STALLED"
+    await rig.stop()
+    assert rig.state()["error"] == "STREAM STALLED"                   # a stop does not hide it either
+    await rig.play(f"youtube:video:{B}", "now", audio=True)           # a new play does
+    assert rig.state()["error"] is None
+
+
+async def test_real_progress_past_the_stall_clears_the_error(rig):
+    t, _ = await stall_rig(rig)
+    rig.fake.emit("time-pos", 4000.0)
+    await settle()
+    for _ in range(3):
+        t[0] += 9
+        await rig._check_stall()
+        await settle()
+    assert rig.state()["error"]
+    rig.fake.emit("time-pos", 4005.0)
+    await until(lambda: rig.state()["error"] is None)
+
+
+async def test_queueing_while_playing_does_not_reset_the_position(rig):
+    t, _ = await stall_rig(rig)
+    before = rig.now()["position"]
+    await rig.play(f"youtube:video:{C}", "queue", audio=True)
+    assert rig.now()["position"] >= before >= 10
