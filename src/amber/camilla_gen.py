@@ -412,12 +412,15 @@ def render(cfg: dict, mode: str, *, headphones: bool = False, active: set[str] |
     # sources as that output, the same gate; filters follow in stage 3
     for name in extra_names:
         dst, srcname = lay.dest[name], _source_of(lay.outputs[name])
-        if srcname == "mains":
+        if len(dst) == 1 and srcname != "sub":            # a one-channel card gets the mono sum of the pair
+            mapping.append({"dest": dst[0], "sources": [src(0, -6.0, speakers_muted and srcname == "mains"),
+                                                        src(1, -6.0, speakers_muted and srcname == "mains")]})
+        elif srcname == "mains":
             for i, c in enumerate(dst):
-                mapping.append({"dest": c, "sources": [src(i % 2, mute=speakers_muted)]})
+                mapping.append({"dest": c, "sources": [src(i, mute=speakers_muted)]})
         elif srcname == "headphones":
             for i, c in enumerate(dst):
-                mapping.append({"dest": c, "sources": [src(i % 2)]})
+                mapping.append({"dest": c, "sources": [src(i)]})
         else:                                   # sub: stereo per side in sub_stereo on two channels, otherwise the mono sum; off: silent
             for i, c in enumerate(dst):
                 if not sub_mode:

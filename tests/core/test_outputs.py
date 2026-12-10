@@ -119,7 +119,7 @@ def test_output_validation(env):
     for key, value in bad:
         with pytest.raises(settings.SettingsError):
             settings.set_value(key, value)
-    assert settings.set_value("outputs.sub", out(channels=(4,)), origin="ui") == "live"
+    assert settings.set_value("outputs.sub", out(channels=(4,)), origin="cli") == "live"
     assert settings.set_value("outputs.extra", {"extra1": out(CODEC, (0,), trim=-3, delay=12.5)}) == "live"
     with pytest.raises(settings.SettingsError):
         settings.set_value("outputs.extra_enabled", True, origin="ui")        # CLI only
