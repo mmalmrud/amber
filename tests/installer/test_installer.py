@@ -82,9 +82,9 @@ def test_boot_block_replaced_wholesale_and_surroundings_kept(env, capsys):
     assert "stale=1" not in text
     assert text.count("# BEGIN amber") == 1
     assert "kernel=kernel8.img" in text
-    assert "dtoverlay=rotary-encoder,pin_a=17,pin_b=27,relative_axis=1" in text
-    assert "dtoverlay=gpio-key,gpio=22,keycode=164,gpio_pull=up" in text
-    assert "dtoverlay=amber-hp-switch,gpio=23" in text
+    assert "dtoverlay=rotary-encoder,pin_a=5,pin_b=6,relative_axis=1" in text
+    assert "dtoverlay=gpio-key,gpio=17,keycode=164,gpio_pull=up" in text
+    assert "dtoverlay=amber-hp-switch,gpio=16" in text
     assert (env.data / "backups/config.txt.pre-amber").read_text() == original
 
     # backup is made once only
@@ -132,8 +132,41 @@ def test_dac_overlay_only_when_present(env, capsys):
 
 def test_render_block_pins_from_settings():
     tpl = (REAL_REPO / "system/boot-config.block").read_text()
-    out = boot_config.render_block(tpl, {"hardware": {"gpio": {"encoder_a": 5, "encoder_push": 6}}})
-    assert "pin_a=5,pin_b=27" in out and "gpio=6," in out
+    out = boot_config.render_block(tpl, {"hardware": {"gpio": {"encoder_a": 7, "encoder_push": 8}}})
+    assert "pin_a=7,pin_b=6" in out and "gpio=8," in out
+
+
+def test_backlight_pwm_overlay_only_when_present(env, capsys):
+    cfg = env.root / "boot/firmware/config.txt"
+    run(env.make(), capsys)
+    assert "dtoverlay=pwm" not in cfg.read_text()                      # default: backlight not wired
+    env.settings.backlight_present = True
+    run(env.make(), capsys)
+    assert "dtoverlay=pwm,pin=12,func=4\n" in cfg.read_text()
+    env.settings.backlight_present = False
+    run(env.make(), capsys)
+    assert "dtoverlay=pwm" not in cfg.read_text()                      # convergent: switching it off removes the line
+
+
+def test_backlight_pin_from_settings():
+    tpl = (REAL_REPO / "system/boot-config.block").read_text()
+    on = {"hardware": {"vu_backlight_present": True, "gpio": {"vu_backlight": 13}}}
+    assert "dtoverlay=pwm,pin=13,func=4\n" in boot_config.render_block(tpl, on)
+    assert "dtoverlay=pwm" not in boot_config.render_block(tpl, {"hardware": {"gpio": {"vu_backlight": 13}}})
+
+
+def test_default_pins_match_defaults_json():
+    gpio = json.loads((REAL_REPO / "config/defaults.json").read_text())["hardware"]["gpio"]
+    assert boot_config.DEFAULT_PINS == {"encoder_a": gpio["encoder_a"], "encoder_b": gpio["encoder_b"],
+                                        "push": gpio["encoder_push"], "headphone": gpio["headphone_detect"],
+                                        "backlight": gpio["vu_backlight"]}
+    assert not any(isinstance(p, int) and (p <= 3 or 18 <= p <= 27) for p in gpio.values())
+
+
+def test_reserved_pin_override_warns(env, capsys):
+    env.settings.gpio = {"encoder_a": 22}
+    rc, out = run(env.make(), capsys)
+    assert rc == 0 and "GPIO 22 is reserved" in out
 
 
 def test_replace_block_appends_when_missing():

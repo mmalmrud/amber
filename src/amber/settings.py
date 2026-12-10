@@ -237,7 +237,45 @@ def _check_devices(v: Any) -> str | None:
     return None
 
 
+# BCM GPIOs the build keeps clear of: 0-1 HAT ID EEPROM, 2-3 I2C, 18-27 HiFiBerry DAC8x (+ a possible ADC8x:
+# I2S clocks, 4 data-out and 4 data-in lanes). 14-15 (UART console) are kept free by the pin map, not enforced.
+GPIO_RESERVED = ((0, 3, "the ID EEPROM and I2C"), (18, 27, "the HiFiBerry DAC8x/ADC8x sound interface"))
+GPIO_PWM_PINS = (12, 13)                                # hardware PWM0 channels 0 and 1 (pwm overlay func=4)
+
+
+def reserved_gpio(pin: Any) -> str | None:
+    for lo, hi, why in GPIO_RESERVED:
+        if isinstance(pin, (int, float)) and not isinstance(pin, bool) and lo <= pin <= hi:
+            return f"GPIO {pin} is reserved for {why} (GPIO {lo}-{hi}); pick another pin"
+    return None
+
+
+def _check_gpio_pin(v: Any) -> str | None:
+    return reserved_gpio(v)
+
+
+def _check_gpio_pwm_pin(v: Any) -> str | None:
+    return reserved_gpio(v) or (None if v in GPIO_PWM_PINS else
+                                f"GPIO {v} has no hardware PWM; use {' or '.join(map(str, GPIO_PWM_PINS))}")
+
+
+def gpio_duplicates(tree: dict) -> list[str]:
+    """Errors for GPIO pins assigned to two functions in a merged settings tree."""
+    gpio = (tree.get("hardware") or {}).get("gpio") or {}
+    seen: dict[Any, str] = {}
+    errors = []
+    for name, pin in gpio.items():
+        if name.startswith("_") or not isinstance(pin, int) or isinstance(pin, bool):
+            continue
+        if pin in seen:
+            errors.append(f"hardware.gpio.{name}: GPIO {pin} is already used by hardware.gpio.{seen[pin]}")
+        else:
+            seen[pin] = name
+    return errors
+
+
 CHECKS: dict[str, Callable[[Any], str | None]] = {
+    "gpio_pin": _check_gpio_pin, "gpio_pwm_pin": _check_gpio_pwm_pin,
     "eq_bands": _check_eq_bands, "presets": _check_presets, "devices": _check_devices,
     "output2": lambda v: _check_output(v, 2, 2), "output12": lambda v: _check_output(v, 1, 2),
     "extra_outputs": _check_extra_outputs}
@@ -306,6 +344,8 @@ def validate(user: dict) -> list[str]:
         err = _check_value(key, spec, value)
         if err:
             errors.append(f"{key}: {err}")
+    if not errors and isinstance(user.get("hardware"), dict) and isinstance(user["hardware"].get("gpio"), dict):
+        errors += gpio_duplicates(deep_merge(load_defaults(), user))
     return errors
 
 
@@ -373,6 +413,12 @@ def stage_value(user: dict, key: str, value: Any, *, origin: str = "ui") -> str:
         default = _dig(load_defaults(), key)
     except KeyError:
         default = object()
+    if key.startswith("hardware.gpio."):
+        trial = copy.deepcopy(user)
+        _store(trial, key, value)
+        dups = gpio_duplicates(deep_merge(load_defaults(), trial))
+        if dups:
+            raise SettingsError(dups[0])
     if value == default and type(value) is type(default):
         _remove(user, key)
     else:

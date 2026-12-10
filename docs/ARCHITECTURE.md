@@ -42,6 +42,23 @@ report instead of silently diverging.
   `gpio-key` (evdev `KEY_PLAYPAUSE`), headphone detect via `gpio-key` (evdev switch
   `SW_HEADPHONE_INSERT`). The backend reads evdev with `python-evdev`; missing devices are
   normal (log once, keep running).
+- **GPIO map (BCM):** the DAC8x/ADC8x combination uses GPIO 18-27 for the sound interface, so every Amber pin sits outside it.
+
+| GPIO | Header pin | Use |
+|---|---|---|
+| 0, 1 | 27, 28 | HAT ID EEPROM (reserved) |
+| 2, 3 | 3, 5 | I2C (reserved) |
+| 5 | 29 | encoder A |
+| 6 | 31 | encoder B |
+| 12 | 32 | VU backlight PWM (hardware PWM0 channel 0; overlay `pwm,pin=12,func=4` only when `hardware.vu_backlight_present` is true) |
+| 13 | 33 | spare hardware PWM |
+| 14, 15 | 8, 10 | UART console (kept free) |
+| 16 | 36 | headphone detect |
+| 17 | 11 | encoder push |
+| 18-27 | 12, 35, 38, 40, 15, 16, 18, 22, 37, 13 | reserved: HiFiBerry DAC8x, and a possible ADC8x add-on, use these for the I2S clocks and 4 data-out + 4 data-in lanes |
+
+The pins are `hardware.gpio.*` in `config/defaults.json`. The settings check refuses a pin in 0-3 or 18-27, two functions on one pin, and a
+backlight pin without hardware PWM (12 or 13); the installer warns if an old override sits on such a pin.
 
 ## Repo layout (who owns what)
 
@@ -114,8 +131,8 @@ The installer calls, in this order: `settings.migrate(ask=...)`, then asks
 ## Settings file format
 
 `config/defaults.json`: nested object; `"hardware"` section holds build-specific values
-(`dac_present`, `dac_overlay` = `"hifiberry-dac8x"`, `test_output`, GPIO pins for encoder A/B, push,
-headphone detect; the DAC device and channel map moved to `devices`/`outputs` in schema 3). Every other setting has a default.
+(`dac_present`, `dac_overlay` = `"hifiberry-dac8x"`, `vu_backlight_present` (default `false`), `test_output`, GPIO pins for encoder A/B, push,
+headphone detect and the VU backlight, see "GPIO map"; the DAC device and channel map moved to `devices`/`outputs` in schema 3). Every other setting has a default.
 
 `config/schema.json`:
 ```json

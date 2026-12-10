@@ -45,7 +45,8 @@ def test_schema_flags(env):
     assert list(defaults["devices"]) == ["alsa:sndrpihifiberry"] and defaults["devices"]["alsa:sndrpihifiberry"]["role"] == "primary"
     assert {n: defaults["outputs"][n]["channels"] for n in ("mains", "vu", "sub", "headphones")} == {
         "mains": [0, 1], "vu": [2, 3], "sub": [4, 5], "headphones": [6, 7]}
-    assert (d["gpio"]["encoder_a"], d["gpio"]["encoder_b"], d["gpio"]["encoder_push"], d["gpio"]["headphone_detect"]) == (17, 27, 22, 23)
+    assert (d["gpio"]["encoder_a"], d["gpio"]["encoder_b"], d["gpio"]["encoder_push"], d["gpio"]["headphone_detect"]) == (5, 6, 17, 16)
+    assert d["gpio"]["vu_backlight"] == 12 and d["vu_backlight_present"] is False
 
 
 def test_effective_merges_overrides(env):
@@ -94,6 +95,35 @@ def test_validate_nested(env):
     assert settings.validate({"display": {"glow": "low"}, "hardware": {"gpio": {"encoder_a": 5}, "_comment": "x"}}) == []
     errors = settings.validate({"display": {"glow": "x", "nope": 1}, "bogus": {"a": 1}})
     assert len(errors) == 3
+
+
+@pytest.mark.parametrize("pin", [0, 1, 2, 3, 18, 22, 27])
+def test_gpio_reserved_pins_refused(env, pin):
+    with pytest.raises(settings.SettingsError, match="reserved"):
+        settings.set_value("hardware.gpio.encoder_a", pin, origin="cli")
+    assert settings.validate({"hardware": {"gpio": {"headphone_detect": pin}}})
+    assert not paths.SETTINGS.exists()
+
+
+@pytest.mark.parametrize("pin", [4, 7, 8, 11, 13])
+def test_gpio_free_pins_accepted(env, pin):
+    assert settings.validate({"hardware": {"gpio": {"encoder_a": pin}}}) == []
+
+
+def test_gpio_duplicates_refused(env):
+    with pytest.raises(settings.SettingsError, match="GPIO 6 is already used by hardware.gpio.encoder_a"):
+        settings.set_value("hardware.gpio.encoder_a", 6, origin="cli")
+    assert settings.validate({"hardware": {"gpio": {"encoder_a": 16}}}) == [
+        "hardware.gpio.headphone_detect: GPIO 16 is already used by hardware.gpio.encoder_a"]
+    assert settings.set_value("hardware.gpio.encoder_a", 7, origin="cli") == "reboot"      # a free pin is fine
+
+
+def test_gpio_backlight_needs_hardware_pwm(env):
+    assert settings.set_value("hardware.gpio.vu_backlight", 13, origin="cli") == "reboot"
+    with pytest.raises(settings.SettingsError, match="no hardware PWM"):
+        settings.set_value("hardware.gpio.vu_backlight", 4, origin="cli")
+    with pytest.raises(settings.SettingsError, match="reserved"):
+        settings.set_value("hardware.gpio.vu_backlight", 18, origin="cli")
 
 
 def test_get_unknown(env):

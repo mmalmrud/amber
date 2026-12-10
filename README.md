@@ -116,6 +116,26 @@ Screenshot for debugging: `ssh pi bash ~/amber/tools/screenshot.sh`, then `scp p
 | CamillaDSP down | header: "DSP OFFLINE" (instead of the output and volume) |
 | Soloist build close to expiry or update check failed | SRC > SPOTIFY > EDIT: version, days left, last update check; a warning toast with DISMISS when fewer than 14 days are left or the last check failed (comes back the next day) |
 
+## Hardware: GPIO map
+
+Amber keeps clear of the GPIOs the HiFiBerry DAC8x (and a possible ADC8x add-on) use for the sound interface, 18-27, and of the ID EEPROM
+and I2C, 0-3. Pins are `hardware.gpio.*` in `config/defaults.json` (BCM numbers); changing one needs a reboot.
+
+| GPIO | Header pin | Use |
+|---|---|---|
+| 0-3 | 27, 28, 3, 5 | reserved: ID EEPROM and I2C |
+| 5 | 29 | encoder A |
+| 6 | 31 | encoder B |
+| 12 | 32 | VU backlight PWM (hardware PWM0 channel 0) |
+| 13 | 33 | spare hardware PWM |
+| 16 | 36 | headphone detect |
+| 17 | 11 | encoder push |
+| 18-27 | | reserved: DAC8x / ADC8x |
+
+The VU backlight overlay (`dtoverlay=pwm,pin=12,func=4`) is only written to `config.txt` once you set `hardware.vu_backlight_present` to true
+(`python -m amber.settings set hardware.vu_backlight_present true`, then re-run `./install.sh` and reboot). Settings that put a pin in a
+reserved range, or two functions on one pin, are refused.
+
 ## Develop (no Pi needed)
 
 ```sh

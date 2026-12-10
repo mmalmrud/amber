@@ -51,8 +51,9 @@ def test_two_runs_with_real_core(real_core_env, capsys):
     assert settings_lines[0] == "[all]" and "kernel=kernel8.img" in settings_lines
     assert "dtparam=audio=off" in block and "hifiberry" not in block
     assert text.count("dtoverlay=vc4-kms-v3d") == 1 and "noaudio" not in text
-    assert "dtoverlay=rotary-encoder,pin_a=17,pin_b=27,relative_axis=1" in block
-    assert "dtoverlay=amber-hp-switch,gpio=23,gpio_pull=up" in block
+    assert "dtoverlay=rotary-encoder,pin_a=5,pin_b=6,relative_axis=1" in block
+    assert "dtoverlay=amber-hp-switch,gpio=16,gpio_pull=up" in block
+    assert "dtoverlay=pwm" not in block                                  # the VU backlight is not wired yet
 
     # session files for the login user
     home = env.root / "home/pi/.config"

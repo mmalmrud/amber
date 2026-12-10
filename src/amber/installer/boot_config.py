@@ -11,13 +11,15 @@ from . import finish, settings_step
 
 CONFIG = "/boot/firmware/config.txt"
 OVERLAYS = "/boot/firmware/overlays"
-DEFAULT_PINS = {"encoder_a": 17, "encoder_b": 27, "push": 22, "headphone": 23}
+# keep in step with hardware.gpio in config/defaults.json (the GPIO map is in docs/ARCHITECTURE.md)
+DEFAULT_PINS = {"encoder_a": 5, "encoder_b": 6, "push": 17, "headphone": 16, "backlight": 12}
 # hardware.gpio.* in config/defaults.json; a few other spellings are tolerated
 PIN_KEYS = {
     "encoder_a": ("encoder_a", "encoder_pin_a", "enc_a"),
     "encoder_b": ("encoder_b", "encoder_pin_b", "enc_b"),
     "push": ("push", "push_pin", "encoder_push", "encoder_push_pin"),
     "headphone": ("headphone", "headphone_pin", "headphone_detect", "headphone_detect_pin"),
+    "backlight": ("backlight", "vu_backlight", "backlight_pin"),
 }
 EEPROM_WANTED = {"PSU_MAX_CURRENT": "5000"}
 # POWER_OFF_ON_HALT is deliberately left alone: the J2 power button must wake the Pi.
@@ -32,14 +34,16 @@ def hardware(settings: dict) -> dict:
                           DEFAULT_PINS[name])
     vals["dac_overlay"] = hw.get("dac_overlay", "hifiberry-dac8x")
     vals["dac_present"] = bool(hw.get("dac_present", False))
+    vals["backlight_present"] = bool(hw.get("vu_backlight_present", False))
     return vals
 
 
 def render_block(template: str, settings: dict, kernel8: bool = True) -> str:
     """Lines starting with '@dac ' are kept (prefix removed) only if the DAC is present,
+    '@backlight ' only if the VU backlight is wired (hardware.vu_backlight_present),
     lines starting with '@kernel8 ' only if the 4K-page kernel image exists."""
     hw = hardware(settings)
-    keep = {"@dac": hw["dac_present"], "@kernel8": kernel8}
+    keep = {"@dac": hw["dac_present"], "@backlight": hw["backlight_present"], "@kernel8": kernel8}
     out = []
     for line in template.splitlines():
         tag = line.split(" ", 1)[0]
@@ -51,6 +55,19 @@ def render_block(template: str, settings: dict, kernel8: bool = True) -> str:
             line = line.replace("{{" + k + "}}", str(v))
         out.append(line)
     return "\n".join(out) + "\n"
+
+
+def warn_pins(ctx: Context, settings: dict) -> None:
+    """Pins from an old override may sit on a range the DAC8x/ADC8x or the EEPROM/I2C use: say so (nothing is changed)."""
+    from amber import settings as core
+    vals = hardware(settings)
+    for name in ("encoder_a", "encoder_b", "push", "headphone") + (("backlight",) if vals["backlight_present"] else ()):
+        why = core.reserved_gpio(vals[name])
+        if why:
+            ctx.warn(f"boot config: {name}: {why}; fix hardware.gpio in settings")
+    used = [vals[n] for n in ("encoder_a", "encoder_b", "push", "headphone")]
+    if len(set(used)) != len(used):
+        ctx.warn(f"boot config: two functions share a GPIO pin ({used}); fix hardware.gpio in settings")
 
 
 def auto_initramfs_on(config_text: str) -> bool:
@@ -79,6 +96,7 @@ def run(ctx: Context) -> list[str]:
     cfg = ctx.target(CONFIG)
     old = cfg.read_text() if cfg.exists() else ""
     block = render_block(template, settings, kernel8_usable(ctx, old))
+    warn_pins(ctx, settings)
 
     # overlay for the headphone-detect switch (compiled from system/boot-overlays/*.dts)
     changes += overlays(ctx)

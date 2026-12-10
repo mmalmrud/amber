@@ -422,6 +422,12 @@
       "apply": "restart",
       "label": "DAC fitted"
     },
+    "hardware.vu_backlight_present": {
+      "type": "bool",
+      "ui": false,
+      "apply": "reboot",
+      "label": "VU backlight wired (renders the PWM overlay)"
+    },
     "hardware.dac_overlay": {
       "type": "string",
       "ui": false,
@@ -531,7 +537,8 @@
       "apply": "reboot",
       "min": 0,
       "max": 27,
-      "label": "Encoder A (placeholder pin)"
+      "check": "gpio_pin",
+      "label": "Encoder A"
     },
     "hardware.gpio.encoder_b": {
       "type": "int",
@@ -539,7 +546,8 @@
       "apply": "reboot",
       "min": 0,
       "max": 27,
-      "label": "Encoder B (placeholder pin)"
+      "check": "gpio_pin",
+      "label": "Encoder B"
     },
     "hardware.gpio.encoder_push": {
       "type": "int",
@@ -547,7 +555,8 @@
       "apply": "reboot",
       "min": 0,
       "max": 27,
-      "label": "Encoder push (placeholder pin)"
+      "check": "gpio_pin",
+      "label": "Encoder push"
     },
     "hardware.gpio.headphone_detect": {
       "type": "int",
@@ -555,7 +564,17 @@
       "apply": "reboot",
       "min": 0,
       "max": 27,
-      "label": "Headphone detect (placeholder pin)"
+      "check": "gpio_pin",
+      "label": "Headphone detect"
+    },
+    "hardware.gpio.vu_backlight": {
+      "type": "int",
+      "ui": false,
+      "apply": "reboot",
+      "min": 0,
+      "max": 27,
+      "check": "gpio_pwm_pin",
+      "label": "VU backlight PWM (GPIO 12 or 13, hardware PWM)"
     },
     "apps.launcher": {
       "type": "string",

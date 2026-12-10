@@ -15,3 +15,5 @@ usb_max_current_enable=1
 dtoverlay=rotary-encoder,pin_a={{encoder_a}},pin_b={{encoder_b}},relative_axis=1
 dtoverlay=gpio-key,gpio={{push}},keycode=164,gpio_pull=up,label=amber-push
 dtoverlay=amber-hp-switch,gpio={{headphone}},gpio_pull=up
+# VU backlight: hardware PWM0 channel 0 on GPIO 12 (header pin 32). Only rendered when hardware.vu_backlight_present is true.
+@backlight dtoverlay=pwm,pin={{backlight}},func=4

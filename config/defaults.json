@@ -243,8 +243,9 @@
     "loopback_extra": "Loopback2"
   },
   "hardware": {
-    "_comment": "GPIO pins are PLACEHOLDERS until the build is wired; check them against the real wiring before enabling the overlays in boot-config.",
+    "_comment": "GPIO map (BCM numbers). Reserved, never assign: 18-27 = HiFiBerry DAC8x (+ a possible ADC8x) I2S clocks and 4 data-out + 4 data-in lanes; 0-1 = HAT ID EEPROM; 2-3 = I2C; 14-15 = UART console (kept free). Check the pins against the real wiring before enabling the overlays in boot-config. vu_backlight is hardware PWM0 channel 0 (header pin 32), rendered only when vu_backlight_present is true; GPIO 13 (pin 33) is the spare hardware PWM.",
     "dac_present": false,
+    "vu_backlight_present": false,
     "dac_overlay": "hifiberry-dac8x",
     "test_output": {
       "enabled": false,
@@ -253,10 +254,11 @@
       "format": "S16LE"
     },
     "gpio": {
-      "encoder_a": 17,
-      "encoder_b": 27,
-      "encoder_push": 22,
-      "headphone_detect": 23
+      "encoder_a": 5,
+      "encoder_b": 6,
+      "encoder_push": 17,
+      "headphone_detect": 16,
+      "vu_backlight": 12
     }
   },
   "devices": {
