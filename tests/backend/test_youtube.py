@@ -169,6 +169,14 @@ async def settle():
         await asyncio.sleep(0.01)
 
 
+async def until(cond, timeout=3.0):
+    """Wait for a condition instead of a fixed time (the event loop is shared with the fake mpv, so timings vary under load)."""
+    end = asyncio.get_running_loop().time() + timeout
+    while not cond():
+        assert asyncio.get_running_loop().time() < end, "condition not reached"
+        await asyncio.sleep(0.005)
+
+
 # ---------------------------------------------------------------- pure helpers
 async def test_parse_search_keeps_videos_only():
     items = yt.parse_search(ytdlp_out(A, B))
@@ -640,13 +648,13 @@ async def gone_rig(rig, wired=True, ctrl=None):
         calls.append(1)
     if wired:
         rig.on_gone = gone
-    rig.gone_delay = 0.05
+    rig.gone_delay = 0.3
     if ctrl is not None:
         await ctrl.handle_cmd(None, "browse.play", {"uri": f"youtube:video:{A}", "action": "now", "audio": False})
     else:
         await rig.play(f"youtube:video:{A}", "now", audio=False)
     rig.fake.emit("vo-configured", True)
-    await settle()
+    await until(lambda: rig._video_shown)                             # show_player ran: the window counts as shown
     return calls
 
 
@@ -672,7 +680,7 @@ async def test_mpv_gone_while_the_video_is_hidden_is_harmless(rig):
     await rig.hide_video()
     rig.fake.emit("vo-configured", False)
     await settle()
-    await asyncio.sleep(0.15)
+    await asyncio.sleep(0.5)                                          # longer than the grace time
     for w in rig.fake.writers:
         w.close()
     await settle()
@@ -694,17 +702,17 @@ async def test_audio_only_mpv_exit_does_not_touch_the_shell(rig):
 async def test_window_unmapping_by_itself_refocuses_after_the_grace_time(rig):
     calls = await gone_rig(rig)
     rig.fake.emit("vo-configured", False)                             # end of the video / an audio-only entry: mpv drops its window
-    await settle()
-    assert calls == []
-    await asyncio.sleep(0.2)
-    assert calls == [1]
+    await until(lambda: rig.props.get("vo-configured") is False)
+    assert calls == []                                                # inside the grace time
+    await until(lambda: calls == [1])
 
 
 async def test_video_to_video_flicker_does_not_refocus(rig):
     calls = await gone_rig(rig)
     rig.fake.emit("vo-configured", False)
     rig.fake.emit("vo-configured", True)
-    await asyncio.sleep(0.2)
+    await until(lambda: rig.props.get("vo-configured") is True)
+    await asyncio.sleep(0.5)                                          # longer than the grace time
     assert calls == []
 
 
