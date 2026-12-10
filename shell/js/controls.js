@@ -24,12 +24,24 @@ function drawBar() {
   bar?.remove(); bar = null;
   if (!needed) return;
   const lv = needed, word = lv === 'reboot' ? 'REBOOT' : 'RESTART';
-  const go = () => {
-    bar?.remove(); bar = null; needed = null;
-    ctl.cmd('system.' + lv).catch(e => ctl.toast?.('ERR ' + e.message));
-  };
+  const go = () => confirmApply(lv, word);
   bar = h('div', { class: 'applybar', 'data-need': lv }, h('span', {}, word + ' NEEDED'), h('button', { class: 'btn big tbtn', 'data-act': 'apply-' + lv, onclick: go }, word + ' NOW'));
   (document.getElementById('content') || document.body).append(bar);
+}
+
+// The banner button first opens a confirm sheet; only its confirm button sends the command. CANCEL sends nothing and keeps the banner.
+let confirmEl = null;
+function closeConfirm() { if (!confirmEl) return; const c = confirmEl; confirmEl = null; c.el.remove(); ctl.refresh?.(); focus.setIndex(c.idx); ctl.syncInput?.(); }
+function confirmApply(lv, word) {
+  if (confirmEl) return;
+  const run = () => { closeConfirm(); bar?.remove(); bar = null; needed = null; ctl.cmd('system.' + lv).catch(e => ctl.toast?.('ERR ' + e.message)); };
+  const cancel = h('button', { class: 'btn big sbtn', 'data-act': 'apply-cancel', onclick: closeConfirm }, 'CANCEL');
+  const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'apply-confirm', onclick: run }, word);
+  const el = h('div', { class: 'sheetwrap', 'data-sheet': 'apply' }, h('div', { class: 'scrim', onclick: closeConfirm }),
+    h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, word + ' NOW?')), h('div', { class: 'sgrid' }, cancel, ok)));
+  confirmEl = { el, idx: focus.index() };
+  (document.getElementById('content') || document.body).append(el);
+  focus.set([{ el: cancel, kind: 'press', activate: closeConfirm }, { el: ok, kind: 'press', activate: run }]); focus.setIndex(0); focus.show(); ctl.syncInput?.();
 }
 
 // ---- text entry for string settings. Rules come from the schema entry: min_len, max_len, pattern (regex source), values (enum-like list).
@@ -37,7 +49,7 @@ export function textProblem(sc, v) {
   const t = String(v).trim();
   if (sc.min_len != null && t.length < sc.min_len) return sc.min_len <= 1 ? 'TYPE A VALUE' : `AT LEAST ${sc.min_len} CHARACTERS`;
   if (sc.max_len != null && t.length > sc.max_len) return `AT MOST ${sc.max_len} CHARACTERS`;
-  if (sc.pattern && !new RegExp(sc.pattern).test(t)) return 'CHARACTERS NOT ALLOWED';
+  if (sc.pattern && !new RegExp('^(?:' + sc.pattern + ')$').test(t)) return 'CHARACTERS NOT ALLOWED';
   if (Array.isArray(sc.values) && !sc.values.includes(t)) return 'NOT AN ALLOWED VALUE';
   return '';
 }
@@ -97,7 +109,7 @@ export function settingRow(key, items, opts = {}) {
     row = h('button', { class: 'row pad', onclick: () => step(1) }, h('span', { class: 'lbl' }, label), h('span', { class: v ? '' : 'd' }, v ? '[X] ON' : '[ ] OFF'));
     items.push({ el: row, kind: 'press', activate: () => step(1) });
   } else if (sc.type === 'string') {
-    row = h('button', { class: 'row pad', 'data-edit': 'text', onclick: () => editText(key) }, h('span', { class: 'lbl' + (opts.dim ? ' d' : '') }, label), h('span', { class: 'v' }, String(v ?? '') || '-'));
+    row = h('button', { class: 'row pad', 'data-edit': 'text', onclick: () => editText(key) }, h('span', { class: 'lbl' + (opts.dim ? ' d' : '') }, label), h('span', { class: 'v' }, String(v ?? '').toUpperCase() || '-'));
     items.push({ el: row, kind: 'press', activate: () => editText(key) });
   } else {
     const bar = sc.unit === '%' && sc.min != null ? blocks(pct(v, sc.min, sc.max), 6) + ' ' : '';

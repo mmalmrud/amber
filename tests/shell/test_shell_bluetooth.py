@@ -126,7 +126,6 @@ def test_src_bluetooth_settings(page):
     page.click(".srow:has-text('BLUETOOTH') .edit")
     assert "SRC / BLUETOOTH SETTINGS" in page.inner_text(".subhead")
     text = page.inner_text("#view")
-    text = text.upper()
     assert "DEVICE NAME" in text and "AMBER" in text and "PAIRING WINDOW" in text and "2 MIN" in text
     page.get_by_text("SWITCH TO BLUETOOTH WHEN A PHONE STARTS PLAYING").click()
     page.wait_for_timeout(200)
@@ -165,7 +164,7 @@ def test_device_name_edit_save(page):
     page.click("[data-act=text-save]")
     page.wait_for_selector("[data-sheet=text]", state="detached")
     assert page.evaluate("window.amberMock.settings.values.bluetooth.device_name") == "Den"
-    assert "Den" in page.inner_text("[data-key='bluetooth.device_name']")
+    assert "DEN" in page.inner_text("[data-key='bluetooth.device_name']")
     assert page.query_selector(".applybar") is None          # apply: live
     assert page.errors == []
 
@@ -192,5 +191,43 @@ def test_restart_needed_banner(page):
     page.wait_for_selector(".applybar[data-need=restart]")
     assert "RESTART NEEDED" in page.inner_text(".applybar")
     page.click("[data-act=apply-restart]")
+    page.click("[data-act=apply-confirm]")
     page.wait_for_selector(".applybar", state="detached")
     assert page.evaluate("window.amberMock.dev.sysCalls") == ["restart"]
+
+
+def test_restart_banner_cancel_sends_nothing(page):
+    page.click("[data-tab=src]")
+    page.click(".srow:has-text('BLUETOOTH') .edit")
+    page.click("[data-key='bluetooth.enabled']")
+    page.click("[data-act=apply-restart]")
+    page.wait_for_selector("[data-sheet=apply]")
+    assert (page.evaluate("window.amberMock.dev.sysCalls") or []) == []
+    page.click("[data-act=apply-cancel]")
+    page.wait_for_selector("[data-sheet=apply]", state="detached")
+    assert page.query_selector(".applybar") is not None
+    assert (page.evaluate("window.amberMock.dev.sysCalls") or []) == []
+
+
+def test_text_pattern_is_anchored_like_the_backend(page):
+    assert page.evaluate("""async () => { const m = await import('./js/controls.js');
+        const sc = { pattern: '[a-z]+' };
+        return [m.textProblem(sc, 'abc'), m.textProblem(sc, 'abc1'), m.textProblem({ values: ['a'] }, 'b')]; }""") == ["", "CHARACTERS NOT ALLOWED", "NOT AN ALLOWED VALUE"]
+
+
+def test_focus_returns_to_name_row_after_escape_and_save(page):
+    page.click("[data-tab=src]")
+    page.click(".srow:has-text('BLUETOOTH') .edit")
+    page.mouse.move(0, 0)
+    for _ in range(8):                       # encoder (keyboard fallback): walk down to the name row
+        page.keyboard.press("ArrowDown")
+        if page.evaluate("document.querySelector('.focus')?.dataset.key") == "bluetooth.device_name":
+            break
+    assert page.evaluate("document.querySelector('.focus')?.dataset.key") == "bluetooth.device_name"
+    for how in ("escape", "save"):
+        page.keyboard.press("Enter")
+        page.wait_for_selector("[data-sheet=text] input")
+        page.focus("[data-sheet=text] input")
+        page.keyboard.press("Escape" if how == "escape" else "Enter")
+        page.wait_for_selector("[data-sheet=text]", state="detached")
+        assert page.evaluate("document.querySelector('.focus')?.dataset.key") == "bluetooth.device_name"
