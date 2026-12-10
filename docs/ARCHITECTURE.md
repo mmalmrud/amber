@@ -504,6 +504,12 @@ Source `youtube` (`backend/youtube.py`, shell `screens/youtube_settings.js`, the
   redraws, STOP quits mpv and goes home, a tap in the gaps keeps the bar, a tap on the picture hides it. Hiding the video (HOME) also removes the
   bar. `youtube.stop` while a video is on screen goes home too. The hidden-video state and SHOW VIDEO are unchanged. Not checked on a device:
   that a sway touch reaches mpv as `MBTN_LEFT` with a valid `mouse-pos`.
+- **mpv away while its window is on screen** (found on the device: sway stayed on the empty app workspace, black panel): the service refocuses the
+  shell (`Desktop.home`, workspace 1, via the `on_gone` callback) in one place for every way the window can disappear: mpv exit or crash (`pkill -9`,
+  the IPC socket ends), `stop()` (source change, `youtube.stop`, STOP in the bar), and the window unmapping by itself (`vo-configured` goes false for
+  longer than `gone_delay` 0.4 s: end of the video, a queue jump to an audio-only entry; a video -> video flicker does not count). It acts once per
+  window (`_take_window` clears the flags), is logged (`mpv window gone: refocusing the shell`), and does nothing when the video was hidden
+  (HOME already refocused) or the entry was audio only.
 - **Audio**: `--ao=pipewire --audio-device=pipewire/amber_loopback` (the Amber sink, like MPD and Soloist), `--volume=100` always: the volume
   is CamillaDSP's (encoder, `volume.*`), so mpv has no volume command.
 - **Quality**: the Pi 5 has no H.264 hardware decoder, so video is decoded in software: format `bestvideo[height<=?H][vcodec~='^(vp0?9|av01)']+bestaudio/bestvideo[height<=?H]+bestaudio/best[height<=?H]/best`

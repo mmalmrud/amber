@@ -115,7 +115,7 @@ class Controller:
         self.desktop = desktop or MockDesktop()
         self.youtube = youtube or youtube_mod.YoutubeService(lambda: self.cfg, on_change=self._youtube_changed, desktop=self.desktop)
         self.youtube.on_change = self._youtube_changed
-        self.youtube.on_home, self.youtube.on_stop = self.app_home, self._youtube_tap_stop
+        self.youtube.on_home, self.youtube.on_stop, self.youtube.on_gone = self.app_home, self.youtube.stop, self._youtube_window_gone
         self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web), "nas": self._nas_provider,
                                  "youtube": youtube_mod.YoutubeProvider(self.youtube)})
         self.spotify = spotify                  # SoloistClient (or None: no Spotify)
@@ -919,19 +919,16 @@ class Controller:
         self.queue_changed("youtube")
         return r
 
-    async def _youtube_tap_stop(self) -> None:
-        """STOP on the video's touch bar: quit mpv, then back to the shell (its window was the one on screen)."""
-        await self.youtube.stop()
-        await self.app_home()
+    async def _youtube_window_gone(self) -> None:
+        """mpv ended (exit, crash, kill, source change, stop, end of the video) while its window was on screen: show the shell again."""
+        log.info("youtube window gone: focus the shell")
+        await self._desktop("home")
 
     async def _youtube_cmd(self, cmd: str) -> None:
         await self.activity()
         try:
             if cmd == "youtube.stop":
-                shown = self.youtube.video_active()
-                await self.youtube.stop()
-                if shown:                                                  # the video window was on screen: show the shell again
-                    await self.app_home()
+                await self.youtube.stop()                                  # refocuses the shell itself when its window was on screen
             else:
                 await self.youtube.show_video()                        # youtube.video: bring the video back after HOME hid it
         except youtube_mod.YoutubeError as e:
