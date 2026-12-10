@@ -43,6 +43,18 @@ plugged into the Pi, its LINE IN fed from the panel's headphone out (L and R are
 `analyze.py` corrects it), its LINE OUT unconnected. No DAC8x, encoder, meters or headphone amp yet: the HDMI
 test output stands in for the DAC.
 
+## Wi-Fi incident, 2026-12-10 (after hand-over)
+
+After the reboots at 11:05 and 11:10 the Pi dropped off the network. At 11:16 both NetworkManager profiles
+(`/etc/netplan/90-NM-*.yaml`, the Wi-Fi one included) were rewritten as empty files while the system kept running.
+The cause is unknown: the journal was volatile, cloud-init did not touch the network, and no Claude session sent anything.
+Fixed by recreating the profile `Micci` (keyfile in `/etc/NetworkManager/system-connections/`) from
+`/boot/firmware/network-config`. The 5 GHz BSSID rejects the Pi at association (`ASSOC-REJECT status_code=16`, before the
+key exchange), so the profile is pinned to 2.4 GHz (`802-11-wireless.band bg`). The journal is now persistent (50 MB cap,
+`system/etc/systemd/journald.conf.d/amber.conf`), so the next incident leaves logs. Fallback when Wi-Fi is down: a direct
+cable to the PC, reaching the Pi over IPv6 link-local (`ping -6 ff02::1%<ifname>`); both ends need a link-local-only
+connection, else NetworkManager drops the address after each 45 s DHCP timeout.
+
 ## Open items, in rough priority
 
 1. **Reboot the Pi** (pending from the GPIO change; an automated reboot was refused, so the user runs
