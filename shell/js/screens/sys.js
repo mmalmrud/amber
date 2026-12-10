@@ -3,6 +3,7 @@ import { store } from '../store.js';
 import { h } from '../dom.js';
 import { settingRow, segmented } from '../controls.js';
 import { subhead } from './dsp.js';
+import { createOutputs, outputsSummary } from './outputs.js';
 
 const DISPLAY_KEYS = ['display.brightness', 'display.glow', 'display.scanlines', 'display.motion'];
 const col = (title, rows) => h('div', {}, h('div', { class: 'lab' }, title), h('div', { class: 'stack' }, rows));
@@ -10,7 +11,7 @@ const col = (title, rows) => h('div', {}, h('div', { class: 'lab' }, title), h('
 function menu(ctx, items) {
   const s = store.state;
   const entries = [
-    ['ROOM CORRECTION', 'WIZARD', 'room'], ['OUTPUT MODE', s.output.label, 'output'], ['AUDIO SETTINGS', 'FORMAT · LIMITS', 'audio'],
+    ['ROOM CORRECTION', 'WIZARD', 'room'], ['OUTPUT MODE', s.output.label, 'output'], ['OUTPUTS', outputsSummary(), 'outputs'], ['AUDIO SETTINGS', 'FORMAT · LIMITS', 'audio'],
     ['DISPLAY & IDLE', 'GLOW · TIMERS', 'display'], ['NETWORK', 'WI-FI', 'network'],
     ['POWER DOWN', '', 'poweroff'],
   ];
@@ -19,7 +20,7 @@ function menu(ctx, items) {
     const r = h('button', { class: 'row tall pad', onclick: go }, h('span', {}, '> ' + name), h('span', { class: 'd' }, sub));
     items.push({ el: r, kind: 'press', activate: go }); return r;
   });
-  return h('div', { class: 'stack' }, rows);
+  return h('div', { class: 'stack scroll sysmenu' }, rows);
 }
 function placeholder(ctx, items, title, msg) {
   return h('div', {}, subhead(ctx, items, title), h('div', { class: 'center' }, h('div', {}, msg), h('div', { class: 'd' }, 'NOT AVAILABLE YET')));
@@ -58,11 +59,16 @@ function poweroff(ctx, items) {
   return h('div', { class: 'confirm' }, h('div', { class: 'box' }, h('div', {}, 'POWER DOWN?'), h('div', { class: 'd', style: 'font-size:26px' }, 'AUDIO STOPS AND THE STREAMER SHUTS DOWN'), h('div', { class: 'seg' }, b1, b2)));
 }
 
+const isOut = sub => sub === 'outputs' || (sub || '').startsWith('out:');
 export function createSys(ctx, route) {
+  const outs = createOutputs(ctx, route);
   return {
-    sig: () => store.state ? JSON.stringify([route.sub, store.state.output, store.settings.values, Object.keys(store.settings.schema).length]) : '',
+    sig: () => store.state ? (isOut(route.sub) ? outs.sig() : JSON.stringify([route.sub, store.state.output, store.settings.values, Object.keys(store.settings.schema).length, route.sub ? 0 : outputsSummary()])) : '',
+    sheetOpen: outs.sheetOpen, back: outs.back, leave: outs.leave,
+    parent: sub => (isOut(sub) ? outs.parent(sub) : null),          // BACK from OUTPUTS sub-screens goes one level up
     build(items) {
       if (!store.state) return h('div');
+      if (isOut(route.sub)) return outs.build(items);
       switch (route.sub) {
         case 'room': return placeholder(ctx, items, 'SYS / ROOM CORRECTION', 'ROOM CORRECTION WIZARD · MILESTONE 5');
         case 'network': return placeholder(ctx, items, 'SYS / NETWORK', 'WI-FI SETTINGS');

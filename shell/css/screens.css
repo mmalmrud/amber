@@ -184,3 +184,44 @@
 .cover.btcover canvas{opacity:.9}
 .now.bt .qbtn{visibility:hidden}
 .now.bt.nodur .times,.now.bt.nodur .pg{visibility:hidden}
+
+/* SYS > OUTPUTS: device list, output rows with EDIT (as in SRC), editor and add flow; view 960x470, 64 px targets */
+.sysmenu{align-content:start}
+.outs{padding-bottom:24px}
+.outs .subhead{margin-bottom:6px}
+.outs .subhead .btn{height:64px}
+.outs .lab{margin:8px 0 6px}
+.outs .stack{gap:8px}
+.odev{border:2px solid var(--b);padding:4px 16px;min-height:68px}
+.odev .l1{display:flex;justify-content:space-between;gap:12px;font-size:28px;line-height:34px}
+.odev .l1 .nm{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.odev .l1 .tag{flex:none;font-size:22px;color:var(--d)}
+.odev .l2{font-size:22px;line-height:26px}
+.odev.missing{border-style:dashed;color:var(--d)}
+.odev .l2.bad{color:var(--a)}
+.orow{display:flex;align-items:center;height:76px;border:2px solid var(--b);gap:12px;padding-left:16px}
+.orow.missing .nm{color:var(--d)}
+.orow .oinfo{flex:1;min-width:0}
+.orow .oinfo .nm{font-size:32px;line-height:36px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.orow .oinfo .sub{font-size:22px;line-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.orow .bdgs{display:flex;gap:6px;flex:none}
+.orow .bdg{font-size:22px;line-height:26px;border:2px solid var(--b);padding:0 6px;white-space:nowrap}
+.orow .bdg.on{border-color:var(--a)}
+.orow .edit{flex:none;width:96px;height:64px;margin-right:14px;padding:0;font-size:24px;border:2px solid var(--b);background:transparent;color:var(--d)}
+.orow .fixed{flex:none;width:96px;margin-right:14px;text-align:center;font-size:22px}
+.outs .gap{margin-top:10px}
+.outs .btn.wide{width:100%}
+.outs .row.ro{color:var(--d)}
+.outs .row.ro .arr{display:none}
+.outs .row .v.wide{min-width:240px}
+.outs .row .v{min-width:150px}
+.outs .row.pad.ro{margin-top:10px}
+.osub .row{height:64px}
+.osub .row .arr{height:calc(100% + 4px);margin:-2px 0}
+.osub .stack{gap:4px}
+.osub .nrow{padding-right:8px}
+.osub .nrow .sfield{flex:none;width:420px;height:52px;font-size:30px;margin:0}
+.osub .sgrid{margin-top:8px}
+.note.bad,.smsg.bad{color:var(--a)}
+.sbtn.dis{opacity:.45}
+.outs .subhead .rm{margin-left:auto}

@@ -38,7 +38,32 @@ const SCHEMA = {
   'bluetooth.device_name': { type: 'string', label: 'Bluetooth device name', ui: true, apply: 'live' },
   'bluetooth.pair_window_s': { type: 'int', min: 30, max: 300, step: 10, unit: 's', label: 'Pairing window', ui: true, apply: 'live' },
   'bluetooth.auto_source': { type: 'bool', label: 'Switch to Bluetooth when a phone starts playing', ui: true, apply: 'live' },
+  // outputs (schema 3): objects {device, channels, trim_db, delay_ms, mute}; vu, extra_enabled, bridge_latency_ms, multi_device and the registry are not editable (ui:false)
+  devices: { type: 'object', check: 'devices', ui: false, apply: 'live', label: 'Audio device registry' },
+  'outputs.mains': { type: 'object', check: 'output2', ui: true, apply: 'live', label: 'Main speakers output' },
+  'outputs.vu': { type: 'object', check: 'output2', ui: false, apply: 'live', label: 'VU feed output' },
+  'outputs.sub': { type: 'object', check: 'output12', ui: true, apply: 'live', label: 'Subwoofer output' },
+  'outputs.headphones': { type: 'object', check: 'output2', ui: true, apply: 'live', label: 'Headphones output' },
+  'outputs.extra': { type: 'object', check: 'extra_outputs', ui: true, apply: 'live', label: 'Extra speaker outputs' },
+  'outputs.extra_enabled': { type: 'bool', ui: false, apply: 'live', label: 'Extra outputs master switch' },
+  'outputs.bridge_latency_ms': N(0, 500, 1, 'ms', 'Delay on the primary outputs while extra outputs run', { ui: false }),
+  'outputs.multi_device': { type: 'string', ui: false, apply: 'live', label: 'ALSA playback device when extra outputs are rendered' },
 };
+const PRIMARY = 'alsa:sndrpihifiberry', CODEC = 'usb:08bb:2902@usb1/1-2';
+const outObj = (device, channels, trim_db = 0, delay_ms = 0, mute = false) => ({ device, channels, trim_db, delay_ms, mute });
+// Same rules as settings._check_output (messages included)
+function checkOutput(v, lo, hi) {
+  const isnum = x => typeof x === 'number' && Number.isFinite(x);
+  if (!v || typeof v !== 'object' || Object.keys(v).sort().join() !== 'channels,delay_ms,device,mute,trim_db') return 'needs exactly device, channels, trim_db, delay_ms, mute';
+  if (typeof v.device !== 'string' || !/^(usb:[0-9a-f]{4}:[0-9a-f]{4}(:\S+|@\S+)|alsa:\S+)$/.test(v.device)) return 'device must be a registry id';
+  const ch = v.channels;
+  if (!Array.isArray(ch) || !ch.every(c => Number.isInteger(c) && c >= 0 && c < 64) || new Set(ch).size !== ch.length) return 'channels must be a list of distinct zero-based channel numbers';
+  if (ch.length < lo || ch.length > hi) return lo === hi ? `needs ${lo} channel(s)` : `needs ${lo}..${hi} channels`;
+  if (!isnum(v.trim_db) || v.trim_db < -40 || v.trim_db > 12) return 'trim_db must be a number in -40..12';
+  if (!isnum(v.delay_ms) || v.delay_ms < 0 || v.delay_ms > 500) return 'delay_ms must be a number in 0..500';
+  if (typeof v.mute !== 'boolean') return 'mute must be true or false';
+  return null;
+}
 const FREQS = [60, 250, 1000, 3500, 10000];
 const bandsOf = gains => FREQS.map((freq, i) => ({ freq, gain_db: gains[i], q: 1 }));
 const BANDS = bandsOf([2, -1, 0, 3, -2]);
@@ -57,6 +82,8 @@ const VALUES = {
   display: { brightness: 100, glow: 'medium', scanlines: 'low', motion: 'full', dim_after_min: 2, dim_level: 35, off_after_min: 10, standby_after_min: 30 },
   hardware: { dac_present: false },
   bluetooth: { enabled: true, device_name: 'Amber', pair_window_s: 120, auto_source: true },
+  outputs: { mains: outObj(PRIMARY, [0, 1]), vu: outObj(PRIMARY, [2, 3]), sub: outObj(PRIMARY, [4, 5]), headphones: outObj(PRIMARY, [6, 7]),
+    extra: {}, extra_enabled: true, bridge_latency_ms: 15, multi_device: 'amber_multi' },
 };
 const LABEL = { sub_off: 'STEREO', sub_mono: '2.1 MONO SUB', sub_stereo: '2.2 STEREO SUB' };
 
@@ -159,6 +186,26 @@ export function createMock(store) {
     services: { camilladsp: true, mpd: true, bluetooth: true, spotify: true, spotify_paired: true }, hardware: { dac_present: false, encoder: false, headphone_detect: false },
   };
   const settings = { schema: SCHEMA, values: structuredClone(VALUES) };
+  // ?outputs=extra: the CODEC is mapped as the extra output "rear" (bridges running). ?outputs=missing: the same, but the CODEC is unplugged.
+  const scenario = new URLSearchParams(location.search).get('outputs');
+  st.devices = [
+    { id: PRIMARY, name: 'DAC8x', card_id: 'sndrpihifiberry', channels: 8, rates: [44100, 48000, 88200, 96000, 176400, 192000], formats: ['S32_LE'], connected: true, role: 'primary', kind: 'platform', capture: false, outputs: [], bridge: null },
+    { id: CODEC, name: 'Behringer CODEC', card_id: 'CODEC', channels: 2, rates: [32000, 44100, 48000], formats: ['S16_LE'], connected: scenario !== 'missing', role: 'extra', kind: 'usb', capture: true, outputs: [], bridge: null },
+    { id: 'alsa:vc4hdmi0', name: 'HDMI', card_id: 'vc4hdmi0', channels: 2, rates: [44100, 48000, 96000, 192000], formats: ['S16_LE', 'S32_LE'], connected: true, role: null, kind: 'hdmi', capture: false, outputs: [], bridge: null },
+  ];
+  if (scenario === 'extra' || scenario === 'missing') settings.values.outputs.extra.rear = outObj(CODEC, [0, 1], -3, 4);
+  // routing and bridge status follow the mapping (the backend's devices_state / BridgeManager.status), recomputed after every outputs change
+  function syncDevices() {
+    const o = settings.values.outputs, all = { mains: o.mains, vu: o.vu, sub: o.sub, headphones: o.headphones, ...Object.fromEntries(Object.entries(o.extra).sort()) };
+    const mapped = new Set(Object.values(o.extra).map(x => x.device)), on = o.extra_enabled && st.devices.some(d => mapped.has(d.id) && d.connected);
+    for (const d of st.devices) {
+      d.outputs = Object.entries(all).filter(([, x]) => x.device === d.id).map(([k]) => k);
+      const unit = 'amber-bridge@' + d.id.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.service';
+      d.bridge = d.role === 'primary' ? (on ? { unit, rate: 48000, state: 'running' } : null)
+        : mapped.has(d.id) && o.extra_enabled ? (d.connected ? { unit, rate: 48000, state: 'running' } : { unit, rate: 48000, state: 'stopped', reason: 'disconnected' }) : null;
+    }
+  }
+  syncDevices();
   const nowS = () => Date.now() / 1000;
   const covers = TRACKS.map(t => (t.noCover ? null : cover(t.seed)));
 
@@ -197,7 +244,7 @@ export function createMock(store) {
     return { source: 'spotify', current: cur, previous: [], upcoming: up, capabilities: CAPS.spotify, context: { uri: q.contextUri, name: q.contextName } };
   }
   const pushQueue = src => store.setQueue(queuePayload(src));
-  const dev = { unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], btCalls: [], dspCalls: [], sets: [] };
+  const dev = { unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [] };
   let btTimer = 0;
   const btPairEnd = () => { clearTimeout(btTimer); st.bluetooth.pairing = { active: false, until: null }; push(); };
   const sp = (name, f) => (a = {}) => {                       // browse commands: honour sign-in, a forced failure and a fake latency
@@ -262,6 +309,12 @@ export function createMock(store) {
     'bt.connect': a => { dev.btCalls.push({ cmd: 'connect', ...a }); const d = st.bluetooth.devices.find(x => x.addr === a.addr); if (!d) throw new Error('COULD NOT CONNECT'); d.connected = true; btSync(); if (st.now.source === 'bluetooth') btNow(); push(); },
     'bt.disconnect': a => { dev.btCalls.push({ cmd: 'disconnect', ...a }); const d = st.bluetooth.devices.find(x => x.addr === a.addr); if (!d) throw new Error('COULD NOT DISCONNECT'); d.connected = false; btSync(); if (st.now.source === 'bluetooth') btNow(); push(); },
     'settings.set': a => {
+      if (a.key.startsWith('outputs.')) {                      // ui:false keys are refused for the UI (settings.stage_value, origin ui) and the value is checked like the backend does
+        const sc = SCHEMA[a.key];
+        if (!sc || sc.ui === false) throw new Error(`${a.key} cannot be changed from the UI`);
+        const err = sc.check === 'output2' ? checkOutput(a.value, 2, 2) : sc.check === 'output12' ? checkOutput(a.value, 1, 2) : null;
+        if (err) throw new Error(`${a.key}: ${err}`);
+      }
       dev.sets.push({ key: a.key, value: a.value });
       setPath(a.key, a.value);
       if (a.key === 'output.mode') { st.output.mode = a.value; st.output.label = LABEL[a.value]; push(); }
@@ -271,7 +324,33 @@ export function createMock(store) {
         d.preset = st.dsp.preset = Object.keys(d.presets).find(n => JSON.stringify({ bands: d.presets[n].bands, bass_db: d.presets[n].bass_db, treble_db: d.presets[n].treble_db }) === cur) || 'custom';
         push();
       }
+      if (a.key.startsWith('outputs.')) { syncDevices(); push(); }
       pushSettings(); return 'live';
+    },
+    // same rules as controller.set_extra_output / remove_extra_output
+    'outputs.set_extra': a => {
+      dev.outputCalls.push({ cmd: 'set_extra', ...a });
+      const o = settings.values.outputs, cur = o.extra[a.name];
+      if (!/^[a-z][a-z0-9_]{0,15}$/.test(a.name || '') || ['mains', 'vu', 'sub', 'headphones'].includes(a.name)) throw new Error(`extra output name ${JSON.stringify(a.name)} must be lowercase a-z 0-9 _ (max 16) and not a fixed output`);
+      const nw = { device: a.device ?? cur?.device, channels: a.channels ?? cur?.channels, trim_db: a.trim_db ?? cur?.trim_db ?? 0, delay_ms: a.delay_ms ?? cur?.delay_ms ?? 0, mute: a.mute ?? cur?.mute ?? false };
+      if (nw.device == null || nw.channels == null) throw new Error('outputs.set_extra needs device and channels for a new output');
+      const d = st.devices.find(x => x.id === nw.device && x.role);
+      if (!d) throw new Error(`${JSON.stringify(nw.device)} is not a known device (plug the card in once so it is registered)`);
+      if (d.role === 'primary') throw new Error('extra outputs go to other cards than the primary; use the fixed outputs for the primary');
+      if (Array.isArray(nw.channels) && nw.channels.length && Math.max(...nw.channels) >= d.channels) throw new Error(`${d.name} has ${d.channels} output channel(s)`);
+      const err = checkOutput(nw, 1, 2); if (err) throw new Error(`${a.name}: ${err}`);
+      if (!cur && Object.keys(o.extra).length >= 4) throw new Error('at most 4 extra outputs');
+      const all = { mains: o.mains, vu: o.vu, sub: o.sub, headphones: o.headphones, ...o.extra, [a.name]: nw };
+      for (const [k, x] of Object.entries(all)) if (k !== a.name && x.device === nw.device && x.channels.some(c => nw.channels.includes(c))) throw new Error(`outputs ${JSON.stringify(k)} and ${JSON.stringify(a.name)} share a channel of ${nw.device}`);
+      o.extra[a.name] = nw; syncDevices(); pushSettings(); push();
+      return { name: a.name, output: nw };
+    },
+    'outputs.remove_extra': a => {
+      dev.outputCalls.push({ cmd: 'remove_extra', ...a });
+      const o = settings.values.outputs;
+      if (!o.extra[a.name]) throw new Error(`no extra output ${JSON.stringify(a.name)}`);
+      delete o.extra[a.name]; syncDevices(); pushSettings(); push();
+      return { name: a.name };
     },
     'dsp.bypass': a => { st.dsp.bypass = settings.values.dsp.bypass = !!a.on; pushSettings(); push(); },
     'dsp.preset': a => {
@@ -322,7 +401,7 @@ export function createMock(store) {
     else if (e.key === 'w') { st.display.power = 'on'; push(); }
   });
 
-  window.amberMock = { queue: mq, pushQueue, event: (n, d) => store.event(n, d), dev, state: st, settings, push, pushSettings, setHeadphones, loadTrack: i => { loadTrack(i); sync(true); }, grabbed: () => grabbed };
+  window.amberMock = { handlers, queue: mq, pushQueue, event: (n, d) => store.event(n, d), dev, state: st, settings, push, pushSettings, setHeadphones, loadTrack: i => { loadTrack(i); sync(true); }, grabbed: () => grabbed };
   return {
     onopen: null,
     start() {

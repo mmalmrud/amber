@@ -276,7 +276,7 @@ rates, formats union; capture flag) and `/sys/class/sound/cardN/device/..` (idVe
 dependency; without the socket the rescan alone works). The Loopback card is ignored, HDMI is listed with `kind: hdmi`. The controller (`on_devices`)
 registers every new USB card as an unassigned `extra` (no auto-routing), updates name/card_id/capabilities of extras, stamps `last_seen`, and emits
 the snapshot. If a device that has outputs routed (or the primary) disappears: toast `<NAME> DISCONNECTED` (`... CONNECTED` on return), `connected`
-false; what else happens is in "Output bridges". The OUTPUTS screen, main-playback error handling for a vanished primary and LINE IN are later steps.
+false; what else happens is in "Output bridges". The OUTPUTS screen is in the shell section ("SYS > OUTPUTS"); main-playback error handling for a vanished primary and LINE IN are later steps.
 
 ### Output bridges (extra USB cards)
 
@@ -338,6 +338,30 @@ backend last; otherwise a warning and "reboot needed"), the multi asound file, t
 Plain HTML/CSS/ES modules, no build step, no CDN (the Pi may be offline): fonts are vendored in
 `shell/fonts/`. 960x544 fixed canvas. `?mock=1` runs against an in-page fake backend so the UI
 can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
+
+### SYS > OUTPUTS (`shell/js/screens/outputs.js`)
+
+SYS has an OUTPUTS row (subtitle `3 DEVICES · 1 EXTRA`) that opens `SYS / OUTPUTS`. Routes under tab `sys`: `outputs` (list), `out:<name>` (editor),
+`out:+` (add an extra output). `sys.js` hands them to `createOutputs`; BACK (and the encoder's back) goes one level up (`views.sys.parent`), a sheet is closed first.
+Everything is derived from `state.devices` and `settings.values.outputs`, so other clients' changes and hot-plug re-render the screen (the sig of an
+open sheet or of the add form is frozen/narrowed so typing is not lost).
+- **DEVICES**: one read-only row per entry of `state.devices` except Loopback cards: name, `PRIMARY | EXTRA | HDMI` (`NEW` = present but not registered),
+  channels and rates (`8CH · 44.1-192K`), `BRIDGE RUNNING | STOPPED | ERROR | STARTING` (+ the reason, e.g. `DISCONNECTED`) when `device.bridge` is set.
+  A card that is registered but unplugged is dimmed, dashed and marked `MISSING`; the output rows on it say `MISSING` too.
+- **OUTPUTS**: MAINS, SUB, HEADPHONES, VU, then each extra (sorted). Row = name, `<DEVICE> · <channels>` and badges for non-neutral trim, delay and mute, plus an
+  EDIT button (96x64, as in SRC). VU is `ui: false` in the schema: shown with `FIXED`, no EDIT. `outputs.bridge_latency_ms` is also `ui: false`: shown read-only
+  as `MAINS DELAY WHEN EXTRAS ARE ON`. A note says extras share EQ and volume, add about 80 ms of latency and turn on a bridge per card.
+- **Editor**: DEVICE and CHANNELS are cycle rows (static when there is one choice), TRIM (-40..12 dB, 0.5 steps), DELAY (0..500 ms: 0.5 ms steps up to 20 ms,
+  5 ms above), MUTE. Devices offered: for extras the registered non-primary cards; for fixed outputs the primary plus, as `outputs.*` and `camilla_gen.layout`
+  allow, a connected extra card that has free channels (only its first two channels are bridged). Channel lists never clash with another output on the same
+  device (the current value always stays selectable): mains/headphones: aligned pairs; sub: single channels and pairs; extras: `1-2`, `1`, `2`. Fixed outputs
+  write the whole object with `settings.set outputs.<name>`; extras use `outputs.set_extra {name, <changed fields>}` (an error toast rolls the optimistic
+  value back). Extras have a REMOVE button in the header (confirm sheet, then `outputs.remove_extra`).
+- **ADD EXTRA OUTPUT**: name field (on-screen keyboard like SAVE AS in DSP; stored lowercase to match `EXTRA_NAME_RE`, shown uppercase, spaces become `_`), device,
+  channels, SAVE -> `outputs.set_extra {name, device, channels}`. Refused with a toast when there are 4 extras or no free card/channel.
+- Mock: `?mock=1` has the DAC8x (primary), `Behringer CODEC` (extra, unmapped) and HDMI; `&outputs=extra` maps the CODEC as the extra output `rear`
+  (bridges running), `&outputs=missing` the same with the card unplugged. The mock implements `outputs.set_extra` / `outputs.remove_extra` with the backend's
+  rules and refuses `settings.set` for `ui: false` outputs keys. Tests: `tests/shell/test_shell_outputs.py`.
 
 ## Chromium windows and keyboard
 

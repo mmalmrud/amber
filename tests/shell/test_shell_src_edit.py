@@ -152,6 +152,6 @@ def test_sys_menu_no_longer_lists_spotify_or_bluetooth(page):
     page.click("[data-tab=sys]")
     page.wait_for_selector("#view .row")
     names = page.locator("#view .row > span:first-child").all_inner_texts()
-    assert [n.replace("> ", "") for n in names] == ["ROOM CORRECTION", "OUTPUT MODE", "AUDIO SETTINGS", "DISPLAY & IDLE", "NETWORK", "POWER DOWN"]
+    assert [n.replace("> ", "") for n in names] == ["ROOM CORRECTION", "OUTPUT MODE", "OUTPUTS", "AUDIO SETTINGS", "DISPLAY & IDLE", "NETWORK", "POWER DOWN"]
     assert "WI-FI" in page.inner_text("#view") and "NAS" not in page.inner_text("#view")
     assert "SPOTIFY" not in page.inner_text("#view") and "BLUETOOTH" not in page.inner_text("#view")
