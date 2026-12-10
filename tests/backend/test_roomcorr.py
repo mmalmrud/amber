@@ -759,13 +759,13 @@ async def test_controller_lan_ips_come_from_the_network_state(env):
 
 
 async def test_mic_level_needs_a_real_signal_not_just_a_non_dead_input():
-    assert rc.level_of(-69.5, -82.0) == "low"                                        # an uncabled input's noise floor
+    assert rc.level_of(-69.5, -82.0) == "ok"                                         # noise floor: judged by the sweep's SNR, not here
     assert rc.level_of(-40.0, -52.0) == "ok"
     assert rc.level_of(-2.0, -20.0) == "high"
     assert rc.level_of(-120.0, -130.0) == "none"
 
 
-async def test_setup_meter_reports_a_noise_floor_as_too_quiet(env):
+async def test_setup_meter_has_no_quiet_verdict_and_the_sweep_judges_the_snr(env):
     a = rc.FakeAudio()
     a.level_db = -82.0                                                               # peak -70: nothing connected
     c = make(env, a)
@@ -774,7 +774,8 @@ async def test_setup_meter_reports_a_noise_floor_as_too_quiet(env):
         if c.snapshot()["roomcorr"]["mic"]["peak_db"] is not None:
             break
         await asyncio.sleep(0.02)
-    assert c.snapshot()["roomcorr"]["mic"]["level"] == "low"
+    s = c.snapshot()["roomcorr"]["mic"]
+    assert s["level"] == "ok" and s["peak_db"] < -60                                 # neutral, the number is shown
     a.level_db = -48.0
     for _ in range(200):
         if c.snapshot()["roomcorr"]["mic"]["level"] == "ok":
@@ -783,3 +784,20 @@ async def test_setup_meter_reports_a_noise_floor_as_too_quiet(env):
     assert c.snapshot()["roomcorr"]["mic"]["level"] == "ok"
     await cmd(c, "rc.cancel")
     await c.roomcorr.stop()
+
+
+async def test_a_late_stop_never_closes_a_listener_opened_in_the_meantime(env):
+    import aiohttp
+    c = make(env)
+    r = c.roomcorr
+    await cmd(c, "rc.cal_open")
+    first = r._port
+    async with aiohttp.ClientSession() as http:
+        fd = aiohttp.FormData()
+        fd.add_field("f", CAL.encode(), filename="7012345_90deg.txt", content_type="text/plain")
+        assert (await http.post(f"http://127.0.0.1:{first}/cal", data=fd)).status == 200
+        await cmd(c, "rc.cal_open")                                                  # in the same tick as the pending stop
+        await asyncio.sleep(0.3)                                                     # the old stop has run by now
+        assert r._runner is not None and r.cal_window_open()
+        assert (await http.get(f"http://127.0.0.1:{r._port}/cal")).status == 200
+    await r.stop()

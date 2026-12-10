@@ -105,17 +105,14 @@ def write_wav32(path, data) -> None:
         w.writeframes(ints.tobytes())
 
 
-LOW_PEAK_DB = -55.0                                     # a peak below this is the noise floor of an input with nothing on it
-
-
 def level_of(peak_db: float, rms_db: float) -> str:
-    """The SETUP meter's verdict on what the capture device hears with nothing playing: dead (no signal at all), noise floor only
-    (too quiet: an uncabled input sits near -70 dBFS peak), clipping, or a real signal. The sweep itself decides later (SNR)."""
+    """The SETUP meter with nothing playing: only dead (digital silence), clipping, or a plain number. A working mic in a quiet room and an
+    uncabled input both sit near -70 dBFS, so the verdict on the signal is the sweep's SNR check, not this meter."""
     if peak_db > -3:
         return "high"
     if rms_db < -105:
         return "none"
-    return "low" if peak_db < LOW_PEAK_DB else "ok"
+    return "ok"
 
 
 def _level_of(x) -> dict:
@@ -883,15 +880,21 @@ class RoomCorrection:
             raise RcError(f"PORT {port} IS IN USE") from e
         self._runner, self._port = runner, site._server.sockets[0].getsockname()[1]
 
+    async def _stop_runner(self, runner: web.AppRunner | None) -> None:
+        """Clean up exactly this runner; a newer one started meanwhile is left alone."""
+        if runner is None:
+            return
+        if self._runner is runner:
+            self._runner, self._port = None, None
+        await runner.cleanup()
+
     async def _stop_listener(self) -> None:
-        runner, self._runner, self._port = self._runner, None, None
-        if runner is not None:
-            await runner.cleanup()
+        await self._stop_runner(self._runner)
 
     def _stop_listener_soon(self) -> None:
-        """From a request handler of the listener itself (or a timer): stop after the reply has gone out."""
+        """From a request handler of the listener itself (or a timer): stop the CURRENT runner after the reply has gone out."""
         if self._runner is not None:
-            t = asyncio.ensure_future(self._stop_listener())
+            t = asyncio.ensure_future(self._stop_runner(self._runner))
             self._stoppers.add(t)
             t.add_done_callback(self._stoppers.discard)
 

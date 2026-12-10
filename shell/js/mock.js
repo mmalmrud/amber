@@ -422,7 +422,7 @@ export function createMock(store) {
   }
   function rcMeter() {
     const R = rcState();
-    const tick = () => { if (R.step !== 'setup') return; const quiet = rcMode === 'quiet'; R.mic.level = R.mic.present ? (quiet ? 'low' : 'ok') : 'none'; R.mic.rms_db = R.mic.present ? (quiet ? -82 : -52) : null; R.mic.peak_db = R.mic.present ? (quiet ? -69.5 : -40) : null; rcRefresh(); push(); };
+    const tick = () => { if (R.step !== 'setup') return; const quiet = rcMode === 'quiet'; R.mic.level = R.mic.present ? 'ok' : 'none'; R.mic.rms_db = R.mic.present ? (quiet ? -82 : -52) : null; R.mic.peak_db = R.mic.present ? (quiet ? -69.5 : -40) : null; rcRefresh(); push(); };
     tick(); rcTimers.push(setInterval(tick, 400));
   }
   function rcSweep(pos) {

@@ -775,9 +775,10 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   else, same 200 KB limit). It is stopped when the window closes: upload done, `rc.cal_close`, an oversize POST, the 2-minute timeout, or `stop()`.
   The URL the panel shows is `state.roomcorr.cal.lan`: `http://<LAN IPv4>:<port>/cal` (the Ethernet address first, else Wi-Fi, from
   `state.network`; link-local and disconnected interfaces are skipped) plus `http://<hostname>.local:<port>/cal` when the avahi socket exists.
-  Without a LAN address `rc.cal_open` refuses with NO NETWORK ADDRESS and the panel says so. A busy port gives PORT IN USE.
-- **Mic level in SETUP** (`level_of`): `high` above -3 dBFS peak, `none` below -105 dBFS rms, `low` (TOO QUIET) when the peak is below -55 dBFS (an
-  uncabled input sits near -70), else `ok`; the panel also shows the peak in dB, so a quiet room is never mistaken for a dead mic.
+  There is no token: any host on the LAN can upload during the 2-minute window (one file, parsed as numbers only, never executed). Without a LAN address `rc.cal_open` refuses with NO NETWORK ADDRESS and the panel says so. A busy port gives PORT IN USE.
+- **Mic level in SETUP** (`level_of`): `high` above -3 dBFS peak, `none` below -105 dBFS rms, else `ok`: no quiet verdict (an uncabled input and
+  a working mic in a quiet room both read about -70 dBFS). SETUP shows LEVEL as PEAK plus the number in dB and never blocks START; the verdict
+  comes from the sweep's SNR (`low`, TOO QUIET).
 
 
 ## Spotify Web API and browse (milestone S2)

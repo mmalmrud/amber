@@ -26,7 +26,7 @@ export function roomSummary(s = store.state) {
 export const wizardActive = () => RUNNING.includes(R().step);
 
 const bar = (p, n = 20) => blocks(Math.max(0, Math.min(100, p)), n);
-const levelText = (lv, m) => ({ ok: 'LEVEL OK', low: 'TOO QUIET', high: 'TOO LOUD', none: 'NO SIGNAL' }[lv] || '—') + (m && m.peak_db != null && lv !== 'none' ? ` ${Math.round(m.peak_db)} DB` : '');
+const levelText = (lv, m, idle = false) => ({ ok: idle ? 'PEAK' : 'LEVEL OK', low: 'TOO QUIET', high: 'TOO LOUD', none: 'NO SIGNAL' }[lv] || '—') + (m && m.peak_db != null && lv !== 'none' ? ` ${Math.round(m.peak_db)} DB` : '');
 const micPct = m => (m.rms_db == null ? 0 : (m.rms_db + 90) / 70 * 100);
 const bassOnly = hz => (hz && hz <= 400 ? 'BASS ONLY' : 'FULL RANGE');
 const fmtDate = t => { if (!t) return '—'; const d = new Date(t * 1000), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
@@ -94,7 +94,7 @@ export function createRoom(ctx, route) {
         chk(c.mic, m.present ? `MIC: ${up(m.name)}${devs.length > 1 ? '  (TAP: NEXT)' : ''}` : 'MIC: NONE FOUND', nextMic, 'mic'),
         chk(c.cal, 'CALIBRATION FILE: ' + calName, () => ctx.go('sys', 'room:cal'), 'cal'),
         chk(c.audio_stopped, 'OTHER AUDIO STOPPED', () => {}, 'audio'),
-        h('div', { class: 'row', 'data-role': 'miclevel' }, h('span', {}, 'MIC LEVEL ' + bar(micPct(m), 16)), h('span', { class: 'd', style: 'padding-right:16px' }, m.error ? up(m.error).slice(0, 24) : levelText(m.level, m))),
+        h('div', { class: 'row', 'data-role': 'miclevel' }, h('span', {}, 'MIC LEVEL ' + bar(micPct(m), 16)), h('span', { class: 'd', style: 'padding-right:16px' }, m.error ? up(m.error).slice(0, 24) : levelText(m.level, m, true))),
         settingRow('room_correction.positions', items)),
       c.blocker ? h('div', { class: 'note bad' }, c.blocker) : null,
       h('div', { class: 'seg act' }, start, button(items, 'CANCEL', call('rc.cancel'), { id: 'cancel' })));

@@ -104,7 +104,7 @@ def test_setup_step_checks_mic_and_start(browser, server):
     wait_step(pg, "setup")
     text = pg.inner_text(".rcscreen")
     assert "1 SETUP" in text and "[X] MIC: MINIDSP UMIK-1" in text and "[ ] CALIBRATION FILE: NONE (UNCALIBRATED)" in text and "[X] OTHER AUDIO STOPPED" in text
-    pg.wait_for_function("document.querySelector('[data-role=miclevel]')?.innerText.includes('LEVEL OK')")
+    pg.wait_for_function("document.querySelector('[data-role=miclevel]')?.innerText.includes('PEAK -40 DB')")
     assert not pg.is_disabled("[data-act=start]")
     pg.click("[data-check=mic]")                                              # two capture devices: tap = next
     pg.wait_for_function("window.amberMock.settings.values.room_correction.mic_device === 'CODEC'")
@@ -311,13 +311,13 @@ def test_cal_window_without_a_network_address_says_so(browser, server):
     pg.close()
 
 
-def test_noise_floor_input_does_not_read_level_ok(browser, server):
+def test_setup_meter_shows_the_number_not_a_verdict_for_a_noise_floor(browser, server):
     pg = open_room(browser, server, "mock=1&rc=quiet")
     act(pg, "start")
     wait_step(pg, "setup")
-    pg.wait_for_function("document.querySelector('[data-role=miclevel]')?.innerText.includes('TOO QUIET')")
+    pg.wait_for_function("document.querySelector('[data-role=miclevel]')?.innerText.includes('PEAK -69 DB')")
     t = pg.inner_text("[data-role=miclevel]")
-    assert "LEVEL OK" not in t and "-69 DB" in t
+    assert "LEVEL OK" not in t and "TOO QUIET" not in t
     pg.close()
 
 
