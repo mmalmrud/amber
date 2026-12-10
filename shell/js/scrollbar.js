@@ -15,21 +15,23 @@ export function attachBars(root) {
 export function attachBar(el) {
   const parent = el.parentNode;
   if (!parent || el._bar?.isConnected) return;
+  const blist = el.classList.contains('blist');
   const thumb = h('div', { class: 'sbthumb' }), bub = h('div', { class: 'sbbub' });
-  const bar = h('div', { class: 'sbar', hidden: true }, h('div', { class: 'sbtrack' }), thumb, bub);
+  const bar = h('div', { class: 'sbar' + (blist ? '' : ' thin'), hidden: true }, h('div', { class: 'sbtrack' }), thumb, bub);
   el._bar = bar; parent.classList.add('hasbar');
   el.after(bar);
 
   let drag = null;
+  const ro = new ResizeObserver(() => sync()), mo = new MutationObserver(() => sync());
   const geom = () => {
     const room = el.scrollHeight - el.clientHeight, th = bar.clientHeight;
     const size = room > 0 ? Math.max(MIN_THUMB, Math.round(th * el.clientHeight / el.scrollHeight)) : 0;
     return { room, th, size, span: Math.max(1, th - size) };
   };
   function sync() {
-    if (!el.isConnected) { bar.remove(); return; }
+    if (!el.isConnected) { bar.remove(); ro.disconnect(); mo.disconnect(); return; }
     bar.style.top = el.offsetTop + 'px'; bar.style.height = el.clientHeight + 'px';
-    bar.style.left = (el.offsetLeft + el.offsetWidth - bar.offsetWidth - (el.classList.contains('blist') ? 0 : 2)) + 'px';
+    bar.style.left = (el.offsetLeft + el.offsetWidth - bar.offsetWidth ) + 'px';
     const g = geom();
     bar.hidden = g.room <= 1;
     if (bar.hidden) return;
@@ -47,17 +49,16 @@ export function attachBar(el) {
     e.preventDefault(); e.stopPropagation();
     const g = geom(), top = bar.getBoundingClientRect().top;
     const t = thumb.getBoundingClientRect();
-    if (e.clientY < t.top || e.clientY > t.bottom) scrollTo(e.clientY - top - g.size / 2);        // track tap: centre the thumb on the finger
-    const t2 = thumb.getBoundingClientRect();
-    drag = { grab: e.clientY - t2.top, top };
+    const onTrack = e.clientY < t.top || e.clientY > t.bottom;
+    if (onTrack) scrollTo(e.clientY - top - g.size / 2);                                           // track tap: centre the thumb on the finger
+    drag = { grab: onTrack ? g.size / 2 : e.clientY - t.top, top };
     bar.setPointerCapture(e.pointerId); bar.classList.add('drag'); sync();
   });
   bar.addEventListener('pointermove', e => { if (drag) scrollTo(e.clientY - drag.top - drag.grab); });
   const end = () => { if (!drag) return; drag = null; bar.classList.remove('drag'); };
   bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
   el.addEventListener('scroll', sync, { passive: true });
-  const ro = new ResizeObserver(sync); ro.observe(el);
-  const mo = new MutationObserver(sync); mo.observe(el, { childList: true });
+  ro.observe(el); mo.observe(el, { childList: true });
   sync();
   requestAnimationFrame(sync);                         // first layout: sizes are known only after the view is attached
 }

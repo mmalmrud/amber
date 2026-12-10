@@ -135,7 +135,7 @@ export function createBrowse(ctx) {
     } finally {
       f.loading = false;
       if (f.rev && f.next != null && !f.error) {                        // REVERSE needs the whole list: keep loading pages (capped)
-        if (f.items.length >= MAX_REVERSE) { f.rev = false; if (f === cur) toast('LIST TOO LONG TO REVERSE'); }
+        if (f.items.length >= MAX_REVERSE) { f.rev = false; revSet(f.path, false); if (f === cur) toast('LIST TOO LONG TO REVERSE'); }
         else queueMicrotask(() => load(f, true));
       }
       if (f === cur) { if (crumbEl && f.title) crumbEl.textContent = crumbText(); renderBody(); }

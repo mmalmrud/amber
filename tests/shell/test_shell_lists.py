@@ -114,3 +114,61 @@ def test_reverse_choice_remembered_across_reload(browser, server):
         assert pg.errors == []
     finally:
         pg.close()
+
+
+def test_track_tap_then_drag_keeps_thumb_under_the_finger(page):
+    open_saved_tracks(page)
+    bar = box(page, ".sbar")
+    x = bar["x"] + bar["width"] / 2
+    y = bar["y"] + bar["height"] * 0.7
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x, y + 1)
+    t = box(page, ".sbthumb")
+    assert t["y"] - 3 <= y + 1 <= t["y"] + t["height"] + 3
+    page.mouse.up()
+
+
+def test_reverse_cap_toasts_and_clears_the_preference(page):
+    page.evaluate("window.amberMock.dev.huge = true")
+    open_saved_tracks(page)
+    page.click(".brev")
+    page.wait_for_function("document.querySelector('#toast').textContent.includes('TOO LONG')")
+    assert page.evaluate("localStorage.getItem('amber.reverse')") in ("{}", None)
+    assert page.locator(".brev.on").count() == 0
+    assert page.locator(".blist .brow.br-t .nm").first.inner_text() == names(page)[0]
+
+
+def test_bars_and_observers_do_not_leak_across_screens(browser, server):
+    pg = browser.new_page(viewport={"width": 960, "height": 544})
+    pg.add_init_script("""
+      window.__live = new Set();
+      const RO = ResizeObserver, MO = MutationObserver;
+      window.ResizeObserver = class extends RO { constructor(f) { super(f); window.__live.add(this); } disconnect() { window.__live.delete(this); super.disconnect(); } };
+      window.MutationObserver = class extends MO { constructor(f) { super(f); window.__live.add(this); } disconnect() { window.__live.delete(this); super.disconnect(); } };
+    """)
+    pg.set_default_timeout(6000)
+    pg.goto(f"{server}/index.html?mock=1")
+    pg.wait_for_selector(".now .title")
+    try:
+        for _ in range(4):
+            for tab in ("src", "dsp", "sys", "now"):
+                pg.click(f"[data-tab={tab}]")
+                pg.wait_for_timeout(350)
+        pg.click("[data-tab=sys]")
+        pg.wait_for_timeout(350)
+        pg.evaluate("document.querySelector('#view').replaceChildren()")   # every list is gone: their observers disconnect on the next size event
+        pg.wait_for_timeout(300)
+        assert pg.evaluate("document.querySelectorAll('.sbar').length") == 0
+        assert pg.evaluate("window.__live.size") <= 2
+    finally:
+        pg.close()
+
+
+def test_strip_fits_inside_the_side_padding_on_other_screens(page):
+    page.click("[data-tab=sys]")
+    page.wait_for_timeout(400)
+    r = page.evaluate("""() => { const el = document.querySelector('#view .scroll'); if (!el) return null;
+      const b = el._bar; return { pad: parseFloat(getComputedStyle(el).paddingRight), w: b.offsetWidth }; }""")
+    if r:
+        assert r["w"] <= r["pad"]

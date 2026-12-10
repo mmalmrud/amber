@@ -207,7 +207,7 @@ function browsePage(path, offset, mockState) {
   }
   if (what === 'album') { const i = +id.slice(2) || 0; return { title: ALBUMS[i], header: albumItem(i), ...slice(tracks(9, ARTISTS[i % 8]).map((t, k) => ({ ...t, subtitle: ARTISTS[i % 8] })), offset), unavailable: unav }; }
   if (what === 'artist') { const i = +id.slice(2) || 0; return { title: ARTISTS[i], header: artistItem(i), ...slice(ALBUMS.map((_, k) => albumItem(k)), offset), unavailable: unav }; }
-  if (what === 'saved_tracks') return { title: 'LIKED SONGS', ...slice(tracks(120), offset), unavailable: unav };
+  if (what === 'saved_tracks') return { title: 'LIKED SONGS', ...slice(tracks(mockState.huge ? 1200 : 120), offset), unavailable: unav };
   if (what === 'saved_albums') return { title: 'SAVED ALBUMS', ...slice(unav.includes('saved_albums') ? [] : ALBUMS.map((_, i) => albumItem(i)), offset), unavailable: unav };
   if (what === 'artists') return { title: 'FOLLOWED ARTISTS', ...slice(ARTISTS.map((_, i) => artistItem(i)), offset), unavailable: unav };
   if (what === 'recent') return { title: 'RECENTLY PLAYED', ...slice([albumItem(0), playlistItem(PLAYLISTS[0], 0), albumItem(4)], offset), unavailable: unav };

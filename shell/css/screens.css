@@ -284,6 +284,7 @@
 #view>.hasbar{position:absolute}
 .blist{padding-right:28px}
 .sbar{position:absolute;width:28px;z-index:3;touch-action:none;cursor:pointer}
+.sbar.thin{width:24px}      /* screens with 24 px side padding (SYS, DSP, ...): the strip fits inside it */
 .sbar[hidden]{display:none}
 .sbtrack{position:absolute;right:9px;top:4px;bottom:4px;width:2px;background:var(--b)}
 .sbthumb{position:absolute;right:4px;top:0;width:12px;background:#000;border:2px solid var(--d);box-sizing:border-box;margin-top:0}
