@@ -817,6 +817,13 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   States: not signed in = SIGN IN TO SPOTIFY (`spotify.login`; the page loads by itself once `state.spotify.signed_in` flips), error =
   retry row, empty or unavailable sections are hidden. The home Page also carries per-section `path` and a LIBRARY section
   (LIKED SONGS, FOLLOWED ARTISTS unless that endpoint is unavailable).
+  Long lists (`shell/js/scrollbar.js`, attached by `main.js render()` to every `.scroll` container): a 28 px touch strip with a thumb
+  (>= 56 px, sized to the visible fraction) that is dragged with pointer events, a track tap centres the thumb on the finger, it is hidden
+  while the list does not overflow, follows lazy loading (ResizeObserver / MutationObserver) and shows the first letter of the top row
+  while dragging. REVERSE (browse header, page lists without sections, not the play queue) flips the order in the shell; no backend
+  argument: pages cannot be read from the end, so the remaining pages are loaded first (cap 1000 rows, then a toast and no reversal).
+  The choice is remembered per list kind (`spotify:playlist`, `nas:dir`, ...) in `localStorage['amber.reverse']`. PLAY FROM HERE on a
+  reversed list still plays the context in its original order.
 - **Spotify actions (backend `controller._browse_play`).** Soloist command names/arguments used: `play {uri}`, `add_to_queue {uri}`,
   `set_shuffle {shuffle: bool}`, `skip_next`. The last two argument names are unverified against Soloist (see the constants in the
   code and check on the Pi). "Play next" is `add_to_queue`, because Spotify's queue always plays before the rest of the context.
