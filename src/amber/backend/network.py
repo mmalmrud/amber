@@ -312,7 +312,7 @@ class NmcliBackend:
         rows = await self._rows("-f", "DEVICE,STATE,CON-UUID", "device")
         u = next((r[2] for r in rows if len(r) >= 3 and r[0] == dev and r[2] and r[2] != "--"), None)
         if u or iface != "ethernet":
-            return u
+            return u        # Wi-Fi: with several saved networks a disconnected radio has no "its" profile; the shell offers IP CONFIG only when connected
         for r in await self._rows("-f", "NAME,UUID,TYPE", "connection", "show"):
             if len(r) >= 3 and r[2] == "802-3-ethernet":
                 rc, out = await self._run("-t", "-f", "connection.interface-name", "connection", "show", "uuid", r[1])
