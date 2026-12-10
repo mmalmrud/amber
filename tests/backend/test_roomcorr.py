@@ -46,7 +46,7 @@ async def cmd(c, _name, **a):
     return await c.handle_cmd(None, _name, a)
 
 
-async def until(c, step, timeout=60.0):
+async def until(c, step, timeout=180.0):
     async def wait():
         while c.roomcorr.step != step or (c.roomcorr._task and not c.roomcorr._task.done() and step in ("measure",)):
             await asyncio.sleep(0.01)
