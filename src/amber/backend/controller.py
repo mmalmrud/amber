@@ -115,6 +115,7 @@ class Controller:
         self.desktop = desktop or MockDesktop()
         self.youtube = youtube or youtube_mod.YoutubeService(lambda: self.cfg, on_change=self._youtube_changed, desktop=self.desktop)
         self.youtube.on_change = self._youtube_changed
+        self.youtube.on_home, self.youtube.on_stop = self.app_home, self._youtube_tap_stop
         self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web), "nas": self._nas_provider,
                                  "youtube": youtube_mod.YoutubeProvider(self.youtube)})
         self.spotify = spotify                  # SoloistClient (or None: no Spotify)
@@ -918,11 +919,19 @@ class Controller:
         self.queue_changed("youtube")
         return r
 
+    async def _youtube_tap_stop(self) -> None:
+        """STOP on the video's touch bar: quit mpv, then back to the shell (its window was the one on screen)."""
+        await self.youtube.stop()
+        await self.app_home()
+
     async def _youtube_cmd(self, cmd: str) -> None:
         await self.activity()
         try:
             if cmd == "youtube.stop":
+                shown = self.youtube.video_active()
                 await self.youtube.stop()
+                if shown:                                                  # the video window was on screen: show the shell again
+                    await self.app_home()
             else:
                 await self.youtube.show_video()                        # youtube.video: bring the video back after HOME hid it
         except youtube_mod.YoutubeError as e:
