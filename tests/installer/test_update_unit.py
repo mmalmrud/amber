@@ -18,7 +18,7 @@ def test_update_unit_and_polkit_rule_installed_from_templates(env, capsys):
     assert "[Install]" not in unit and "NoNewPrivileges" not in unit.replace("must not\n# set NoNewPrivileges", "")
     rule = (env.root / "etc/polkit-1/rules.d/53-amber-update.rules").read_text()
     assert 'subject.user == "pi"' in rule and '"amber-update.service"' in rule and "{{" not in rule
-    assert '"start"' in rule and "amber-bridge" not in rule        # exactly one unit, one verb
+    assert '"start"' in rule and '"reset-failed"' in rule and "amber-bridge" not in rule        # exactly one unit, one verb
 
 
 def test_update_unit_never_enabled_never_restarted_and_rerun_is_idempotent(env, capsys):

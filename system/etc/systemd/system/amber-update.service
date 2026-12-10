@@ -14,6 +14,7 @@ Type=oneshot
 User={{AMBER_USER}}
 WorkingDirectory={{AMBER_ROOT}}
 Environment=HOME={{AMBER_HOME}}
-ExecStart=/bin/sh -c 'git pull --ff-only && exec ./install.sh --yes --no-reboot-prompt'
+# the installer (it refuses to run as root) calls sudo for the system steps: that needs passwordless sudo for the login user (the Raspberry Pi OS default)
+ExecStart=/bin/sh -c 'sudo -n true || { echo "amber update: {{AMBER_USER}} needs passwordless sudo to run the installer" >&2; exit 77; }; git pull --ff-only && exec ./install.sh --yes --no-reboot-prompt'
 TimeoutStartSec=30min
 Nice=10

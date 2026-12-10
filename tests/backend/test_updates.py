@@ -22,13 +22,15 @@ class Fake:
                     "count": (0, "0\n"), "short": (0, "b123456\n")}
         self.start = (0, "")
         self.unit = ["inactive", "success", "0"]        # ActiveState, Result, ExecMainStatus
+        self.inv = 0                                    # InvocationID: changes with every start
 
     async def __call__(self, *args, timeout=0, **kw):
         self.calls.append(args)
         if args[0] == "systemctl":
             if args[1] == "start":
+                self.inv += 1
                 return self.start
-            return 0, f"ActiveState={self.unit[0]}\nSubState=dead\nResult={self.unit[1]}\nExecMainStatus={self.unit[2]}\n"
+            return 0, f"ActiveState={self.unit[0]}\nSubState=dead\nResult={self.unit[1]}\nExecMainStatus={self.unit[2]}\nInvocationID=inv{self.inv}\n"
         a = args[3:]                                    # after git -C root
         if a[0] == "log":
             return self.git["log"]
@@ -153,6 +155,52 @@ async def test_unit_finishing_fine_without_a_restart_goes_idle():
     await svc.stop()
 
 
+async def test_stale_finished_state_of_an_earlier_run_is_not_success():
+    """The first poll still shows the previous run (inactive, success, old InvocationID): keep waiting, do not report success."""
+    svc, fake, clock, _ = make(watch_s=0)
+    fake.git["count"] = (0, "1\n")
+    await svc.check()
+    real = fake.__call__
+    polls = []
+
+    async def run(*args, **kw):
+        if args[:2] == ("systemctl", "show") and fake.inv == 1:       # started; the unit has not caught up yet
+            polls.append(1)
+            if len(polls) <= 3:
+                return 0, "ActiveState=inactive\nResult=success\nExecMainStatus=0\nInvocationID=inv0\n"
+            fake.unit[:] = ["inactive", "success", "0"]
+            return 0, "ActiveState=inactive\nResult=success\nExecMainStatus=0\nInvocationID=inv1\n"
+        return await real(*args, **kw)
+    svc._run = run
+    await svc.apply()
+    for _ in range(3):
+        await asyncio.sleep(0)
+    assert svc.state()["status"] == "applying"
+    for _ in range(30):
+        await asyncio.sleep(0)
+    assert svc.state()["status"] == "idle" and len(polls) > 3
+    await svc.stop()
+
+
+async def test_unit_that_never_starts_fails_with_the_journal_hint():
+    svc, fake, clock, _ = make(watch_s=0)
+    fake.git["count"] = (0, "1\n")
+    await svc.check()
+    real = fake.__call__
+
+    async def run(*args, **kw):
+        if args[:2] == ("systemctl", "show"):
+            clock[0] += 30
+            return 0, "ActiveState=inactive\nResult=success\nExecMainStatus=0\nInvocationID=inv0\n"
+        return await real(*args, **kw)
+    svc._run = run
+    await svc.apply()
+    for _ in range(30):
+        await asyncio.sleep(0)
+    assert svc.state()["status"] == "failed" and "did not start" in svc.state()["error"] and "journalctl" in svc.state()["error"]
+    await svc.stop()
+
+
 async def test_resume_after_the_update_restarted_the_backend():
     svc, fake, _, _ = make()
     fake.unit[:] = ["activating", "success", "0"]
@@ -200,6 +248,23 @@ async def test_auto_checks_after_the_delay_then_daily_and_applies_when_idle():
     assert ("systemctl", "start", "--no-block", "amber-update.service") in fake.calls
     assert svc.state()["status"] == "applying"
     await svc.stop()
+
+
+async def test_auto_never_applies_when_playback_starts_between_check_and_apply():
+    playing = [False]
+    svc, fake, clock, _ = make(auto=lambda: True, playing=lambda: playing[0], first_check_s=0)
+    fake.git["count"] = (0, "1\n")
+    orig = svc.check
+
+    async def check_then_play():
+        r = await orig()
+        playing[0] = True                                              # music starts right after the check
+        return r
+    svc.check = check_then_play
+    await svc.auto_step()
+    await svc.auto_step()
+    assert svc.state()["status"] == "available"
+    assert not any(c[:2] == ("systemctl", "start") for c in fake.calls)
 
 
 async def test_auto_check_repeats_daily():
@@ -332,3 +397,13 @@ async def test_unit_files_match_what_the_code_starts():
     assert (root / "systemd/system" / updates.UNIT).is_file()
     assert updates.UNIT in (root / "polkit-1/rules.d/53-amber-update.rules").read_text()
     assert "Restart=always" in (root / "systemd/system/amber-backend.service").read_text()
+
+
+async def test_unit_failure_is_sticky_across_restarts_and_a_good_check_clears_it():
+    svc, fake, _, _ = make()
+    fake.unit[:] = ["failed", "exit-code", "77"]
+    await svc.resume()                                                 # new backend after a failed update
+    assert svc.state()["status"] == "failed" and "exit 77" in svc.state()["error"]
+    await svc.check()                                                  # CHECK works from FAILED and retries
+    assert svc.state()["status"] == "up_to_date" and svc.state()["error"] is None
+    assert ("systemctl", "reset-failed", "amber-update.service") in fake.calls

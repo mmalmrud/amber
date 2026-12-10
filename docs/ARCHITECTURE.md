@@ -745,8 +745,10 @@ available | applying | failed`. `current` is the short sha of HEAD (`current_dat
   `verb == start`), nothing else.
 - **Result**: while `applying` the backend polls `systemctl show` of the unit every 3 s; a failed unit (`ActiveState=failed` or `Result` not success) becomes
   `failed` (`exit N`, journal hint). Because the installer restarts the backend, `resume()` at start repeats that look: unit still running = `applying`, unit failed = `failed`.
-  After a successful update the new backend has a new `version`, so the shell reloads itself. A failed unit state stays until the next start of the unit, and the shell shows it
-  again after each backend start; CHECK FOR UPDATES recomputes the status.
+  After a successful update the new backend has a new `version`, so the shell reloads itself. A failed update is sticky on purpose: it is shown again after every backend start until a successful
+  CHECK FOR UPDATES (which also runs `systemctl reset-failed amber-update.service`, allowed by the same polkit rule) or a new apply. `inactive` only counts as finished once the unit's
+  `InvocationID` differs from the one before the start (or it was seen running); a unit that never starts within 60 s is `failed`. The unit first runs `sudo -n true`: the installer
+  refuses to run as root and calls sudo itself, so the login user needs passwordless sudo (Raspberry Pi OS default); without it the update fails with that message in the journal.
 - **Automatic updates** (`system.auto_update`, default false, live): `auto_step()` every 60 s: with the setting on, check 300 s after the first look (after start) and then every 24 h;
   when `available` and `Controller.is_playing()` is false (nothing playing, no audio in the last seconds), apply. While something plays it only stays `available` and is applied at
   the first quiet minute. A `failed` status is not retried until the next daily check. Times, `run`, `wall`, `sleep` are constructor arguments (tests).

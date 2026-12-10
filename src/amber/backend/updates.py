@@ -30,6 +30,7 @@ SYSTEMCTL_TIMEOUT_S = 15.0
 FIRST_CHECK_S = 300.0              # auto update: first check this long after start
 CHECK_EVERY_S = 86400.0            # ... then daily
 TICK_S = 60.0                      # how often the auto loop looks at the clock / at playback
+START_TIMEOUT_S = 60.0             # the unit must have started (new InvocationID or seen running) within this
 WATCH_S = 3.0                      # while applying: how often the unit is polled
 JOURNAL_HINT = "journalctl -u amber-update.service"
 
@@ -80,6 +81,8 @@ class UpdateService:
         self.st = empty_state()
         self._next_check: float | None = None
         self._watch: asyncio.Task | None = None
+        self._inv_before = ""
+        self._unit_failed = False                   # the failed status comes from the unit (kept across backend restarts)
 
     # ------------------------------------------------------------ state
     def state(self) -> dict:
@@ -99,6 +102,7 @@ class UpdateService:
             raise UpdateError("an update check is already running")
         if self.st["status"] == "applying":
             raise UpdateError("an update is being installed")
+        was_failed = self.st["status"] == "failed" and self._unit_failed
         self._set(status="checking", error=None)
         try:
             res = await self._check()
@@ -109,6 +113,9 @@ class UpdateService:
             keep = {k: v for k, v in res.items() if k in ("current", "current_date")}
             self._set(status="failed", error=res["error"], **keep)
         else:
+            if was_failed:                                                    # a good check clears the sticky failure of the unit too
+                await self._run("systemctl", "reset-failed", UNIT, timeout=SYSTEMCTL_TIMEOUT_S)
+                self._unit_failed = False
             self._set(status="available" if res["behind"] else "up_to_date", error=None, last_checked=self.wall(), **res)
         return {"current": self.st["current"], "available": self.st["available"], "behind": self.st["behind"],
                 "checked_at": self.st["last_checked"]}
@@ -143,6 +150,7 @@ class UpdateService:
             raise UpdateError("an update is already being installed")
         if self.st["status"] != "available":
             raise UpdateError("no update available: run CHECK FOR UPDATES first")
+        self._inv_before = (await self._unit())["inv"]          # a finished earlier run keeps Result=success: tell runs apart
         rc, out = await self._run("systemctl", "start", "--no-block", UNIT, timeout=SYSTEMCTL_TIMEOUT_S)
         if rc != 0:
             msg = f"could not start {UNIT}: {_first_line(out)}"
@@ -157,10 +165,11 @@ class UpdateService:
             self._watch = asyncio.create_task(self._watch_unit())
 
     async def _unit(self) -> dict:
-        rc, out = await self._run("systemctl", "show", "-p", "ActiveState,SubState,Result,ExecMainStatus", UNIT,
+        rc, out = await self._run("systemctl", "show", "-p", "ActiveState,SubState,Result,ExecMainStatus,InvocationID", UNIT,
                                   timeout=SYSTEMCTL_TIMEOUT_S)
         kv = dict(line.split("=", 1) for line in out.splitlines() if "=" in line) if rc == 0 else {}
-        return {"active": kv.get("ActiveState", "unknown"), "result": kv.get("Result", ""), "code": kv.get("ExecMainStatus", "")}
+        return {"active": kv.get("ActiveState", "unknown"), "result": kv.get("Result", ""), "code": kv.get("ExecMainStatus", ""),
+                "inv": kv.get("InvocationID", "")}
 
     def _failure(self, u: dict) -> str:
         code = f", exit {u['code']}" if u["code"] not in ("", "0") else ""
@@ -168,13 +177,19 @@ class UpdateService:
 
     async def _watch_unit(self) -> None:
         """Poll the unit until it has finished. Normally the installer restarts the backend before this sees the end."""
-        misses = 0
+        misses, started, t0 = 0, False, self.wall()
         while self.st["status"] == "applying":
             await self._sleep(self.watch_s)
             u = await self._unit()
-            if u["active"] in ("activating", "active", "deactivating"):
+            running = u["active"] in ("activating", "active", "deactivating")
+            started = started or running or bool(u["inv"] and u["inv"] != self._inv_before)
+            if running:
                 misses = 0
+            elif not started:                       # still the previous run's state: wait for the new one
+                if self.wall() - t0 >= START_TIMEOUT_S:
+                    self._set(status="failed", error=f"{UNIT} did not start; see: {JOURNAL_HINT}")
             elif u["active"] == "failed" or u["result"] not in ("", "success"):
+                self._unit_failed = True
                 self._set(status="failed", error=self._failure(u))
             elif u["active"] == "inactive":
                 self._set(status="idle", error=None, available=None, behind=0)      # finished fine (new code runs after the restart)
@@ -190,6 +205,7 @@ class UpdateService:
             self._set(status="applying")
             self._start_watch()
         elif u["active"] == "failed":
+            self._unit_failed = True
             self._set(status="failed", error=self._failure(u))
 
     # ------------------------------------------------------------ automatic updates
