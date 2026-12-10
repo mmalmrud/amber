@@ -31,6 +31,7 @@
 .transport .sp{flex:1;min-width:0}
 .transport .tb{min-width:88px;padding:0}                                              /* prev / play / next: 88 x 64 */
 .transport .qbtn{min-width:152px}
+.now .vidbtn{min-height:64px;min-width:64px;align-self:flex-start;margin-top:8px}
 .transport .vb{min-width:72px}
 .volbox{min-width:104px;text-align:center;font-size:28px;white-space:nowrap}
 

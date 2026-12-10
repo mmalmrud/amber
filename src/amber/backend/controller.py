@@ -32,6 +32,7 @@ from amber.backend.spotify import empty_spotify_now
 from amber.backend.queue import QueueError, QueueHub, SpotifyQueue
 from amber.backend.browse import BrowseError, BrowseHub, SpotifyProvider, play_uri
 from amber.backend import nas as nas_mod
+from amber.backend import youtube as youtube_mod
 from amber.backend.nas_browse import NasProvider
 from amber.backend.nas_queue import NasPlayer, NasQueue
 from amber.backend.spotify_api import NeedsReauth, SpotifyApiError, SpotifyWeb
@@ -98,7 +99,7 @@ class Controller:
                  poweroff: Callable[[], Any] | None = None, version: str | None = None, desktop: Any = None,
                  spotify: Any = None, spotify_web: SpotifyWeb | None = None,
                  engine_probe: Callable[[], dict] | None = None, reboot: Callable[[], Any] | None = None,
-                 restart: Callable[[], Any] | None = None):
+                 restart: Callable[[], Any] | None = None, youtube: Any = None):
         self.camilla, self.mpd = camilla, mpd
         self.spotify_web = spotify_web or SpotifyWeb()      # Web API sign-in + browse data (not playback)
         self.spotify_web.on_change = self._spotify_account_changed
@@ -111,17 +112,22 @@ class Controller:
         self._nas_provider = NasProvider(self.nas, mpd)
         self._nas_player = NasPlayer(mpd, self.nas, self._nas_provider)
         self._nas_sig: tuple | None = None
-        self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web), "nas": self._nas_provider})
+        self.desktop = desktop or MockDesktop()
+        self.youtube = youtube or youtube_mod.YoutubeService(lambda: self.cfg, on_change=self._youtube_changed, desktop=self.desktop)
+        self.youtube.on_change = self._youtube_changed
+        self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web), "nas": self._nas_provider,
+                                 "youtube": youtube_mod.YoutubeProvider(self.youtube)})
         self.spotify = spotify                  # SoloistClient (or None: no Spotify)
         if spotify is not None:
             spotify.on_now, spotify.on_volume = self._on_spotify, self._on_spotify_volume
             spotify.on_queue = self._on_spotify_queue
-        self.queues = QueueHub({"spotify": SpotifyQueue(spotify, self.spotify_web, self._queue_jump), "nas": NasQueue(mpd, self.nas)})
+        self.queues = QueueHub({"spotify": SpotifyQueue(spotify, self.spotify_web, self._queue_jump), "nas": NasQueue(mpd, self.nas),
+                                 "youtube": youtube_mod.YoutubeQueue(self.youtube)})
         self._queue_handle: asyncio.TimerHandle | None = None
         self._queue_sources: set[str] = set()
         self.queue_delay_s = 0.15
+        self._yt_sig: tuple | None = None
         self._queue_rev = 0                       # stamped on every queue payload when its computation starts (the shell drops older ones)
-        self.desktop = desktop or MockDesktop()
         self._engine_probe = engine_probe or engine_mod.read_engine       # blocking (files, `soloist --version`): run in a thread
         self.engine_info: dict = {"installed": False, "version": None, "build_date": None, "expires": None, "checked": None,
                                   "check_ok": None, "restart_pending": False}
@@ -233,6 +239,7 @@ class Controller:
         await asyncio.gather(*self._tasks, return_exceptions=True)
         if self.updates is not None:
             await self.updates.stop()
+        await self.youtube.close()
         if self.bluetooth is not None:
             try:
                 await self.bluetooth.stop()
@@ -357,6 +364,7 @@ class Controller:
                         "engine": {**engine_mod.with_days_left(self.engine_info), "enabled": self.spotify is not None}},
             "bluetooth": self._bt_state(),
             "nas": self.nas.state(),
+            "youtube": self.youtube.state(),
             "update": self.updates.state() if self.updates is not None else updates_mod.empty_state(),
             "network": self.network.snapshot() if self.network is not None else network_mod.empty_state(False),
             "devices": self.devices_state(),
@@ -859,17 +867,66 @@ class Controller:
             await self.spotify.send("pause")
         if prev == "bluetooth":
             await self._bt_leave()
-        if source == "bluetooth" and prev == "nas" and self.now["playing"]:
+        if prev == "youtube":
+            await self.youtube.stop()
+        if source in ("bluetooth", "youtube") and prev == "nas" and self.now["playing"]:
             await self._pause_mpd()
         if source == "spotify":
             self.now = {**empty_spotify_now(), **(self.spotify.now if self.spotify is not None else {}), "source": "spotify"}
         elif source == "bluetooth":
             self.now = self._bt_now()
+        elif source == "youtube":
+            self.now = {**empty_now("youtube"), **(self.youtube.now() or {}), "source": "youtube"}
         else:
             self.now = empty_now(source) if source != "nas" or prev in ("spotify", "bluetooth") else {**self.now, "source": "nas"}
         self.save_state()
         self.changed()
         self.queue_changed(source)
+
+    # ---- YouTube (yt-dlp + mpv, backend/youtube.py)
+    def _youtube_changed(self) -> None:
+        """mpv reported something (or ended): refresh `now` while YouTube is the source; the queue view follows track/playlist changes."""
+        if self.now["source"] != "youtube":
+            return
+        frag = self.youtube.now()
+        self.now = {**self.now, **frag, "source": "youtube"} if frag else empty_now("youtube")
+        sig = (self.now.get("uri"), self.youtube.props.get("playlist-count"), self.youtube.props.get("playlist-pos"))
+        if sig != self._yt_sig:
+            self._yt_sig = sig
+            self.queue_changed("youtube")
+        self.changed()
+        try:
+            self._spawn(self._update_playing())
+        except RuntimeError:
+            pass
+
+    async def _youtube_play(self, a: dict) -> dict:
+        """browse.play for youtube:video:<id> {action: now|next|queue, audio?: bool (default: settings youtube.default_mode)}."""
+        action = a.get("action") or "now"
+        if action not in ("now", "next", "queue"):
+            raise CommandError(f"unknown play action {action!r} for YouTube")
+        audio = a.get("audio")
+        if audio is not None and not isinstance(audio, bool):
+            raise CommandError("audio must be true or false")
+        await self.activity()
+        await self._select_source("youtube")
+        try:
+            r = await self.youtube.play(youtube_mod.watch_uri(a.get("uri") or a.get("path")), action, audio)
+        except youtube_mod.YoutubeError as e:
+            raise CommandError(str(e)) from e
+        self._youtube_changed()
+        self.queue_changed("youtube")
+        return r
+
+    async def _youtube_cmd(self, cmd: str) -> None:
+        await self.activity()
+        try:
+            if cmd == "youtube.stop":
+                await self.youtube.stop()
+            else:
+                await self.youtube.show_video()                        # youtube.video: bring the video back after HOME hid it
+        except youtube_mod.YoutubeError as e:
+            raise CommandError(str(e)) from e
 
     async def _pause_mpd(self) -> None:
         self._mpd_quiet_until = self.clock() + 3.0       # the next polls may still say "playing"
@@ -1101,6 +1158,12 @@ class Controller:
         if self.now["source"] == "bluetooth":
             await self._bluetooth_transport(action)
             return
+        if self.now["source"] == "youtube":
+            try:
+                await self.youtube.transport(action)
+            except youtube_mod.YoutubeError as e:
+                self.toast(str(e))
+            return
         if self.now["source"] != "nas":
             log.info("transport %s for source %s: MPRIS control not implemented yet", action, self.now["source"])
             return
@@ -1112,6 +1175,11 @@ class Controller:
     async def app_home(self) -> None:
         log.info("app.home: focus the shell")
         self.event("home")
+        if self.now["source"] == "youtube":
+            try:
+                await self.youtube.hide_video()              # no video decoding behind the shell; the audio goes on
+            except Exception:
+                log.exception("could not hide the video")
         await self._desktop("home")
 
     async def _desktop(self, what: str, *args: str) -> bool:
@@ -1168,6 +1236,15 @@ class Controller:
             position = float(a["position"])
             if self.now["source"] == "bluetooth":
                 raise CommandError("seek is not available for Bluetooth")
+            if self.now["source"] == "youtube":
+                if position < 0:
+                    raise CommandError("position must be >= 0")
+                await self.activity()
+                try:
+                    await self.youtube.seek(position)
+                except youtube_mod.YoutubeError as e:
+                    raise CommandError(str(e)) from e
+                return None
             if self.now["source"] != "spotify" or self.spotify is None or not self.spotify.connected:
                 raise CommandError("seek is only available for Spotify")
             if position < 0:
@@ -1182,6 +1259,8 @@ class Controller:
             return await self._browse_cmd(cmd, a)
         if cmd in ("queue.get", "queue.jump", "queue.remove", "queue.move", "queue.clear", "queue.shuffle", "queue.repeat"):
             return await self._queue_cmd(cmd, a)
+        if cmd in ("youtube.stop", "youtube.video"):
+            return await self._youtube_cmd(cmd)
         if cmd.startswith("nas."):
             return await self._nas_cmd(cmd, a)
         if cmd.startswith("spotify.") and cmd != "spotify.play":
@@ -1374,6 +1453,8 @@ class Controller:
         if action not in PLAY_ACTIONS:
             raise CommandError(f"unknown play action {action!r}")
         target = a.get("uri") or a.get("path")
+        if isinstance(target, str) and target.startswith("youtube:"):
+            return await self._youtube_play({**a, "action": action})
         if isinstance(target, str) and target.startswith("nas:"):
             if isinstance(a.get("shuffle"), bool) or a.get("shuffle") is None:
                 play_uri(target)
