@@ -370,7 +370,8 @@ export function createMock(store) {
     return a.action === 'from_here' ? { action: 'from_here', mode: 'queue' } : { action: 'now', added: tracks.length };
   }
   // ---- room correction mock: state, timers, curves
-  let rcUndo = null, rcTimers = [];
+  let rcUndo = null, rcUndoMode = null, rcTimers = [];
+  const rcProfiles = {};                         // output mode -> the active profile (one correction per mode, as the backend)
   const rcMode = new URLSearchParams(location.search).get('rc');
   const rcCall = (cmd, a) => dev.rcCalls.push(a && Object.keys(a).length ? { cmd, ...a } : cmd);
   const rcStopTimers = () => { rcTimers.forEach(t => { clearInterval(t); clearTimeout(t); }); rcTimers = []; };
@@ -398,7 +399,9 @@ export function createMock(store) {
     Object.assign(R.mic, { devices: devs, selected: sel, present: !!d, device: d?.id || null, name: d?.name || null });
     R.cal.active = settings.values.room_correction.cal_file || null;
     R.checks = { mic: !!d, audio_stopped: !dev.rcPlaying, cal: !!R.cal.active, blocker: null, can_start: !!d && !dev.rcPlaying };
-    R.active.mode = st.output.mode;
+    R.active = rcProfiles[st.output.mode] || { mode: st.output.mode, has: false, enabled: true, bands: 0, created: null, limit_hz: null, target: null, positions: null, preamp_db: 0, uncalibrated: false };
+    R.active.others = Object.keys(rcProfiles).filter(m => m !== st.output.mode);
+    R.can_undo = R.can_undo && !!rcUndoMode && rcUndoMode === st.output.mode;
     if (R.step === 'setup' || R.step === 'idle') R.positions = settings.values.room_correction.positions;
   }
   function rcMeter() {
@@ -561,7 +564,7 @@ export function createMock(store) {
       dev.sets.push({ key: a.key, value: a.value });
       setPath(a.key, a.value);
       if (a.key.startsWith("room_correction.")) { rcState(); rcRefresh(); push(); }
-      if (a.key === 'output.mode') { st.output.mode = a.value; st.output.label = LABEL[a.value]; push(); }
+      if (a.key === 'output.mode') { st.output.mode = a.value; st.output.label = LABEL[a.value]; if (st.roomcorr) rcRefresh(); push(); }
       if (a.key === 'dsp.bypass') { st.dsp.bypass = !!a.value; push(); }
       if (['dsp.bands', 'dsp.bass_db', 'dsp.treble_db'].includes(a.key)) {         // hand edits make the preset "custom" (or one it now equals)
         const d = settings.values.dsp, cur = JSON.stringify({ bands: d.bands, bass_db: d.bass_db, treble_db: d.treble_db });
@@ -678,18 +681,19 @@ export function createMock(store) {
       rcCall('apply'); const R = rcState();
       if (R.step !== 'result') throw new Error('NOTHING TO APPLY');
       const r = R.result;
-      rcUndo = { ...R.active };
+      rcUndo = { ...R.active }; rcUndoMode = st.output.mode;
       R.step = 'applied'; R.preview = 'on'; R.can_undo = true;
-      R.active = { mode: st.output.mode, has: true, enabled: true, bands: r.bands.length, created: nowS(), limit_hz: r.limit_hz, target: r.target_name, positions: r.positions, preamp_db: r.preamp_db, uncalibrated: r.uncalibrated };
+      R.active = rcProfiles[st.output.mode] = { mode: st.output.mode, has: true, enabled: true, bands: r.bands.length, created: nowS(), limit_hz: r.limit_hz, target: r.target_name, positions: r.positions, preamp_db: r.preamp_db, uncalibrated: r.uncalibrated };
       settings.values.room_correction.enabled = true; pushSettings(); push(); return { bands: r.bands.length, mode: st.output.mode };
     },
     'rc.discard': () => { rcCall('discard'); const R = rcState(); if (R.step !== 'result') throw new Error('NOTHING TO DISCARD'); rcReset(); R.step = 'idle'; push(); },
     'rc.done': () => { rcCall('done'); const R = rcState(); if (R.step !== 'applied') throw new Error('NOTHING TO FINISH'); rcReset(); R.step = 'idle'; push(); },
     'rc.undo': () => {
       rcCall('undo'); const R = rcState(); if (!R.can_undo) throw new Error('NOTHING TO UNDO');
-      R.active = rcUndo; R.can_undo = false; rcReset(); R.step = 'idle'; push();
+      if (rcUndo && rcUndo.has) rcProfiles[st.output.mode] = rcUndo; else delete rcProfiles[st.output.mode];
+      R.can_undo = false; rcReset(); R.step = 'idle'; rcRefresh(); push();
     },
-    'rc.disable': () => { rcCall('disable'); settings.values.room_correction.enabled = false; rcState().active.enabled = false; pushSettings(); push(); },
+    'rc.disable': () => { rcCall('disable'); settings.values.room_correction.enabled = false; rcState().active.enabled = false; Object.values(rcProfiles).forEach(p => { p.enabled = false; }); pushSettings(); push(); },
     'rc.cal_open': () => { rcCall('cal_open'); const c = rcState().cal; c.pending = null; c.error = null; c.window = { open: true, remaining_s: 120 }; push(); return { seconds: 120 }; },
     'rc.cal_close': () => { rcCall('cal_close'); rcState().cal.window = { open: false, remaining_s: 0 }; push(); },
     'rc.cal_accept': a => {

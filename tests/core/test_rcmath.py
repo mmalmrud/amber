@@ -213,3 +213,18 @@ def test_end_to_end_from_a_recording():
     _, resp = response()
     d = m.design([resp], max_hz=300)
     assert d["issues"] == [] and d["bands"]
+
+
+def test_calibration_sign_is_subtracted():
+    """A cal file is the mic's own deviation (REW: subtracted from the measurement). A flat room heard through a tilted mic must
+    come out flat; the wrong sign would leave twice the tilt."""
+    tilt = 4.0 - 8.0 * np.log10(G / 20) / np.log10(1000)           # +4 dB at 20 Hz, -4 dB at 20 kHz
+    text = "\n".join(f"{f:.3f} {t:.3f}" for f, t in zip(G, tilt))
+    cal = m.parse_cal(text)
+    flat_room = np.zeros(len(G))
+    heard = flat_room + tilt                                       # what the mic reports
+    d = m.design([heard], cal=cal, max_hz=300)
+    assert np.max(np.abs(d["measured"])) < 0.05                    # flat again
+    assert d["bands"] == []
+    wrong = heard + tilt
+    assert np.max(np.abs(m.normalise(wrong))) > 3.0

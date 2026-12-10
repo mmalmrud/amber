@@ -275,3 +275,27 @@ def test_with_a_calibration_file_the_setup_check_is_ticked(browser, server):
     wait_step(pg, "setup")
     assert "[X] CALIBRATION FILE: UMIK1-7012345-0DEG.TXT" in pg.inner_text(".rcscreen")
     pg.close()
+
+
+def test_result_caption_says_the_ab_is_level_matched(browser, server):
+    pg = open_room(browser, server)
+    run_to_result(pg)
+    assert "A/B LEVEL-MATCHED (-1.2 DB)" in pg.inner_text("[data-role=caption]")
+    pg.close()
+
+
+def test_after_an_output_mode_change_the_wizard_offers_a_new_measurement(browser, server):
+    pg = open_room(browser, server)
+    run_to_result(pg)
+    act(pg, "apply")
+    wait_step(pg, "applied")
+    act(pg, "done")
+    wait_step(pg, "idle")
+    assert "ACTIVE · 3 BANDS" in pg.inner_text("[data-role=status]")
+    pg.evaluate("window.amberMock.handlers['settings.set']({key: 'output.mode', value: 'sub_stereo'})")
+    pg.wait_for_function("document.querySelector('[data-role=status]').innerText.includes('RE-MEASURE')")
+    assert "NONE FOR THIS OUTPUT MODE" in pg.inner_text("[data-role=status]")
+    pg.click(".subhead .btn")
+    pg.wait_for_selector(".sysmenu")
+    assert "RE-MEASURE" in pg.locator(".sysmenu .row", has_text="ROOM CORRECTION").inner_text()
+    pg.close()

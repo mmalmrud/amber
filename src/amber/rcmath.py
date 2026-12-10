@@ -85,6 +85,15 @@ def fft_convolve(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 IR_PRE_S, IR_POST_S, IR_FADE_S = 0.002, 0.40, 0.08
 
 
+def crop_ir(conv: np.ndarray, peak: int, fs: int, pre_s: float, post_s: float, fade_s: float) -> np.ndarray:
+    """The part of a deconvolved sweep around its peak, with a raised-cosine fade-out (shared with tools/measure/analyze.py)."""
+    x = conv[max(0, peak - int(pre_s * fs)):min(len(conv), peak + int(post_s * fs))].copy()
+    nf = min(int(fade_s * fs), len(x) // 2)
+    if nf:
+        x[-nf:] *= 0.5 + 0.5 * np.cos(np.pi * np.arange(nf) / nf)
+    return x
+
+
 def impulse_response(rec: np.ndarray, fs: int, sweep_s: float, level_db: float, *, f1: float = F1, f2: float = F2) -> dict:
     """Deconvolve a recording of the sweep. -> {"ir": the cropped impulse response normalised so that its magnitude is the
     transfer gain relative to the digital level played, "delay_s", "peak_dbfs" of the recording, "noise_dbfs" (rms of the
@@ -97,11 +106,7 @@ def impulse_response(rec: np.ndarray, fs: int, sweep_s: float, level_db: float, 
     ideal_at = int(np.argmax(np.abs(ideal)))
     conv = fft_convolve(rec, inv)
     p = int(np.argmax(np.abs(conv)))
-    a, b = max(0, p - int(IR_PRE_S * fs)), min(len(conv), p + int(IR_POST_S * fs))
-    ir = conv[a:b].copy() / ref_peak
-    nf = min(int(IR_FADE_S * fs), len(ir) // 2)
-    if nf:
-        ir[-nf:] *= 0.5 + 0.5 * np.cos(np.pi * np.arange(nf) / nf)
+    ir = crop_ir(conv, p, fs, IR_PRE_S, IR_POST_S, IR_FADE_S) / ref_peak
     n_from = p + int(IR_POST_S * fs) + int(0.05 * fs)
     noise = conv[n_from:n_from + int(0.5 * fs)]
     noise_rms = float(np.sqrt(np.mean(noise ** 2))) if len(noise) > 100 else 0.0

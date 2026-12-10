@@ -85,7 +85,7 @@ async def cal(request: web.Request) -> web.Response:
     if request.method != "POST":
         return web.Response(status=405)
     if (request.content_length or 0) > rc_mod.CAL_MAX_POST:
-        rc._cal_until = 0.0
+        rc.close_window()
         return web.Response(status=413, text="file too large (max 200 KB)")
     data, name = b"", ""
     try:
@@ -102,9 +102,9 @@ async def cal(request: web.Request) -> web.Response:
     try:
         await rc.cal_upload(data, name)
     except rc_mod.RcError as e:
-        rc._changed()
+        rc.notify()
         return _page("File rejected", str(e))
-    rc._changed()
+    rc.notify()
     return _page("Uploaded", "continue on the panel")
 
 

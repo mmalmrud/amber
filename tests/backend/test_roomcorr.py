@@ -21,6 +21,12 @@ CAL = '"Sens Factor =-1.378dB, AGain =18dB, SERNO: 7012345"\n' + "\n".join(
     f"{f:g}\t0.5" for f in [20 * 1.12 ** i for i in range(0, 62)] if f <= 20500)
 
 
+def few_positions(c):
+    """The schema minimum is 3 positions; two keep the tests fast (staged directly, so it survives later settings changes)."""
+    c._user.setdefault("room_correction", {})["positions"] = 2
+    c._refresh_cfg()
+
+
 def make(env, audio=None, **kw):
     c = Controller(MockCamilla(), MockMpd(), clock=lambda: 1000.0, ramp_s=0, throttle_s=0, dsp_min_interval_s=0, state_delay_s=0.01, version="test")
     c.attach_roomcorr(audio or rc.FakeAudio(), tick_s=0.01, meter_s=0.01, **kw)
@@ -30,7 +36,7 @@ def make(env, audio=None, **kw):
 @pytest_asyncio.fixture
 async def ctrl(env):
     c = make(env)
-    await c.set_setting("room_correction.positions", 2)
+    few_positions(c)
     yield c
     await c.roomcorr.stop()
     await c.writer.flush()
@@ -511,9 +517,129 @@ async def test_settings_defaults_and_validation(ctrl):
     c = ctrl
     d = c.cfg["room_correction"]
     assert d["target"] == "flat" and d["max_boost_db"] == 3.0 and d["max_hz"] == 300 and d["cal_file"] == "" and d["mic_device"] == ""
-    for key, bad in (("room_correction.target", "loud"), ("room_correction.max_boost_db", 12), ("room_correction.positions", 9),
+    for key, bad in (("room_correction.target", "loud"), ("room_correction.max_boost_db", 12), ("room_correction.positions", 9), ("room_correction.positions", 2),
                      ("room_correction.cal_file", "../x.txt"), ("room_correction.mic_device", "a b")):
         with pytest.raises(Exception):
             await c.set_setting(key, bad)
     await c.set_setting("room_correction.cal_file", "umik1-1-0deg.txt")
     await c.set_setting("room_correction.mic_device", "CODEC")
+
+
+# ---- cancel stops the sound; level-matched A/B; undo survives a restart; per-mode profiles
+
+class HangProc:
+    """A player that never ends by itself."""
+    def __init__(self):
+        self.returncode, self.killed, self._ev = None, False, asyncio.Event()
+        self.stdout = None
+
+    async def communicate(self):
+        await self._ev.wait()
+        return b"", b""
+
+    def kill(self):
+        self.killed, self.returncode = True, -9
+        self._ev.set()
+
+    async def wait(self):
+        return self.returncode
+
+
+async def test_cancelling_a_sweep_kills_the_player_and_the_recorder():
+    procs = {}
+
+    async def spawn(*cmd, **kw):
+        if cmd[0] == "arecord":
+            reader = asyncio.StreamReader()
+            reader.feed_data(b"\0" * 1000)                        # never delivers the full recording
+            p = HangProc()
+            p.stdout = reader
+        else:
+            p = HangProc()
+        procs[cmd[0]] = p
+        return p
+    a = rc.AlsaAudio(spawn=spawn)
+    t = asyncio.ensure_future(a.play_record("UMIK1", np.zeros((48000 * 10, 2)), 12.0))
+    for _ in range(200):
+        if "pw-play" in procs:
+            break
+        await asyncio.sleep(0.02)
+    assert "pw-play" in procs and not procs["pw-play"].killed
+    t.cancel()
+    await asyncio.gather(t, return_exceptions=True)
+    assert procs["pw-play"].killed and procs["arecord"].killed
+
+
+async def test_cancel_through_the_wizard_stops_the_running_sweep(env):
+    killed = []
+
+    class Slow(rc.FakeAudio):
+        async def play_record(self, device, stereo, record_s):
+            try:
+                await asyncio.sleep(60)
+            finally:
+                killed.append(True)
+    c = make(env, Slow())
+    await cmd(c, "rc.start")
+    await cmd(c, "rc.next")
+    await asyncio.sleep(0.1)
+    await cmd(c, "rc.cancel")
+    assert killed and c.snapshot()["roomcorr"]["step"] == "idle" and not c._rc_flat
+    await c.roomcorr.stop()
+
+
+async def test_ab_bypass_is_level_matched(ctrl):
+    c = ctrl
+    await run_to_result(c)
+    lm = c.roomcorr.result["level_match_db"]
+    assert lm < -0.1 or lm == 0                                  # the preamp and the cuts make the corrected side quieter
+    await cmd(c, "rc.preview", on=False)
+    cfg, room = c._rc_render_args()
+    if abs(lm) >= 0.1:
+        assert room == {"mains": [{"type": "Gain", "parameters": {"gain": round(lm, 1), "scale": "dB", "inverted": False}}], "sub": []}
+        names, r = rc_filters(c)
+        assert names == ["rc_mains_1"] and r["filters"]["rc_mains_1"]["parameters"]["gain"] == round(lm, 1)
+    else:
+        assert c._rc_override == {"off": True}
+    assert c.snapshot()["roomcorr"]["result"]["level_match_db"] == lm
+
+
+async def test_undo_survives_a_backend_restart(env):
+    c = make(env)
+    few_positions(c)
+    await run_to_result(c)
+    await cmd(c, "rc.apply")
+    assert c.snapshot()["roomcorr"]["can_undo"]
+    await c.roomcorr.stop()
+    c2 = make(env)                                              # a new process: nothing in memory
+    assert c2.snapshot()["roomcorr"]["can_undo"] and c2.snapshot()["roomcorr"]["active"]["has"]
+    await cmd(c2, "rc.undo")
+    assert rc.read_active("sub_off") is None and not c2.snapshot()["roomcorr"]["can_undo"] and not rc.prev_file("sub_off").exists()
+    await c2.roomcorr.stop()
+
+
+async def test_state_does_not_rescan_the_directory_on_every_push(ctrl, monkeypatch):
+    c = ctrl
+    await run_to_result(c)
+    await cmd(c, "rc.apply")
+    c.snapshot()
+    n = []
+    real = rc.read_json
+    monkeypatch.setattr(rc, "read_json", lambda *a, **k: (n.append(a), real(*a, **k))[1])
+    monkeypatch.setattr(rc, "list_cal_files", lambda: (n.append("cal"), [])[1])
+    for _ in range(20):
+        c.snapshot()
+    assert n == []
+    rc.atomic_write_json(paths.ROOM_CORRECTION / "sub_mono.json", {"mains": [{"type": "Gain", "parameters": {"gain": -1.0}}], "sub": [], "meta": {}})
+    s = c.snapshot()["roomcorr"]
+    assert s["active"]["others"] == ["sub_mono"] and n                  # the change is noticed
+
+
+async def test_a_profile_of_another_mode_is_listed_but_not_applied(ctrl):
+    c = ctrl
+    await run_to_result(c)
+    await cmd(c, "rc.apply")
+    await c.set_setting("output.mode", "sub_stereo")
+    s = c.snapshot()["roomcorr"]["active"]
+    assert s["has"] is False and s["others"] == ["sub_off"]               # the shell offers to re-measure
+    assert rc_filters(c)[0] == []

@@ -462,7 +462,7 @@ def render(cfg: dict, mode: str, *, headphones: bool = False, active: set[str] |
         gain("sub_gain", sub["level_db"], inverted=bool(sub["invert"]))
         filters["sub_delay"] = {"type": "Delay", "parameters": {"delay": float(sub["delay_ms"]), "unit": "ms", "subsample": False}}
         for ch in [*sub_ch, *copies["sub"]]:
-            out_steps[ch] += ["sub_lp", "sub_gain", "sub_delay", *sub_rc, spk_gate()]
+            out_steps[ch] += [*mains_rc, "sub_lp", "sub_gain", "sub_delay", *sub_rc, spk_gate()]
     for ch in vu_ch:
         if vu["tap"] == "pre":
             out_steps[ch].append(volume("vu_comp", "Aux3", limit=50.0))

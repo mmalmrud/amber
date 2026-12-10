@@ -185,8 +185,11 @@ class AlsaAudio(Audio):
                 try:
                     _, err = await asyncio.wait_for(p.communicate(), len(stereo) / FS + 15.0)
                 except asyncio.TimeoutError:
-                    p.kill()
                     raise RcError("PLAYBACK TIMED OUT")
+                finally:
+                    if p.returncode is None:            # cancelled (CANCEL, shutdown) or timed out: the sweep must stop NOW
+                        p.kill()
+                        await asyncio.shield(p.wait())
                 if p.returncode:
                     raise RcError("PLAYBACK FAILED: " + err.decode(errors="replace").strip()[:40].upper())
                 return self._decode(await cap)
@@ -195,6 +198,7 @@ class AlsaAudio(Audio):
             finally:
                 if not cap.done():
                     cap.cancel()
+                await asyncio.gather(cap, return_exceptions=True)     # _capture kills and reaps arecord in its own finally
 
     def usb_serial(self, device: str) -> str | None:
         """Best effort: the USB serial of the card (sysfs), None when it has none."""
@@ -270,6 +274,10 @@ def room_file(mode: str) -> Path:
     return paths.ROOM_CORRECTION / f"{mode}.json"
 
 
+def prev_file(mode: str) -> Path:
+    return paths.ROOM_CORRECTION / f"{mode}.prev.json"
+
+
 def read_active(mode: str) -> dict | None:
     try:
         return read_json(room_file(mode), None)
@@ -330,7 +338,9 @@ class RoomCorrection:
         self.mic: dict = {"level": "none", "peak_db": None, "rms_db": None, "error": None}
         self._task: asyncio.Task | None = None
         self._meter_task: asyncio.Task | None = None
-        self._undo: dict | None = None
+        self._scan_cache: tuple | None = None
+        self._cal_cache: tuple | None = None
+        self._lm = 0.0                                          # level-match offset (dB) of the correction being compared
         self._cal_until = 0.0
         self._cal_pending: dict | None = None
         self._cal_error: str | None = None
@@ -366,14 +376,48 @@ class RoomCorrection:
         if not self.can_run:
             raise RcError("NUMPY MISSING: RUN ./INSTALL.SH")
 
+    def _stamp(self) -> tuple:
+        try:
+            st = paths.ROOM_CORRECTION.stat()
+            return (str(paths.ROOM_CORRECTION), st.st_mtime_ns, st.st_nlink)
+        except OSError:
+            return (str(paths.ROOM_CORRECTION), None, 0)
+
+    def _scan(self) -> dict:
+        """What data/room-correction holds: the profile of every output mode, which have an undo slot, the calibration files.
+        Cached until the directory changes (state() runs on every push, twice a second during SETUP)."""
+        key = self._stamp()
+        if self._scan_cache and self._scan_cache[0] == key:
+            return self._scan_cache[1]
+        modes, prevs = {}, set()
+        try:
+            for f in paths.ROOM_CORRECTION.glob("*.json"):
+                if f.name.endswith(".prev.json"):
+                    prevs.add(f.name[:-10])
+                else:
+                    try:
+                        modes[f.stem] = read_json(f, None)
+                    except ValueError:
+                        pass
+        except OSError:
+            pass
+        out = {"modes": modes, "prevs": prevs, "cal_files": list_cal_files()}
+        self._scan_cache = (key, out)
+        return out
+
     def _active_cal(self) -> dict | None:
         name = self._rc().get("cal_file", "")
         if not name:
             return None
+        key = (self._stamp(), name)
+        if self._cal_cache and self._cal_cache[0] == key:
+            return self._cal_cache[1]
         try:
-            return rcmath.parse_cal((paths.ROOM_CORRECTION / name).read_bytes())
+            cal = rcmath.parse_cal((paths.ROOM_CORRECTION / name).read_bytes())
         except (OSError, rcmath.CalError):
-            return None
+            cal = None
+        self._cal_cache = (key, cal)
+        return cal
 
     # ---- state
     def cal_window_open(self) -> bool:
@@ -389,9 +433,11 @@ class RoomCorrection:
         cal_ok = bool(cal_name_) and self._active_cal() is not None if self.can_run else False
         active = None
         if self.can_run:
-            data = read_active(mode)
+            scan = self._scan()
+            data = scan["modes"].get(mode)
             meta = (data or {}).get("meta", {}) if data else {}
-            active = {"mode": mode, "has": bool(data and data.get("mains")), "enabled": bool(rc.get("enabled")),
+            active = {"mode": mode, "has": bool(data and data.get("mains")),
+                      "others": sorted(m for m, d in scan["modes"].items() if m != mode and d and d.get("mains")), "enabled": bool(rc.get("enabled")),
                       "bands": meta.get("bands", 0), "created": meta.get("created"), "limit_hz": meta.get("limit_hz"),
                       "target": meta.get("target"), "positions": meta.get("positions"), "preamp_db": meta.get("preamp_db", 0.0),
                       "uncalibrated": meta.get("uncalibrated", False)}
@@ -404,10 +450,10 @@ class RoomCorrection:
                     "devices": [{"id": d["id"], "name": d["name"]} for d in self.devices], "selected": rc.get("mic_device", "")},
             "checks": {"mic": dev is not None, "audio_stopped": not playing, "cal": cal_ok, "blocker": blocker,
                        "can_start": dev is not None and not playing and blocker is None},
-            "cal": {"active": cal_name_ or None, "files": list_cal_files() if self.can_run else [],
+            "cal": {"active": cal_name_ or None, "files": self._scan()["cal_files"] if self.can_run else [],
                     "window": {"open": self.cal_window_open(), "remaining_s": max(0.0, round(self._cal_until - self.clock(), 1))},
                     "pending": self._cal_pending and {k: v for k, v in self._cal_pending.items() if k != "data"}, "error": self._cal_error},
-            "active": active, "can_undo": self._undo is not None,
+            "active": active, "can_undo": bool(self.can_run and self.host.mode() in self._scan()["prevs"]),
             "result": self.result and {k: v for k, v in self.result.items() if k != "filters"},
         }
         return out
@@ -652,6 +698,7 @@ class RoomCorrection:
             if float(np.sqrt(np.mean(diff[band] ** 2))) > 4.0:
                 warnings.append("LEFT AND RIGHT DIFFER: ONE FILTER SET FOR BOTH")
         self.warnings = warnings
+        self._lm = float(d["level_match_db"])
         sl = slice(None, None, RESULT_STEP)
         r1 = lambda x: [round(float(v), 1) for v in x[sl]]
         filters = rcmath.camilla_filters(d["bands"], d["preamp_db"])
@@ -668,15 +715,22 @@ class RoomCorrection:
         self._changed()
 
     # ---- preview, apply, undo
+    def _bypass(self) -> dict:
+        """A/B bypass, level matched: the correction chain is on average `_lm` dB quieter (the preamp, the cuts); the bypassed
+        side gets the same gain (one Gain filter in the correction slot), so only the response differs, not the loudness."""
+        if abs(self._lm) < 0.1:
+            return {"off": True}
+        return {"room": {"mains": [{"type": "Gain", "parameters": {"gain": round(self._lm, 1), "scale": "dB", "inverted": False}}], "sub": []}}
+
     async def set_preview(self, on: bool | None = None) -> str:
         """A/B: corrected (on) or bypassed (off); toggles without an argument. Only on the result and applied screens."""
         if self.step not in ("result", "applied"):
             raise RcError("NO CORRECTION TO COMPARE")
         want = (self.preview != "on") if on is None else bool(on)
         if self.step == "result":
-            await self.host.set_override({"room": {"mains": self.result["filters"], "sub": []}} if want else {"off": True})
+            await self.host.set_override({"room": {"mains": self.result["filters"], "sub": []}} if want else self._bypass())
         else:
-            await self.host.set_override(None if want else {"off": True})
+            await self.host.set_override(None if want else self._bypass())
         self.preview = "on" if want else "off"
         return self.preview
 
@@ -689,31 +743,34 @@ class RoomCorrection:
         if issues:
             raise RcError("GUARD RAIL: " + issues[0])
         prev = read_active(mode)
+        self._lm = float(r["level_match_db"])
         meta = {"created": int(self.wall()), "bands": len(bands), "limit_hz": r["limit_hz"], "target": r["target_name"], "positions": r["positions"],
-                "preamp_db": pre, "uncalibrated": r["uncalibrated"], "mode": mode}
+                "preamp_db": pre, "uncalibrated": r["uncalibrated"], "mode": mode, "level_match_db": r["level_match_db"]}
         data = {"mains": r["filters"], "sub": [], "meta": meta}
-        await asyncio.to_thread(self._save, mode, data, prev)
-        self._undo = {"mode": mode, "prev": prev, "prev_enabled": bool(rc.get("enabled"))}
+        await asyncio.to_thread(self._save, mode, data, prev, bool(rc.get("enabled")))
         await self.host.set_setting("room_correction.enabled", True)
         await self.host.set_override(None)
         self.step, self.preview = "applied", "on"
         return {"bands": len(bands), "mode": mode}
 
     @staticmethod
-    def _save(mode: str, data: dict, prev: dict | None) -> None:
-        if prev is not None:
-            atomic_write_json(paths.ROOM_CORRECTION / f"{mode}.prev.json", prev)    # kept for a manual way back
+    def _save(mode: str, data: dict, prev: dict | None, prev_enabled: bool) -> None:
+        # the undo slot first (it survives a restart): what was there, and whether it was switched on
+        atomic_write_json(prev_file(mode), {"prev": prev, "prev_enabled": prev_enabled})
         atomic_write_json(room_file(mode), data)
 
     async def undo(self) -> None:
-        """Back to what was active before the last APPLY (the old file, or no correction at all)."""
-        u = self._undo
-        if u is None:
+        """Back to what was active before the last APPLY (the old profile, or no correction at all)."""
+        mode = self.host.mode()
+        try:
+            slot = read_json(prev_file(mode), None)
+        except ValueError:
+            slot = None
+        if not isinstance(slot, dict) or "prev" not in slot:
             raise RcError("NOTHING TO UNDO")
-        await asyncio.to_thread(self._restore, u["mode"], u["prev"])
-        await self.host.set_setting("room_correction.enabled", bool(u["prev_enabled"]) and u["prev"] is not None)
+        await asyncio.to_thread(self._restore, mode, slot["prev"])
+        await self.host.set_setting("room_correction.enabled", bool(slot.get("prev_enabled")) and slot["prev"] is not None)
         await self.host.set_override(None)
-        self._undo = None
         self.step = "idle"
         self._reset_session()
 
@@ -723,6 +780,7 @@ class RoomCorrection:
             room_file(mode).unlink(missing_ok=True)
         else:
             atomic_write_json(room_file(mode), prev)
+        prev_file(mode).unlink(missing_ok=True)
 
     async def discard(self) -> None:
         if self.step != "result":
@@ -758,6 +816,13 @@ class RoomCorrection:
 
     async def cal_close(self) -> None:
         self._cal_until = 0.0
+
+    def close_window(self) -> None:
+        self._cal_until = 0.0
+        self._changed()
+
+    def notify(self) -> None:
+        self._changed()
 
     def cal_page(self) -> str:
         return ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>amber</title>"
