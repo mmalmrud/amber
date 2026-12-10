@@ -198,3 +198,20 @@ async def test_a_stalled_bridge_is_restarted_after_a_few_polls(cfg, mgr):
     assert [c[0] for c in mgr.systemd.calls] == ["start", "start"]
     await mgr.poll()
     assert [c[0] for c in mgr.systemd.calls][2:] == ["restart", "restart"]
+
+
+async def test_a_unit_stopped_from_outside_is_restarted_while_its_card_is_planned(cfg, mgr):
+    t = {"now": 5000.0}
+    mgr.wall = lambda: t["now"]
+    await mgr.sync(P(cfg), {CODEC, DAC})
+    unit = unit_name("usb-08bb-2902-usb1-1-2")
+    del mgr.systemd.units[unit]                                          # systemctl stop from a shell
+    t["now"] += 20
+    for _ in range(2):
+        await mgr.poll()
+    assert mgr.status(CODEC)["state"] == "error"
+    assert ("restart", unit) not in mgr.systemd.calls
+    await mgr.poll()
+    assert ("restart", unit) in mgr.systemd.calls
+    await mgr.poll()
+    assert mgr.status(CODEC)["state"] == "running"

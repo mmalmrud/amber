@@ -227,10 +227,11 @@ class BridgeManager:
                 else:
                     state = "error" if self.wall() - self.started.get(dev, 0) > 10 else "starting"
                 # a bridge whose capture lost its writer (the main instance reopened the legs) sits stalled: restart it
-                stuck = sh["active"] == "active" and probe is not None and probe.get("state") in ("inactive", "stalled")
+                stuck = (sh["active"] == "active" and probe is not None and probe.get("state") in ("inactive", "stalled")) \
+                    or sh["active"] in ("inactive", "failed")       # stopped from outside / gave up: its card is still planned
                 self._stuck[dev] = self._stuck.get(dev, 0) + 1 if stuck else 0
                 if self._stuck[dev] >= STUCK_POLLS and self.wall() - self.started.get(dev, 0) > 15:
-                    log.warning("bridge %s is %s; restarting it", plan.slug, probe.get("state"))
+                    log.warning("bridge %s is %s; restarting it", plan.slug, probe.get("state") if probe else sh["active"])
                     await self.systemd.restart(unit)
                     self.started[dev] = self.wall()
                     self._stuck[dev] = 0
