@@ -30,8 +30,8 @@ MAX_CUT_DB = 12.0
 MAX_BOOST_HARD_DB = 6.0           # no setting may exceed this
 MAX_TOTAL_GAIN_DB = 0.0           # the whole correction chain never amplifies above this (a preamp cut makes sure)
 Q_MIN, Q_MAX = 0.5, 10.0
-BOOST_Q_MAX = 3.0                 # a narrow dip is a null (position-specific): never boost it
-OUTLIER_DB = 6.0                  # rms difference (over the correction range) that flags a position
+BOOST_Q_MAX = 2.0                 # a dip narrower than this (measured at half depth in dB, about a third of its biquad Q) is a null: position specific, never boosted
+OUTLIER_DB = 5.0                  # rms difference (over the correction range) that flags a position
 
 
 def db(x: float) -> float:
@@ -216,7 +216,8 @@ def normalise(resp: np.ndarray, grid: np.ndarray = GRID) -> np.ndarray:
     return resp - float(np.mean(resp[ref_mask(grid)]))
 
 
-def average_positions(responses: list[np.ndarray], grid: np.ndarray = GRID, *, lo_hz: float = 25.0, hi_hz: float = 300.0) -> dict:
+def average_positions(responses: list[np.ndarray], grid: np.ndarray = GRID, *, lo_hz: float = 25.0, hi_hz: float = 300.0,
+                      groups: list | None = None) -> dict:
     """Average the magnitude responses of several mic positions (power average, each normalised to its own reference level:
     distance changes the level but not the room's shape). Impulse responses are never averaged (phase differs per position).
     -> {"avg": dB array, "dev": rms deviation per position over [lo_hz, hi_hz], "outliers": [indices]}."""
@@ -226,7 +227,11 @@ def average_positions(responses: list[np.ndarray], grid: np.ndarray = GRID, *, l
     avg = 10 * np.log10(np.mean([10 ** (r / 10) for r in norm], axis=0))
     avg = normalise(avg, grid)
     band = (grid >= lo_hz) & (grid <= hi_hz)
-    dev = [float(np.sqrt(np.mean((r[band] - avg[band]) ** 2))) for r in norm]
+    dev = []
+    for i, r in enumerate(norm):                      # against the average of all the OTHER measurements: an outlier cannot hide in its own mean
+        others = [x for j, x in enumerate(norm) if (groups[j] != groups[i] if groups else j != i)]   # `groups`: the measurements of one position (L and R) are not independent
+        ref = normalise(10 * np.log10(np.mean([10 ** (x / 10) for x in others], axis=0)), grid) if others else avg
+        dev.append(float(np.sqrt(np.mean((r[band] - ref[band]) ** 2))))
     outliers = [i for i, d in enumerate(dev) if len(norm) >= 3 and d > OUTLIER_DB]
     return {"avg": avg, "dev": dev, "outliers": outliers}
 
@@ -391,12 +396,13 @@ def level_match_db(bands: list[dict], preamp_db: float, grid: np.ndarray = GRID,
 
 
 def design(responses: list[np.ndarray], *, cal: dict | None = None, target: str = "flat", min_hz: float = 25.0, max_hz: float = 300.0,
-           max_boost_db: float = 3.0, max_bands: int = 8, grid: np.ndarray = GRID, fs: int = FS) -> dict:
+           max_boost_db: float = 3.0, max_bands: int = 8, grid: np.ndarray = GRID, fs: int = FS,
+           groups: list | None = None) -> dict:
     """responses: per measurement a raw response on `grid` (dB, mic not yet calibrated). The mic calibration is removed,
     the positions averaged, then the correction fitted. -> everything the result screen needs (plain lists, rounded)."""
     calib = cal_on_grid(cal, grid)
     resp = [np.asarray(r, float) - calib for r in responses]
-    avg = average_positions(resp, grid, lo_hz=min_hz, hi_hz=max_hz)
+    avg = average_positions(resp, grid, lo_hz=min_hz, hi_hz=max_hz, groups=groups)
     tgt = target_curve(target, grid)
     fit = fit_peq(grid, avg["avg"], tgt, min_hz=min_hz, max_hz=max_hz, max_boost_db=max_boost_db, max_bands=max_bands, fs=fs)
     issues = guard_issues(fit["bands"], fit["preamp_db"], min_hz=min_hz, max_hz=max_hz, max_boost_db=max_boost_db, grid=grid, fs=fs)

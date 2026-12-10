@@ -185,10 +185,10 @@ def output_label(mode: str) -> str:
 
 # ------------------------------------------------------------------ rendering
 
-def _room_filters(mode: str, pair: str) -> dict:
+def _room_filters(mode: str, pair: str, room: dict | None = None) -> dict:
     """Room-correction filter definitions for one output mode and pair ('mains' | 'sub').
     data/room-correction/<mode>.json = {"mains": [<camilla filter def>...], "sub": [...]}; empty for now."""
-    data = read_json(paths.ROOM_CORRECTION / f"{mode}.json", {}) or {}
+    data = room if room is not None else (read_json(paths.ROOM_CORRECTION / f"{mode}.json", {}) or {})
     return {f"rc_{pair}_{i}": d for i, d in enumerate(data.get(pair, []), 1)}
 
 
@@ -341,7 +341,8 @@ def alsa_device(dev: dict) -> str:
     return f"hw:CARD={dev['card_id']}"
 
 
-def render(cfg: dict, mode: str, *, headphones: bool = False, active: set[str] | None = None) -> dict:
+def render(cfg: dict, mode: str, *, headphones: bool = False, active: set[str] | None = None, room: dict | None = None) -> dict:
+    """`room`: room-correction filters to use instead of data/room-correction/<mode>.json (the wizard's preview; not saved)."""
     if mode not in MODES:
         raise ValueError(f"unknown output mode {mode!r}")
     audio, sub, dsp, vu = cfg["audio"], cfg["sub"], cfg["dsp"], cfg["vu"]
@@ -443,8 +444,8 @@ def render(cfg: dict, mode: str, *, headphones: bool = False, active: set[str] |
             volume("gate_spk", "Aux1")
         return "gate_spk"
 
-    mains_rc = _room_filters(mode, "mains") if rc_on else {}
-    sub_rc = _room_filters(mode, "sub") if rc_on and sub_mode else {}
+    mains_rc = _room_filters(mode, "mains", room) if rc_on else {}
+    sub_rc = _room_filters(mode, "sub", room) if rc_on and sub_mode else {}
     filters.update(mains_rc)
     filters.update(sub_rc)
     copies = {src_: [c for n in extra_names if _source_of(lay.outputs[n]) == src_ for c in lay.dest[n]] for src_ in EXTRA_SOURCES}

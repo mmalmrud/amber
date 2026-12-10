@@ -500,10 +500,10 @@ class RoomCorrection:
             await self._stop_meter()
             self._reset_session_keep_setup()
             await self.host.set_flat(True)
-            self._spawn(self._measure_position(1))
+            self._begin(1)
         elif self.step == "move":
             await self.host.set_flat(True)
-            self._spawn(self._measure_position(self.next_position))
+            self._begin(self.next_position)
         else:
             raise RcError("NOTHING TO CONTINUE")
 
@@ -530,10 +530,12 @@ class RoomCorrection:
         for c in CHANNELS:
             self._meas.pop((p, c), None)
         await self.host.set_flat(True)
-        self._spawn(self._measure_position(p))
+        self._begin(p)
 
-    def _spawn(self, coro) -> None:
-        self._task = asyncio.ensure_future(coro)
+    def _begin(self, pos: int) -> None:
+        """Start measuring a position; the step changes now, so the state is right before the task has run."""
+        self.step, self.position, self.error, self.progress, self.channel, self.phase = "measure", pos, None, 0.0, None, "STARTING"
+        self._task = asyncio.ensure_future(self._measure_position(pos))
 
     async def cancel(self) -> None:
         if self.step == "idle":
@@ -628,7 +630,7 @@ class RoomCorrection:
         cal = self._active_cal()
         args = dict(cal=cal, target=rc["target"], min_hz=float(rc["min_hz"]), max_hz=float(rc["max_hz"]), max_boost_db=float(rc["max_boost_db"]))
         try:
-            d = await asyncio.to_thread(rcmath.design, [self._meas[k] for k in keys], **args)
+            d = await asyncio.to_thread(rcmath.design, [self._meas[k] for k in keys], groups=[k[0] for k in keys], **args)
         except Exception as e:
             log.exception("design failed")
             self.step, self.error, self.phase = "measure", "DESIGN FAILED: " + str(e)[:30].upper(), "ERROR"
