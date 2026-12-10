@@ -61,6 +61,14 @@ def test_template_substitution(env, capsys):
     assert (env.root / "home/pi/music").is_dir()
 
 
+def test_mpd_dirs_that_can_hold_nas_logins_are_private(env, capsys):
+    run(env.make(), capsys)
+    d = env.root / "home/pi/.config/mpd"
+    d.chmod(0o755)
+    run(env.make(), capsys)
+    assert (d.stat().st_mode & 0o777) == 0o700 and ((d / "cache").stat().st_mode & 0o777) == 0o700
+
+
 def test_changed_unit_marks_only_its_service(env, capsys):
     run(env.make(), capsys)
     (env.root / "etc/systemd/system/camilladsp.service").write_text("stale")

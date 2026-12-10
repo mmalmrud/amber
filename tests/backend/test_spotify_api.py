@@ -591,11 +591,11 @@ async def test_desktop_open_and_close_login(monkeypatch):
 # ------------------------------------------------------------------ shared browse layer
 @pytest.mark.asyncio
 async def test_spotify_provider_pages(fake, env, env_file):
-    from amber.backend.browse import BrowseError, BrowseHub, NasProvider, SpotifyProvider
+    from amber.backend.browse import BrowseError, BrowseHub, SpotifyProvider
     w = make_web(fake, env)
     try:
         await sign_in(w, fake)
-        hub = BrowseHub({"spotify": SpotifyProvider(w), "nas": NasProvider()})
+        hub = BrowseHub({"spotify": SpotifyProvider(w)})
         home = await hub.open("spotify:home")
         assert home["items"] == [] and [s["title"] for s in home["sections"]] == ["RECENTLY PLAYED", "YOUR PLAYLISTS", "SAVED ALBUMS", "LIBRARY"]
         assert [s.get("path") for s in home["sections"]] == ["spotify:recent", "spotify:playlists", "spotify:saved_albums", None]
@@ -619,9 +619,6 @@ async def test_spotify_provider_pages(fake, env, env_file):
         assert s1["title"] == "SEARCH: MILES" and s1["items"][0]["name"] == "So What" and s1["next_offset"] == 10
         s2 = await hub.open("spotify:search?q=miles&types=album,artist")
         assert [s["title"] for s in s2["sections"]] == ["ALBUMS", "ARTISTS"]
-        nas = await hub.open("nas:artists")
-        assert nas["items"] == [] and nas["sections"] == [{"title": "NAS NOT CONFIGURED", "items": []}]
-        assert (await hub.search("x", "nas"))["items"] == []
         for bad in ("spotify:album", "spotify:wat"):
             with pytest.raises((BrowseError, sa.SpotifyApiError)):
                 await hub.open(bad)

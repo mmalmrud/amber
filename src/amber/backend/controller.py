@@ -27,10 +27,13 @@ from amber.backend import state as state_store
 from amber.backend import updates as updates_mod
 from amber.backend.camilla import AUX1, AUX2, AUX3
 from amber.backend.idle import IdleConfig, IdleMachine
-from amber.backend.mpd import empty_now
+from amber.backend.mpd import MpdError, empty_now
 from amber.backend.spotify import empty_spotify_now
-from amber.backend.queue import NasQueue, QueueError, QueueHub, SpotifyQueue
-from amber.backend.browse import BrowseError, BrowseHub, NasProvider, SpotifyProvider, play_uri
+from amber.backend.queue import QueueError, QueueHub, SpotifyQueue
+from amber.backend.browse import BrowseError, BrowseHub, SpotifyProvider, play_uri
+from amber.backend import nas as nas_mod
+from amber.backend.nas_browse import NasProvider
+from amber.backend.nas_queue import NasPlayer, NasQueue
 from amber.backend.spotify_api import NeedsReauth, SpotifyApiError, SpotifyWeb
 from amber.backend.volume import VolumeModel
 from amber.backend.wm import MockDesktop
@@ -102,12 +105,17 @@ class Controller:
         self.spotify_web.on_transfer = self._on_spotify_transfer
         self.spotify_web.local_activity = lambda: self.context_played
         self.login_close_delay_s = 1.5
-        self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web), "nas": NasProvider()})
+        self.nas = nas_mod.NasManager(mpd)                  # SMB / NFS / DLNA servers (backend/nas.py)
+        self.nas.on_change = self._nas_changed
+        self._nas_provider = NasProvider(self.nas, mpd)
+        self._nas_player = NasPlayer(mpd, self.nas, self._nas_provider)
+        self._nas_sig: tuple | None = None
+        self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web), "nas": self._nas_provider})
         self.spotify = spotify                  # SoloistClient (or None: no Spotify)
         if spotify is not None:
             spotify.on_now, spotify.on_volume = self._on_spotify, self._on_spotify_volume
             spotify.on_queue = self._on_spotify_queue
-        self.queues = QueueHub({"spotify": SpotifyQueue(spotify, self.spotify_web, self._queue_jump), "nas": NasQueue()})
+        self.queues = QueueHub({"spotify": SpotifyQueue(spotify, self.spotify_web, self._queue_jump), "nas": NasQueue(mpd, self.nas)})
         self._queue_handle: asyncio.TimerHandle | None = None
         self._queue_sources: set[str] = set()
         self.queue_delay_s = 0.15
@@ -205,6 +213,7 @@ class Controller:
         if self.bridges is not None:
             self.bridges.on_change = self.changed
             self._tasks.append(asyncio.create_task(self._forever("bridges", self.bridges.poll, bridges_mod.POLL_S)))
+        self._tasks.append(asyncio.create_task(self._forever("nas", self.nas.poll, nas_mod.POLL_S)))
         if self.bluetooth is not None:
             self._tasks.append(asyncio.create_task(self._bluetooth_start()))
         if self.updates is not None:
@@ -346,6 +355,7 @@ class Controller:
                         "online": getattr(self.spotify_web, "online", None),
                         "engine": {**engine_mod.with_days_left(self.engine_info), "enabled": self.spotify is not None}},
             "bluetooth": self._bt_state(),
+            "nas": self.nas.state(),
             "update": self.updates.state() if self.updates is not None else updates_mod.empty_state(),
             "network": self.network.snapshot() if self.network is not None else network_mod.empty_state(False),
             "devices": self.devices_state(),
@@ -734,9 +744,20 @@ class Controller:
     async def _mpd_loop(self) -> None:
         await self._forever("mpd", self._mpd_step)
 
+    def _nas_changed(self) -> None:
+        try:
+            self.changed()
+        except RuntimeError:                      # no running loop (sync callers in tests)
+            pass
+
     async def _mpd_step(self) -> None:
         frag = await self.mpd.poll()
         if frag is not None:
+            sig = getattr(self.mpd, "queue_sig", None)
+            if sig != self._nas_sig:                 # the MPD queue (or its mode / current song) changed, also from an MPD app
+                first, self._nas_sig = self._nas_sig is None, sig
+                if not first and self.now["source"] == "nas":
+                    self.queue_changed("nas")
             await self._on_mpd(frag)
         elif self.now["playing"] and self.now["source"] == "nas":
             self.now["playing"] = False
@@ -1147,8 +1168,10 @@ class Controller:
             return None
         if cmd in ("browse.open", "browse.search", "browse.play", "browse.recent_queries"):
             return await self._browse_cmd(cmd, a)
-        if cmd in ("queue.get", "queue.jump", "queue.remove", "queue.move", "queue.clear"):
+        if cmd in ("queue.get", "queue.jump", "queue.remove", "queue.move", "queue.clear", "queue.shuffle", "queue.repeat"):
             return await self._queue_cmd(cmd, a)
+        if cmd.startswith("nas."):
+            return await self._nas_cmd(cmd, a)
         if cmd.startswith("spotify.") and cmd != "spotify.play":
             return await self._spotify_account_cmd(cmd, a)
         if cmd in ("bt.pair_start", "bt.pair_cancel", "bt.forget", "bt.connect", "bt.disconnect"):
@@ -1230,6 +1253,40 @@ class Controller:
         await self._select_source("spotify")
         await sp.send("play", uri=uri)
 
+    async def _nas_cmd(self, cmd: str, a: dict) -> Any:
+        """nas.discover {type} | nas.shares {type, host, username?, password?} | nas.test {...} | nas.add {...} | nas.remove {id} | nas.rescan {id?}.
+        The SMB password only travels in these arguments (never in state, logs or replies)."""
+        try:
+            if cmd == "nas.discover":
+                return await self.nas.discover(a.get("type"))
+            if cmd == "nas.shares":
+                return await self.nas.shares(a)
+            if cmd == "nas.test":
+                return await self.nas.test(a)
+            if cmd == "nas.add":
+                await self.activity()
+                r = await self.nas.add(a)
+                self.changed()
+                return r
+            if cmd == "nas.remove":
+                await self.nas.remove(str(a["id"]))
+                self.queue_changed("nas")
+                return None
+            if cmd == "nas.rescan":
+                return await self.nas.rescan(a.get("id"))
+        except nas_mod.NasError as e:
+            raise CommandError(str(e)) from e
+        except MpdError as e:
+            raise CommandError(str(e)) from e
+        raise CommandError(f"unknown command {cmd}")
+
+    async def _nas_play(self, a: dict) -> dict:
+        await self.activity()
+        await self._select_source("nas")
+        r = await self._nas_player.play(a)
+        self.queue_changed("nas")
+        return r
+
     async def _browse_cmd(self, cmd: str, a: dict) -> Any:
         try:
             if cmd == "browse.open":
@@ -1305,6 +1362,11 @@ class Controller:
         if action not in PLAY_ACTIONS:
             raise CommandError(f"unknown play action {action!r}")
         target = a.get("uri") or a.get("path")
+        if isinstance(target, str) and target.startswith("nas:"):
+            if isinstance(a.get("shuffle"), bool) or a.get("shuffle") is None:
+                play_uri(target)
+                return await self._nas_play({**a, "action": action})
+            raise CommandError("shuffle must be true or false")
         shuffle = a.get("shuffle")
         if shuffle is not None and not isinstance(shuffle, bool):
             raise CommandError("shuffle must be true or false")
