@@ -94,6 +94,18 @@ def test_four_tabs_at_128_px_and_the_status_line_fits(page):
     page.wait_for_selector("#st-dsp:not([hidden])")
     assert page.evaluate(fits) and page.locator("#st-dsp").is_visible()     # all three at once: NO LINK, CLIP, DSP OFFLINE
     shot(page, "tabs-4")
+    page.evaluate("async () => (await import('/js/store.js')).store.setConnected(true)")
+    page.evaluate("""() => { const m = window.amberMock; m.state.services.camilladsp = true; m.setHeadphones(false);
+      m.state.output.label = 'STEREO + LIVING ROOM USB + KITCHEN'; m.state.volume.db = -42.5;
+      m.state.dsp.clipped = true; m.push(); }""")
+    page.wait_for_function("() => document.getElementById('st-vol').textContent === ' · VOL -42.5 dB' && !document.getElementById('st-clip').hidden")
+    assert page.evaluate(fits)                                              # a long output label + CLIP: nothing spills
+    lab, vol, clip, st = box("#st-label"), box("#st-vol"), box("#st-clip"), box("#status")
+    assert page.evaluate("() => { const e = document.getElementById('st-vol'); return e.scrollWidth <= e.clientWidth; }")
+    assert vol["x"] + vol["width"] <= st["x"] + st["width"] + 0.5           # the volume is whole and inside the status area
+    assert clip["x"] + clip["width"] <= st["x"] + st["width"] + 0.5
+    assert page.evaluate("() => { const e = document.getElementById('st-label'); return e.scrollWidth > e.clientWidth; }")  # the label gave way
+    shot(page, "tabs-long-label")
     page.click("[data-tab=sys]")
     page.wait_for_function("() => Math.abs(document.getElementById('tabhl').getBoundingClientRect().x - document.querySelector('[data-tab=sys]').getBoundingClientRect().x) < 2")
     hl = page.locator("#tabhl").bounding_box()

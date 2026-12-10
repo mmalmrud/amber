@@ -96,7 +96,7 @@ $('kbd').addEventListener('click', () => ctx.cmd('osk.toggle').catch(() => {}));
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => go(b.dataset.tab, b.dataset.tab === route.tab ? null : null)));
 
 // Header status + volume overlay
-const out = $('st-out'), volEl = $('vol'); let volT;
+const out = $('st-out'), stLabel = $('st-label'), stVol = $('st-vol'), volEl = $('vol'); let volT;
 const volPct = () => { const v = store.state.volume; return Math.round((v.db - v.min_db) / (v.max_db - v.min_db) * 100); };
 function volText() { const v = store.state.volume; return v.muted ? 'MUTE' : `VOL [${'█'.repeat(Math.round(volPct() / 100 * 12)).padEnd(12, '░')}] ${fmtDb(v.db)}`; }
 function showVolume() {
@@ -111,8 +111,9 @@ function header() {
   $('st-clip').hidden = !s.dsp.clipped;
   const dspDown = s.services?.camilladsp === false;                      // CamillaDSP is not reachable: the volume shown would be a guess
   $('st-dsp').hidden = !dspDown; out.hidden = dspDown || !store.connected;      // without a link the output/volume text is stale
-  const t = `${s.output.headphones ? 'HEADPHONES' : s.output.label} · ${s.volume.muted ? 'MUTE' : 'VOL ' + fmtDb(s.volume.db)}`;
-  if (out.textContent !== t) out.textContent = t;
+  const label = s.output.headphones ? 'HEADPHONES' : s.output.label, vol = ` · ${s.volume.muted ? 'MUTE' : 'VOL ' + fmtDb(s.volume.db)}`;
+  if (stLabel.textContent !== label) { stLabel.textContent = label; stLabel.title = label; }
+  if (stVol.textContent !== vol) stVol.textContent = vol;
   if (volEl.classList.contains('show')) volEl.textContent = volText();
 }
 

@@ -92,5 +92,5 @@ connection, else NetworkManager drops the address after each 45 s DHCP timeout.
    adds the rest in order in the background, without retrying the Web API per track once it failed; not yet tried
    on the Pi with a real album) ~~any Spotify 403 is treated as needs-reauth~~ (fixed 2026-12-10: only a missing scope asks for sign-in; player refusals
    such as NO_NEXT_TRACK or "Restriction violated" fall back to Soloist without the banner); ~~the Soloist key is visible in the process command line~~ (fixed and deployed 2026-12-10: the key is in Soloist's own
-   store, not in `/proc/<pid>/cmdline` or the environment; Soloist logs in); the tab-bar
-   status line can clip; the squeekboard amber styling is unverified; sub measurement cases not run yet.
+   store, not in `/proc/<pid>/cmdline` or the environment; Soloist logs in); ~~the tab-bar status line can clip~~ (fixed 2026-12-10: the output label gives way with an ellipsis, the volume and
+   the alerts stay whole); the squeekboard amber styling is unverified; sub measurement cases not run yet.

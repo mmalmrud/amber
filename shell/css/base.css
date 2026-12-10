@@ -22,6 +22,12 @@ button:active{border-color:var(--a)}
 .tab.active{color:#000;text-shadow:none;border-color:var(--a)}
 #tabhl{position:absolute;left:12px;top:8px;width:128px;height:56px;background:var(--a);transition:transform .22s cubic-bezier(.3,.7,.2,1);will-change:transform}
 #status{margin-left:auto;min-width:0;overflow:hidden;display:flex;gap:12px;color:var(--d);font-size:24px;white-space:nowrap}
+/* the output label gives way (ellipsis) so the volume and the alerts are never cut */
+#st-out{display:flex;min-width:0}
+#st-out[hidden]{display:none}
+#st-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#st-vol{white-space:pre}
+#st-vol,#st-link,#st-clip,#st-dsp{flex:none}
 #kbd{flex:none;width:72px;height:56px;font-size:26px;border-color:var(--b)}
 #st-link,#st-dsp{color:var(--a);animation:blink 1s steps(1) infinite}
 #st-clip{background:var(--a);color:#000;padding:0 6px;text-shadow:none}
