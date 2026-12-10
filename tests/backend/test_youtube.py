@@ -324,6 +324,30 @@ async def test_video_window_is_shown_when_vo_configures_and_hidden_by_home(rig):
     assert await rig.hide_video() is False                              # audio only now: nothing to hide
 
 
+async def test_hidden_video_is_reported_kept_across_entries_and_cleared_by_show(rig):
+    await rig.play(f"youtube:video:{A}", "now", audio=False)
+    await rig.play(f"youtube:video:{B}", "queue", audio=False)
+    rig.fake.emit("vo-configured", True)
+    await settle()
+    assert rig.state()["video_hidden"] is False
+    await rig.hide_video()
+    assert rig.state()["video_hidden"] is True
+    rig.fake.cmds.clear()
+    await rig.transport("next")                                         # the next entry must not bring the window back
+    await settle()
+    assert ["set_property", "vid", "no"] in rig.fake.cmds and rig.state()["video_hidden"] is True
+    await rig.show_video()
+    assert ["set_property", "vid", "auto"] in rig.fake.cmds and rig.state()["video_hidden"] is False
+
+
+async def test_audio_only_entry_never_reports_hidden_video(rig):
+    await rig.play(f"youtube:video:{A}", "now", audio=True)
+    rig._hidden = True
+    assert rig.state()["video_hidden"] is False
+    await rig.play(f"youtube:video:{B}", "now", audio=False)            # a new PLAY resets it
+    assert rig._hidden is False
+
+
 async def test_stop_quits_mpv_and_clears_now(rig):
     await rig.play(f"youtube:video:{A}", "now", audio=True)
     await rig.stop()

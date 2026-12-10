@@ -254,7 +254,7 @@ export function createMock(store) {
     spotify: spotifyState(new URLSearchParams(location.search).get('signed') !== '0'),
     bluetooth: { available: true, pairing: { active: false, until: null }, connected: false, playing: false,
       devices: [{ addr: 'AA:BB:CC:00:11:22', name: 'Mock Phone', paired: true, connected: false, trusted: true }, { addr: 'AA:BB:CC:33:44:55', name: 'Kitchen Tablet With A Rather Long Name', paired: true, connected: false, trusted: true }] },
-    nas: { servers: [], scanning: false, discovering: false, discovered: [] }, youtube: { available: true, running: false, video: false },
+    nas: { servers: [], scanning: false, discovering: false, discovered: [] }, youtube: { available: true, running: false, video: false, video_hidden: false },
     update: { status: 'idle', current: 'a44826f', current_date: '2026-12-09', available: null, behind: 0, last_checked: null, error: null },
     // ?net=off: no NetworkManager, ?net=eth: Ethernet only, ?net=none: nothing connected
     network: null,
@@ -430,7 +430,7 @@ export function createMock(store) {
       return [...dev.recent];
     },
     'youtube.stop': () => { Object.assign(mq.youtube, { list: [], cur: null }); Object.assign(st.now, { title: '', artist: '', playing: false }); sync(true); pushQueue('youtube'); },
-    'youtube.video': () => {},
+    'youtube.video': () => { st.youtube.video_hidden = false; push(); },
     'queue.get': a => queuePayload(a.source || st.now.source),
     'queue.jump': a => {
       dev.queueCalls.push({ cmd: 'jump', ...a });

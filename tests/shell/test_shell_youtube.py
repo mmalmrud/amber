@@ -115,3 +115,18 @@ def test_edit_opens_settings_with_mode_and_resolution(page):
     page.wait_for_function("document.querySelector(\"[data-key='youtube.max_height'] .btn.on\")?.textContent === '540P'")
     page.locator("[data-key='youtube.default_mode'] .btn", has_text="AUDIO").click()
     page.wait_for_function("document.querySelector(\"[data-key='youtube.default_mode'] .btn.on\")?.textContent === 'AUDIO'")
+
+
+def test_show_video_button_only_while_the_video_is_hidden(page):
+    search(page)
+    page.locator(".brow").first.click()
+    page.get_by_text("PLAY", exact=True).click()
+    page.wait_for_selector(".now .title")
+    assert not page.locator(".vidbtn").is_visible()
+    page.evaluate("() => { window.amberMock.state.youtube.video_hidden = true; window.amberMock.push(); }")
+    page.wait_for_selector(".vidbtn", state="visible")
+    box, tr = page.locator(".vidbtn").bounding_box(), page.locator(".transport").bounding_box()
+    assert box["height"] >= 64 and box["y"] + box["height"] <= tr["y"] and box["x"] + box["width"] <= 960      # inside the screen, clear of the transport band
+    page.click(".vidbtn")
+    page.wait_for_selector(".vidbtn", state="hidden")
+    assert page.evaluate("window.amberMock.state.youtube.video_hidden") is False

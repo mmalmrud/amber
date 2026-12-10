@@ -251,7 +251,7 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
                 "connected":false,"playing":false},
   "nas": {"servers":[{"id":"fileserver","name":"Fileserver","type":"smb","host":"nas.lan","detail":"Music","status":"ok"}],
           "scanning":false,"discovering":false,"discovered":[]},
-  "youtube": {"available":true,"running":false,"video":false},
+  "youtube": {"available":true,"running":false,"video":false,"video_hidden":false},
   "update": {"status":"idle","current":"a44826f","current_date":"2026-12-09","available":null,"behind":0,
              "last_checked":null,"error":null},
   "network": {"available":true,
@@ -492,7 +492,8 @@ Source `youtube` (`backend/youtube.py`, shell `screens/youtube_settings.js`, the
 - **Window**: mpv runs as a normal Wayland window under the running sway (`--fullscreen --wayland-app-id=amber-mpv`), not on DRM/KMS directly:
   sway owns the display (the shell and the keyboard live in it), and a second DRM master is not possible while it runs. When mpv reports
   `vo-configured`, `Desktop.show_player` moves the window to the app workspace and focuses it. Encoder long-press (`app.home`) sets mpv's
-  `vid=no` (no video decoding behind the shell, the sound goes on, the window closes) and refocuses the shell; `youtube.video` turns it back on.
+  `vid=no` (no video decoding behind the shell, the sound goes on, the window closes) and refocuses the shell. The hidden state is kept for the following
+  queue entries (state `youtube.video_hidden`, false for audio-only entries); NOW then shows a SHOW VIDEO button that calls `youtube.video` (`vid=auto`).
   Nothing is bound to a hold near 5 s.
 - **Audio**: `--ao=pipewire --audio-device=pipewire/amber_loopback` (the Amber sink, like MPD and Soloist), `--volume=100` always: the volume
   is CamillaDSP's (encoder, `volume.*`), so mpv has no volume command.

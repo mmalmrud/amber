@@ -215,6 +215,7 @@ class YoutubeService:
         self._pos, self._pos_at = 0.0, 0.0
         self._lock = asyncio.Lock()
         self._video_shown = False
+        self._hidden = False                            # HOME turned the video off (vid=no): kept across playlist entries until SHOW VIDEO / a new PLAY
         self._tasks: set[asyncio.Task] = set()
 
     # ------------------------------------------------------------ settings
@@ -232,7 +233,7 @@ class YoutubeService:
         return bool(self.ytdlp and self.mpv)
 
     def state(self) -> dict:
-        return {"available": self.available(), "running": self.running, "video": self.video_active()}
+        return {"available": self.available(), "running": self.running, "video": self.video_active(), "video_hidden": self.video_hidden()}
 
     # ------------------------------------------------------------ search
     async def search(self, q: str, offset: int = 0) -> tuple[list[dict], int | None]:
@@ -322,7 +323,7 @@ class YoutubeService:
         log.info("mpv ended")
         self.ipc = None
         self.props = {}
-        self._video_shown = False
+        self._video_shown = self._hidden = False
         self.on_change()
 
     def _spawn_task(self, coro: Awaitable) -> None:
@@ -347,6 +348,8 @@ class YoutubeService:
                 self._spawn_task(self._show_window())
             if name == "path" and val is None:
                 self._pos, self._pos_at = 0.0, self.clock()
+            if name == "path" and val and self._hidden and self.ipc is not None:       # the next entry would bring the window back: keep it off
+                self._spawn_task(self.ipc.command("set_property", "vid", "no"))
             self.on_change()
         elif ev in ("seek", "playback-restart"):
             self._spawn_task(self._resync_pos())
@@ -372,6 +375,11 @@ class YoutubeService:
     # ------------------------------------------------------------ now
     def _playing(self) -> bool:
         return bool(self.props.get("path")) and not self.props.get("pause") and not self.props.get("idle-active", False)
+
+    def video_hidden(self) -> bool:
+        """HOME hid the video of the current entry (an audio-only entry has nothing to show)."""
+        vid = self._current_id()
+        return bool(self.running and self._hidden and vid and not self.meta.get(vid, {}).get("audio"))
 
     def video_active(self) -> bool:
         return bool(self.props.get("vo-configured"))
@@ -402,6 +410,7 @@ class YoutubeService:
         opts = _opts(**{"ytdl-format": format_for(self.max_height(), audio)}, **({"vid": "no"} if audio else {}))
         idle = not self.props.get("path")
         if action == "now" or idle:
+            self._hidden = False
             await self.ipc.command("loadfile", watch_url(vid), "replace", -1, opts)
             await self.ipc.command("set_property", "pause", False)
         elif action == "next":
@@ -447,7 +456,7 @@ class YoutubeService:
             except YoutubeError:
                 pass
         await self._reap()
-        self.props, self._video_shown = {}, False
+        self.props, self._video_shown, self._hidden = {}, False, False
         self.on_change()
 
     async def hide_video(self) -> bool:
@@ -459,10 +468,14 @@ class YoutubeService:
         except YoutubeError:
             return False
         self._video_shown = False
+        self._hidden = True
+        self.on_change()
         return True
 
     async def show_video(self) -> None:
         await self._need().command("set_property", "vid", "auto")
+        self._hidden = False
+        self.on_change()
 
     async def close(self) -> None:
         for t in list(self._tasks):
