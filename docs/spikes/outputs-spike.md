@@ -345,3 +345,65 @@ The panel analog out -> Behringer LINE IN loop replaces recording on the Windows
   verify once with a quiet tone).
 - Do not let the measurement stop the main chain: arecord is read-only on the CODEC; the
   CODEC has no PipeWire node (WirePlumber keeps it disabled) so there is no conflict.
+
+## 9. Step 3 evidence: `multi` + timer_source versus the loopback fabric (Pi 5, 2026-12-10)
+
+Question: can the main CamillaDSP write the primary output and a loopback leg in one ALSA `multi` device (section 2.3 test B failed after
+96 s, cause unknown), and if so, can a bridge follow its card's clock? Setup for everything below: throwaway CamillaDSP instances (ports 1236 to
+1240, not the main chain) during a maintenance window (backend and main chain stopped, snd-aloop reloaded as `index=10,11,12 ...
+pcm_substreams=1,4,4 timer_source=,hw:vc4hdmi0.0.0`: card 11 `Loopback2` follows the HDMI card, card 12 `Loopback3` has the default jiffies
+timer). Source: `noise.py | aplay` into `hw:Loopback,0,0` (about -70 dBFS noise, paced like PipeWire), so the throwaway main captured a real
+loopback with rate adjust, 44.1 kHz, chunksize 1024, queuelimit 4. Sampled every 2 s from `/proc/asound/.../status`.
+
+### 9.1 Run A: `multi` of `hdmi:CARD=vc4hdmi0,DEV=0` + `hw:Loopback2,1,0` (timer slaved to the HDMI card), 4 ch S16LE
+
+- 23:53 to 00:27 (34 min, 1000+ samples): every stream RUNNING in every sample, no warning or error in the main or the bridge log, main
+  1.3 % CPU, bridge 0.8 %. The 96 s failure of section 2.3 did not reproduce. Extra stress at minute 20: 4 busy loops for 60 s and two
+  `swaymsg output HDMI-A-1 power off/on` cycles (the HDMI audio link blinks): no effect.
+- Period/buffer alignment (`hw_params`): HDMI period 512 / buffer 4096 (IEC958 subframes), the loopback slave 512 / 4096 S16_LE, the bridge's
+  capture side 512 / 4096. `multi` forces one period and buffer on all slaves, and a timer-slaved loopback only advances when its period is the
+  timer's. A leg opened standalone with its own period (an `aplay` with a 22052-frame buffer on `hw:Loopback2,0,2`) never advances (hw_ptr stays 0,
+  endless underruns) although the HDMI timer runs. Without timer_source the loopback runs from jiffies and drifts against HDMI at once ("giving up
+  after 100 write attempts" in 70 ms, section 2.3 test A). So the multi works when its slaves share period and clock, which `multi` + timer_source
+  gives.
+- Cause of the spike's failure: not reproduced. Timing evidence: the journal shows `camilladsp.service` restarted at 22:31:28, 12 s after the
+  failure (22:31:16), i.e. at the end of the spike's maintenance window, so the stand-in main most likely died in the window's own teardown. Not
+  proven.
+- BUT the bridge cannot follow its card: the CODEC playback delay climbed from 2.1k to 4.5k frames over 28 min (about +35 ppm of clock offset
+  between the HDMI/loopback clock and the USB frame clock), CamillaDSP's `rate_adjust` sat at its limit 0.995 and aloop's `PCM Rate Shift` control
+  read 100502 (its maximum) without any effect. Direct test of the control (a reader counting frames per second for 10 s per setting):
+
+  | leg | shift 100000 | 105000 | 95000 |
+  |---|---|---|---|
+  | timer-slaved (`Loopback2`, timer_source set) | 44083 | 44134 | 44134 (no effect) |
+  | jiffies (`Loopback3`) | 43589 | 41898 | 46347 (works) |
+
+  `timer_source` makes aloop ignore its rate shift, the one thing a rate-adjusting bridge relies on. Forcing CamillaDSP to resample instead failed:
+  it still detects rate-adjust support through an ALSA alias (`Capture device supports rate adjust`). Fixed ratio resampling cannot absorb 35 ppm.
+  An alsaloop bridge was not tried. Conclusion: `multi` + timer_source is stable, but its extra outputs would drift; rejected.
+
+### 9.2 Run B and F: the fabric (every channel into jiffies loopback legs, a bridge per leg)
+
+- B (23:53 to 00:28, 35 min): a `multi` of two slaves of the SAME jiffies loopback card (`hw:Loopback3,1,0` and `,1,1`), two readers. The two
+  slaves' hw_ptrs stayed within +-300 frames (one period) of each other for the whole run, no warning.
+- F (00:28 to 07:03, 6 h 35 min, 11777 samples): the same main writing both legs, bridge 1 = leg 0 to the HDMI test output
+  (`hdmi:CARD=vc4hdmi0,DEV=0`, S16LE), bridge 2 = leg 1 to the CODEC (S16LE), both with rate adjust and TPDF dither. Bridges: 0 warnings, every
+  bridge stream RUNNING in all but the very first sample. Their rate adjust converged and stayed (about 0.99998 to 1.00014), buffer levels
+  800 to 1100 frames, 12 % load of one core each as seen by CamillaDSP, CODEC playback delay mean 2196 frames (quarters 2198 / 2191 / 2202 /
+  2192: flat, no creep), HDMI 1528 (flat). So rate shift on a jiffies leg works for hours.
+- Latency of the fabric against playing to the HDMI card directly (ALSA delays, mean frames at 44.1 kHz): leg 1404 to 1622, bridge capture
+  side 690, one CamillaDSP chunk 1024, card 1528 (HDMI) or 2196 (CODEC). Direct path about 1200 frames; fabric primary about 4650 frames, so
+  the extra latency on the primary is about 3400 frames = 78 ms (the mains lag the video by that much while extras run; direct playback is
+  unchanged without extras). The CODEC lags the primary by (2196 - 1528) = 668 frames = about 15 ms: the default of `outputs.bridge_latency_ms`.
+- Not clean: the throwaway main logged 127 `PB: Prepare playback after buffer underrun` in F (about one per 3 min, evenly spread), none in the
+  35 minutes of B before the bridges started. Cause not established (candidates: the python noise feeder, no real-time priority on the throwaway
+  instance, the bridges' rate shift on the cable). The real main under the real unit (`Nice=-10`, RT) is measured in the deploy soak below
+  (section 10).
+
+### 9.3 Decision
+
+Fabric. With extras mapped to a connected card the main instance writes ALL channels into one `multi` of legs of the free-running loopback card
+`Loopback2` (leg 0 = the primary's channels, 1.. = one stereo leg per extra card), and a CamillaDSP bridge per leg (the primary's included)
+plays it on its card. No `timer_source`, no `multi` against hardware. The switch costs one device reopen (about 1 s, muted) and happens only
+while an extra output is mapped to a connected card; without extras the main plays straight to the primary exactly as before. The price is about
+78 ms of extra latency on all outputs while extras run and the primary depending on its bridge process for as long as extras run.
