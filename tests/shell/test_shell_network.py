@@ -292,3 +292,17 @@ def test_ipconfig_back_to_dhcp_on_ethernet_asks_first(browser, server):
     assert pg.evaluate("window.amberMock.dev.netCalls.find(c => c.cmd === 'ipconfig')") == {"cmd": "ipconfig", "iface": "ethernet", "method": "dhcp"}
     assert pg.errors == []
     pg.close()
+
+
+def test_static_ip_on_an_ethernet_without_link_or_dhcp(page):
+    open_ip(page, "eth")                                    # eth is not connected: IP CONFIG is offered all the same
+    page.click(".netip [data-act=m-static]")
+    page.fill(".netip [data-f=address]", "192.168.77.2")
+    page.fill(".netip [data-f=prefix]", "24")
+    page.click(".netip [data-act=apply]")
+    assert "CUT REMOTE ACCESS" in page.inner_text(".netconfirm")
+    page.click(".netconfirm [data-act=confirm]")
+    page.wait_for_function("window.amberMock.dev.netCalls.some(c => c.cmd === 'ipconfig')")
+    c = page.evaluate("window.amberMock.dev.netCalls.find(c => c.cmd === 'ipconfig')")
+    assert c["iface"] == "ethernet" and c["address"] == "192.168.77.2" and c["prefix"] == 24
+    assert page.errors == []

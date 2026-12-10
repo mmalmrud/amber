@@ -145,8 +145,9 @@ export function createNetwork(ctx, route) {
         ['IP', addr(e)], ['GATEWAY', e.gateway], ['DNS', (e.dns || []).join(' ')], ['MAC', e.mac]]);
       if (connected) {
         addBtn('DISCONNECT', 'eth-disconnect', () => confirmSheet('DISCONNECT ETHERNET?', RISK, 'DISCONNECT', () => run('', 'net.disconnect', { iface: 'ethernet' }, 'DISCONNECTED')));
-        addBtn('IP CONFIG', 'ipconfig', () => ipSheet('ethernet'));
-      } else addBtn('CONNECT', 'eth-connect', () => run('ethernet', 'net.connect', { iface: 'ethernet' }, 'ETHERNET CONNECTED'));
+      } else if (e.state === 'connecting') addBtn('CONNECTING...', 'eth-connecting', () => toast('WAITING FOR AN ADDRESS (DHCP)'));
+      else addBtn('CONNECT', 'eth-connect', () => run('ethernet', 'net.connect', { iface: 'ethernet' }, 'ETHERNET CONNECTING'));
+      if (e.present !== false) addBtn('IP CONFIG', 'ipconfig', () => ipSheet('ethernet'));      // also without a link: a static address is what a cable without DHCP needs
       body = [grid, bar];
     }
     return h('div', { class: 'netscreen' }, head, tabs, ...body);
