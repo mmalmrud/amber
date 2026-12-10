@@ -318,6 +318,18 @@ async def test_remove_unmounts_and_deletes_the_secret(ctrl, env):
         await ctrl.handle_cmd(None, "nas.remove", {"id": sid})
 
 
+async def test_remove_deletes_the_cache_file_named_after_the_login_uri(ctrl, tmp_path):
+    ctrl.nas.cache_dir = tmp_path
+    sid = await add_smb(ctrl, username="me", password="p@ss:w/d%1")
+    name = N.cache_file_name(N.storage_uri(ctrl.nas.get(sid), "p@ss:w/d%1"))
+    assert name == "smb___me_p%40ss%3Aw%2Fd%251_nas_lan_Music"
+    other = tmp_path / "unrelated"
+    (tmp_path / name).write_text("db")
+    other.write_text("keep")
+    await ctrl.handle_cmd(None, "nas.remove", {"id": sid})
+    assert not (tmp_path / name).exists() and other.exists()
+
+
 async def test_rescan_sets_scanning_until_mpd_is_done(ctrl):
     sid = await add_smb(ctrl)
     r = await ctrl.handle_cmd(None, "nas.rescan", {"id": sid})

@@ -215,6 +215,11 @@ def storage_uri(s: dict, password: str | None = None) -> str:
     raise NasError("DLNA SERVERS ARE NOT MOUNTED")
 
 
+def cache_file_name(uri: str) -> str:
+    """MPD 0.24 names a mounted database's cache file after the storage uri: everything but [A-Za-z0-9-_%] becomes '_' (SimpleDatabase::Mount)."""
+    return re.sub(r"[^A-Za-z0-9_%-]", "_", uri)
+
+
 # ---------------------------------------------------------------- manager
 Run = Callable[..., Awaitable[tuple[int, str, str]]]
 
@@ -244,8 +249,9 @@ async def http_request(method: str, url: str, body: bytes | None = None, headers
 class NasManager:
     def __init__(self, mpd: Any, *, registry: Path | Callable[[], Path] | None = None, secrets: Secrets | None = None, run: Run | None = None,
                  http: Callable[..., Awaitable[tuple[int, bytes]]] | None = None, ssdp: Callable[..., Awaitable[list[str]]] | None = None,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic, cache_dir: Path | None = None):
         self.mpd = mpd
+        self.cache_dir = cache_dir if cache_dir is not None else Path.home() / ".config" / "mpd" / "cache"
         self._registry = registry
         self.secrets = secrets or Secrets()
         self.run = run or run_cmd
@@ -503,6 +509,11 @@ class NasManager:
                     await self.mpd.call("unmount", mount_name(sid))
                 except MpdError as e:
                     log.info("unmount %s: %s", sid, e)
+                # the cache file is named after the storage uri, login included: take it with the server
+                try:
+                    (self.cache_dir / cache_file_name(storage_uri(s, self.secrets.get(sid)))).unlink(missing_ok=True)
+                except OSError as e:
+                    log.warning("cache file of %s not removed: %s", sid, e)
             self.secrets.delete(sid)
             self.servers = [o for o in self.servers if o["id"] != sid]
             self.status.pop(sid, None)

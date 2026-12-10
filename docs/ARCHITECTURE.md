@@ -822,8 +822,7 @@ empty, so only a login inside the uri works; there is no auth file or smb.conf r
 any local client (MPD listens on 127.0.0.1:6600 without a password, so any local process can already control playback; the password is readable to the same processes), (2) the
 state file persists every mount as `mounted_url: smb://user:pass@host/share` in `~/.config/mpd/state`, (3) the simple database names the per-mount cache file after the storage uri
 (unsafe characters replaced by `_`), so the login can also sit in a file name under `~/.config/mpd/cache`. The installer therefore sets `~/.config/mpd` and `~/.config/mpd/cache` to
-mode 700 (the files inside keep MPD's umask, the directory keeps other users out). Removing a server unmounts it (the state file no longer lists it after MPD's next save) but MPD leaves
-the cache file behind: delete it by hand if the password matters. NFS and guest SMB shares carry no login. Accepted for a single-user appliance, use a dedicated read-only account.
+mode 700 (the files inside keep MPD's umask, the directory keeps other users out). Removing a server unmounts it (the state file no longer lists it after MPD's next save) and deletes its cache file (MPD leaves it behind; Amber derives the name with MPD's own rule, everything but `[A-Za-z0-9-_%]` becomes `_`). The state file lives in `~/.config/mpd`, inside the 700 directory. NFS and guest SMB shares carry no login. Accepted for a single-user appliance, use a dedicated read-only account.
 Still unverified without a real SMB server: that libsmbclient percent-decodes the userinfo (it does in its path parser to my knowledge; if not, passwords with `@ % : /` fail, plain ones
 work). A password without a username is refused ("PASSWORD NEEDS A USERNAME"). NFS has no credentials.
 
