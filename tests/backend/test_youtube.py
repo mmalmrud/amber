@@ -622,3 +622,106 @@ async def test_controller_wires_home_and_stop_taps(ctrl, rig):
     await tap(rig, x=800, y=500)                                                          # STOP
     await settle()
     assert ["quit"] in rig.fake.cmds and ("home",) in rig.desktop_.calls
+
+
+# ---------------------------------------------------------------- mpv away while its window is on screen: the shell must come back
+def homes_of(rig):
+    return [c for c in rig.desktop_.calls if c == ("home",)]
+
+
+async def gone_rig(rig, wired=True, ctrl=None):
+    """A video playing with its window shown (vo-configured); `wired` counts on_gone calls instead of the controller's handler."""
+    calls = []
+
+    async def gone():
+        calls.append(1)
+    if wired:
+        rig.on_gone = gone
+    rig.gone_delay = 0.05
+    if ctrl is not None:
+        await ctrl.handle_cmd(None, "browse.play", {"uri": f"youtube:video:{A}", "action": "now", "audio": False})
+    else:
+        await rig.play(f"youtube:video:{A}", "now", audio=False)
+    rig.fake.emit("vo-configured", True)
+    await settle()
+    return calls
+
+
+async def test_mpv_crash_while_the_video_is_shown_refocuses_the_shell(rig):
+    calls = await gone_rig(rig)
+    for w in rig.fake.writers:                                        # pkill -9: the socket just ends
+        w.close()
+    await settle()
+    assert calls == [1] and not rig.running
+
+
+async def test_stop_while_the_video_is_shown_refocuses_once(rig):
+    calls = await gone_rig(rig)
+    await rig.stop()
+    await settle()
+    assert calls == [1]
+    await rig.stop()                                                  # idempotent
+    assert calls == [1]
+
+
+async def test_mpv_gone_while_the_video_is_hidden_is_harmless(rig):
+    calls = await gone_rig(rig)
+    await rig.hide_video()
+    rig.fake.emit("vo-configured", False)
+    await settle()
+    await asyncio.sleep(0.15)
+    for w in rig.fake.writers:
+        w.close()
+    await settle()
+    assert calls == [] and not rig.running                            # app.home did the refocus, the exit has nothing to do
+
+
+async def test_audio_only_mpv_exit_does_not_touch_the_shell(rig):
+    calls = []
+
+    async def gone():
+        calls.append(1)
+    rig.on_gone = gone
+    await rig.play(f"youtube:video:{B}", "now", audio=True)
+    await rig.stop()
+    await settle()
+    assert calls == []
+
+
+async def test_window_unmapping_by_itself_refocuses_after_the_grace_time(rig):
+    calls = await gone_rig(rig)
+    rig.fake.emit("vo-configured", False)                             # end of the video / an audio-only entry: mpv drops its window
+    await settle()
+    assert calls == []
+    await asyncio.sleep(0.2)
+    assert calls == [1]
+
+
+async def test_video_to_video_flicker_does_not_refocus(rig):
+    calls = await gone_rig(rig)
+    rig.fake.emit("vo-configured", False)
+    rig.fake.emit("vo-configured", True)
+    await asyncio.sleep(0.2)
+    assert calls == []
+
+
+async def test_source_change_with_the_video_shown_focuses_the_shell(ctrl, rig):
+    await gone_rig(rig, wired=False, ctrl=ctrl)
+    rig.desktop_.calls.clear()
+    await ctrl.handle_cmd(None, "source.select", {"source": "nas"})
+    await settle()
+    assert len(homes_of(rig)) == 1
+
+
+async def test_youtube_stop_command_and_crash_focus_the_shell(ctrl, rig):
+    await gone_rig(rig, wired=False, ctrl=ctrl)
+    rig.desktop_.calls.clear()
+    await ctrl.handle_cmd(None, "youtube.stop", {})
+    await settle()
+    assert len(homes_of(rig)) == 1
+    await gone_rig(rig, wired=False, ctrl=ctrl)
+    rig.desktop_.calls.clear()
+    for w in rig.fake.writers:
+        w.close()
+    await settle()
+    assert len(homes_of(rig)) == 1 and ctrl.now["playing"] is False

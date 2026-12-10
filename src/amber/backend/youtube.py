@@ -265,6 +265,8 @@ class YoutubeService:
         self._tasks: set[asyncio.Task] = set()
         self.on_home: Callable[[], Awaitable] | None = None   # the controller's app.home (hide the video, refocus the shell)
         self.on_stop: Callable[[], Awaitable] | None = None   # STOP in the bar: quit mpv and go home
+        self.on_gone: Callable[[], Awaitable] | None = None   # mpv's window disappeared (exit, crash, stop, end of video): refocus the shell
+        self.gone_delay = 0.4                                  # a video -> video change may unmap the window for a moment
         self.bar_s = BAR_S
         self._bar = False
         self._bar_timer: asyncio.TimerHandle | None = None
@@ -381,11 +383,39 @@ class YoutubeService:
         if self.ipc is not ipc:
             return
         log.info("mpv ended")
+        self._window_gone()
         self.ipc = None
         self.props = {}
         self._video_shown = self._hidden = self._bar = False
         self._cancel_bar_timer()
         self.on_change()
+
+    def _take_window(self) -> bool:
+        """True once per window: was mpv's video window on screen (or about to be)? Clears the flags, so every path can ask and only one acts."""
+        shown = self._video_shown or bool(self.props.get("vo-configured"))
+        self._video_shown = False
+        self.props["vo-configured"] = False
+        return shown
+
+    async def _refocus(self) -> None:
+        log.info("mpv window gone: refocusing the shell")
+        if self.on_gone is not None:
+            try:
+                await self.on_gone()
+            except Exception:
+                log.exception("could not refocus the shell")
+
+    def _window_gone(self) -> None:
+        """mpv ended or its window went away while it was on screen: sway would stay on the empty app workspace (black panel)."""
+        if self._take_window():
+            self._spawn_task(self._refocus())
+
+    def _window_gone_later(self) -> None:
+        async def check() -> None:
+            await asyncio.sleep(self.gone_delay)
+            if not self.props.get("vo-configured") and self._video_shown:       # still no video window after the grace time
+                self._window_gone()
+        self._spawn_task(check())
 
     def _spawn_task(self, coro: Awaitable) -> None:
         t = asyncio.get_running_loop().create_task(coro)
@@ -407,6 +437,8 @@ class YoutubeService:
             self.props[name] = val
             if name == "vo-configured" and val:
                 self._spawn_task(self._show_window())
+            if name == "vo-configured" and not val and self._video_shown:       # the window unmapped by itself (end of the video, an audio-only entry)
+                self._window_gone_later()
             if name == "path" and val is None:
                 self._pos, self._pos_at = 0.0, self.clock()
             if name == "path" and val and self._hidden and self.ipc is not None:       # the next entry would bring the window back: keep it off
@@ -587,9 +619,12 @@ class YoutubeService:
                 await ipc.command("quit")
             except YoutubeError:
                 pass
+        gone = self._take_window()
         await self._reap()
         self.props, self._video_shown, self._hidden, self._bar = {}, False, False, False
         self._cancel_bar_timer()
+        if gone:
+            await self._refocus()
         self.on_change()
 
     async def hide_video(self) -> bool:
@@ -597,11 +632,12 @@ class YoutubeService:
         if not self.running or not self.video_active():
             return False
         await self._hide_bar()
+        self._video_shown = False                                 # the window going away now is HOME's doing: app.home refocuses the shell itself
+        self.props["vo-configured"] = False
         try:
             await self.ipc.command("set_property", "vid", "no")
         except YoutubeError:
             return False
-        self._video_shown = False
         self._hidden = True
         self.on_change()
         return True
