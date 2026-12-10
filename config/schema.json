@@ -647,6 +647,12 @@
       "ui": true,
       "apply": "live",
       "label": "Switch to Bluetooth when a phone starts playing"
+    },
+    "system.auto_update": {
+      "type": "bool",
+      "ui": true,
+      "apply": "live",
+      "label": "Automatic updates"
     }
   }
 }

@@ -17,6 +17,7 @@ from amber.backend.inputs import EvdevInputs, MockInputs
 from amber.backend.wm import Desktop
 from amber.backend.mpd import MockMpd, MpdService
 from amber.backend.spotify import SoloistClient
+from amber.backend.updates import MockUpdates, UpdateService
 
 
 # aiohttp's access log prints the whole request line, i.e. the query of /spotify/callback (?code=...&state=...): the OAuth code must
@@ -28,7 +29,7 @@ def build(mock: bool) -> Controller:
     cfg = settings.effective()
     svc = cfg["services"]
     if mock:
-        ctrl = Controller(MockCamilla(), MockMpd(), poweroff=_log_poweroff)
+        ctrl = Controller(MockCamilla(), MockMpd(), poweroff=_log_poweroff, reboot=_log_reboot, restart=_log_restart)
         ctrl.inputs = MockInputs(ctrl.on_input)
         ctrl.bridges = MockBridges()
     else:
@@ -38,6 +39,8 @@ def build(mock: bool) -> Controller:
         ctrl.inputs = EvdevInputs(ctrl.on_input)
         ctrl.devices = DeviceWatcher(ctrl.on_devices)
         ctrl.bridges = BridgeManager()
+    kw = dict(auto=lambda: bool(ctrl.cfg["system"]["auto_update"]), playing=ctrl.is_playing)
+    ctrl.updates = MockUpdates(**kw) if mock else UpdateService(**kw)
     if cfg["bluetooth"]["enabled"]:
         # the live settings (ctrl.cfg), so bluetooth.pair_window_s changes apply to the next window
         ctrl.bluetooth = (MockBluetooth(ctrl.on_bluetooth_change, lambda: ctrl.cfg) if mock
@@ -47,6 +50,14 @@ def build(mock: bool) -> Controller:
 
 async def _log_poweroff() -> None:
     logging.getLogger("amber").warning("mock-hw: would run `systemctl poweroff`")
+
+
+async def _log_reboot() -> None:
+    logging.getLogger("amber").warning("mock-hw: would run `systemctl reboot`")
+
+
+async def _log_restart() -> None:
+    logging.getLogger("amber").warning("mock-hw: would restart the backend")
 
 
 def main() -> None:

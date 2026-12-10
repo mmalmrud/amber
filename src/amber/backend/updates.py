@@ -1,0 +1,246 @@
+"""Updates: look for a newer version of the clone and apply it.
+
+`check` runs `git fetch` and compares HEAD with the branch's upstream (offline or no upstream: status failed with a reason,
+nothing else changes). `apply` starts the oneshot `amber-update.service` (system/etc/systemd/system), which runs
+`git pull --ff-only && ./install.sh --yes` as the login user (the installer uses sudo itself). The backend never runs the
+installer in its own process: the installer restarts amber-backend.service, which would kill it half way. The backend's user may
+start exactly that unit (polkit rule 53-amber-update.rules). The unit outlives the backend restart, so after a restart `resume`
+reads the unit's result (`systemctl show`) and reports a failure with a journal hint instead of failing silently.
+
+Everything external is injectable (`run`, `wall`, `sleep`) so tests never touch git or systemd.
+Auto update: with `auto()` true, check daily (and a few minutes after start) and apply only when `playing()` is false;
+otherwise the update stays "available" and is applied at the first quiet moment.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+from amber import paths
+
+log = logging.getLogger("amber.updates")
+
+UNIT = "amber-update.service"
+GIT_TIMEOUT_S = 20.0
+FETCH_TIMEOUT_S = 60.0
+SYSTEMCTL_TIMEOUT_S = 15.0
+FIRST_CHECK_S = 300.0              # auto update: first check this long after start
+CHECK_EVERY_S = 86400.0            # ... then daily
+TICK_S = 60.0                      # how often the auto loop looks at the clock / at playback
+WATCH_S = 3.0                      # while applying: how often the unit is polled
+JOURNAL_HINT = "journalctl -u amber-update.service"
+
+Run = Callable[..., Awaitable[tuple[int, str]]]
+
+
+async def real_run(*args: str, timeout: float = GIT_TIMEOUT_S, cwd: str | None = None) -> tuple[int, str]:
+    try:
+        proc = await asyncio.create_subprocess_exec(*args, cwd=cwd, stdin=asyncio.subprocess.DEVNULL,
+                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+    except OSError as e:
+        return 127, str(e)
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+        return 124, "timed out"
+    return proc.returncode or 0, out.decode(errors="replace")
+
+
+def empty_state() -> dict:
+    return {"status": "idle", "current": None, "current_date": None, "available": None, "behind": 0,
+            "last_checked": None, "error": None}
+
+
+class UpdateError(Exception):
+    pass
+
+
+def _first_line(text: str) -> str:
+    for line in text.strip().splitlines():
+        if line.strip():
+            return line.strip()[:120]
+    return "no details"
+
+
+class UpdateService:
+    def __init__(self, *, run: Run | None = None, wall: Callable[[], float] = time.time, root: Path | None = None,
+                 auto: Callable[[], bool] = lambda: False, playing: Callable[[], bool] = lambda: False,
+                 on_change: Callable[[], None] | None = None, sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+                 first_check_s: float = FIRST_CHECK_S, check_every_s: float = CHECK_EVERY_S, tick_s: float = TICK_S,
+                 watch_s: float = WATCH_S):
+        self._run = run or real_run
+        self.wall, self.root = wall, str(root or paths.ROOT)
+        self.auto, self.playing, self.on_change, self._sleep = auto, playing, on_change or (lambda: None), sleep
+        self.first_check_s, self.check_every_s, self.tick_s, self.watch_s = first_check_s, check_every_s, tick_s, watch_s
+        self.st = empty_state()
+        self._next_check: float | None = None
+        self._watch: asyncio.Task | None = None
+
+    # ------------------------------------------------------------ state
+    def state(self) -> dict:
+        return dict(self.st)
+
+    def _set(self, **kw) -> None:
+        self.st.update(kw)
+        self.on_change()
+
+    async def _git(self, *args: str, timeout: float = GIT_TIMEOUT_S) -> tuple[int, str]:
+        return await self._run("git", "-C", self.root, *args, timeout=timeout)
+
+    # ------------------------------------------------------------ check
+    async def check(self) -> dict:
+        """git fetch + compare with the tracked upstream. A failure (offline, no upstream) is status=failed with `error`."""
+        if self.st["status"] == "checking":
+            raise UpdateError("an update check is already running")
+        if self.st["status"] == "applying":
+            raise UpdateError("an update is being installed")
+        self._set(status="checking", error=None)
+        try:
+            res = await self._check()
+        except Exception as e:                       # a bug must not leave the screen on "checking"
+            log.exception("update check failed")
+            res = {"error": f"check failed: {e}"}
+        if res.get("error"):
+            keep = {k: v for k, v in res.items() if k in ("current", "current_date")}
+            self._set(status="failed", error=res["error"], **keep)
+        else:
+            self._set(status="available" if res["behind"] else "up_to_date", error=None, last_checked=self.wall(), **res)
+        return {"current": self.st["current"], "available": self.st["available"], "behind": self.st["behind"],
+                "checked_at": self.st["last_checked"]}
+
+    async def _check(self) -> dict:
+        rc, out = await self._git("log", "-1", "--format=%h %cs", "HEAD")
+        if rc != 0:
+            return {"error": "not a git checkout: " + _first_line(out)}
+        cur = out.strip().split(" ", 1)
+        res: dict = {"current": cur[0], "current_date": cur[1] if len(cur) > 1 else None}
+        rc, out = await self._git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+        if rc != 0:
+            return {**res, "error": "no upstream branch to compare with"}
+        upstream = out.strip()
+        rc, out = await self._git("fetch", "--quiet", timeout=FETCH_TIMEOUT_S)
+        if rc != 0:
+            return {**res, "error": "cannot reach the update server (offline?): " + _first_line(out)}
+        rc, out = await self._git("rev-list", "--count", "HEAD..@{u}")
+        if rc != 0 or not out.strip().isdigit():
+            return {**res, "error": "cannot compare with " + upstream + ": " + _first_line(out)}
+        behind = int(out.strip())
+        res.update(behind=behind, available=None)
+        if behind:
+            rc, out = await self._git("rev-parse", "--short", "@{u}")
+            res["available"] = out.strip() if rc == 0 and out.strip() else upstream
+        return res
+
+    # ------------------------------------------------------------ apply
+    async def apply(self) -> None:
+        """Start amber-update.service (returns at once). The result is watched; it survives the backend's restart."""
+        if self.st["status"] == "applying":
+            raise UpdateError("an update is already being installed")
+        if self.st["status"] != "available":
+            raise UpdateError("no update available: run CHECK FOR UPDATES first")
+        rc, out = await self._run("systemctl", "start", "--no-block", UNIT, timeout=SYSTEMCTL_TIMEOUT_S)
+        if rc != 0:
+            msg = f"could not start {UNIT}: {_first_line(out)}"
+            self._set(status="failed", error=msg)
+            raise UpdateError(msg)
+        log.warning("update started (%s -> %s)", self.st["current"], self.st["available"])
+        self._set(status="applying", error=None)
+        self._start_watch()
+
+    def _start_watch(self) -> None:
+        if self._watch is None or self._watch.done():
+            self._watch = asyncio.create_task(self._watch_unit())
+
+    async def _unit(self) -> dict:
+        rc, out = await self._run("systemctl", "show", "-p", "ActiveState,SubState,Result,ExecMainStatus", UNIT,
+                                  timeout=SYSTEMCTL_TIMEOUT_S)
+        kv = dict(line.split("=", 1) for line in out.splitlines() if "=" in line) if rc == 0 else {}
+        return {"active": kv.get("ActiveState", "unknown"), "result": kv.get("Result", ""), "code": kv.get("ExecMainStatus", "")}
+
+    def _failure(self, u: dict) -> str:
+        code = f", exit {u['code']}" if u["code"] not in ("", "0") else ""
+        return f"the update failed ({u['result'] or 'error'}{code}); see: {JOURNAL_HINT}"
+
+    async def _watch_unit(self) -> None:
+        """Poll the unit until it has finished. Normally the installer restarts the backend before this sees the end."""
+        misses = 0
+        while self.st["status"] == "applying":
+            await self._sleep(self.watch_s)
+            u = await self._unit()
+            if u["active"] in ("activating", "active", "deactivating"):
+                misses = 0
+            elif u["active"] == "failed" or u["result"] not in ("", "success"):
+                self._set(status="failed", error=self._failure(u))
+            elif u["active"] == "inactive":
+                self._set(status="idle", error=None, available=None, behind=0)      # finished fine (new code runs after the restart)
+            else:
+                misses += 1
+                if misses >= 3:
+                    self._set(status="failed", error=f"cannot read the state of {UNIT}; see: {JOURNAL_HINT}")
+
+    async def resume(self) -> None:
+        """At backend start: an update that was running when the installer restarted the backend, or one that failed."""
+        u = await self._unit()
+        if u["active"] in ("activating", "active"):
+            self._set(status="applying")
+            self._start_watch()
+        elif u["active"] == "failed":
+            self._set(status="failed", error=self._failure(u))
+
+    # ------------------------------------------------------------ automatic updates
+    async def auto_step(self) -> None:
+        """One look at the clock: check when due, apply when something is available and nothing plays."""
+        if not self.auto():
+            self._next_check = None
+            return
+        now = self.wall()
+        if self._next_check is None:
+            self._next_check = now + self.first_check_s
+        if now >= self._next_check and self.st["status"] not in ("checking", "applying"):
+            self._next_check = now + self.check_every_s
+            await self.check()
+        if self.st["status"] == "available" and not self.playing():
+            try:
+                await self.apply()
+            except UpdateError as e:
+                log.warning("automatic update: %s", e)
+
+    async def run(self) -> None:
+        """Background loop (a Controller task): resume, then auto_step every tick."""
+        try:
+            await self.resume()
+        except Exception:
+            log.exception("update resume failed")
+        while True:
+            try:
+                await self.auto_step()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("automatic update step failed")
+            await self._sleep(self.tick_s)
+
+    async def stop(self) -> None:
+        if self._watch is not None:
+            self._watch.cancel()
+            await asyncio.gather(self._watch, return_exceptions=True)
+
+
+class MockUpdates(UpdateService):
+    """--mock-hw: no git, no systemd; always up to date."""
+
+    def __init__(self, **kw):
+        async def run(*args, **_):
+            if args[0] == "systemctl":
+                return 0, "ActiveState=inactive\nResult=success\nExecMainStatus=0\n"
+            if "log" in args:
+                return 0, "0000000 2026-01-01\n"
+            if "rev-list" in args:
+                return 0, "0\n"
+            return 0, "origin/main\n"
+        super().__init__(run=run, **kw)

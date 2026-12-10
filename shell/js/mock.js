@@ -38,6 +38,7 @@ const SCHEMA = {
   'bluetooth.device_name': { type: 'string', label: 'Bluetooth device name', ui: true, apply: 'live' },
   'bluetooth.pair_window_s': { type: 'int', min: 30, max: 300, step: 10, unit: 's', label: 'Pairing window', ui: true, apply: 'live' },
   'bluetooth.auto_source': { type: 'bool', label: 'Switch to Bluetooth when a phone starts playing', ui: true, apply: 'live' },
+  'system.auto_update': { type: 'bool', label: 'Automatic updates', ui: true, apply: 'live' },
   // outputs (schema 3): objects {device, channels, trim_db, delay_ms, mute}; vu, extra_enabled, bridge_latency_ms, multi_device and the registry are not editable (ui:false)
   devices: { type: 'object', check: 'devices', ui: false, apply: 'live', label: 'Audio device registry' },
   'outputs.mains': { type: 'object', check: 'output2', ui: true, apply: 'live', label: 'Main speakers output' },
@@ -82,6 +83,7 @@ const VALUES = {
   display: { brightness: 100, glow: 'medium', scanlines: 'low', motion: 'full', dim_after_min: 2, dim_level: 35, off_after_min: 10, standby_after_min: 30 },
   hardware: { dac_present: false },
   bluetooth: { enabled: true, device_name: 'Amber', pair_window_s: 120, auto_source: true },
+  system: { auto_update: false },
   outputs: { mains: outObj(PRIMARY, [0, 1]), vu: outObj(PRIMARY, [2, 3]), sub: outObj(PRIMARY, [4, 5]), headphones: outObj(PRIMARY, [6, 7]),
     extra: {}, extra_enabled: true, bridge_latency_ms: 15, multi_device: 'amber_multi' },
 };
@@ -183,6 +185,7 @@ export function createMock(store) {
     spotify: spotifyState(new URLSearchParams(location.search).get('signed') !== '0'),
     bluetooth: { available: true, pairing: { active: false, until: null }, connected: false, playing: false,
       devices: [{ addr: 'AA:BB:CC:00:11:22', name: 'Mock Phone', paired: true, connected: false, trusted: true }, { addr: 'AA:BB:CC:33:44:55', name: 'Kitchen Tablet With A Rather Long Name', paired: true, connected: false, trusted: true }] },
+    update: { status: 'idle', current: 'a44826f', current_date: '2026-12-09', available: null, behind: 0, last_checked: null, error: null },
     services: { camilladsp: true, mpd: true, bluetooth: true, spotify: true, spotify_paired: true }, hardware: { dac_present: false, encoder: false, headphone_detect: false },
   };
   const settings = { schema: SCHEMA, values: structuredClone(VALUES) };
@@ -244,7 +247,7 @@ export function createMock(store) {
     return { source: 'spotify', current: cur, previous: [], upcoming: up, capabilities: CAPS.spotify, context: { uri: q.contextUri, name: q.contextName } };
   }
   const pushQueue = src => store.setQueue(queuePayload(src));
-  const dev = { unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [] };
+  const dev = { unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [] };
   let btTimer = 0;
   const btPairEnd = () => { clearTimeout(btTimer); st.bluetooth.pairing = { active: false, until: null }; push(); };
   const sp = (name, f) => (a = {}) => {                       // browse commands: honour sign-in, a forced failure and a fake latency
@@ -389,6 +392,22 @@ export function createMock(store) {
     'display.sleep': () => { st.display.power = 'off'; push(); },
     'input.grab': a => { grabbed = !!a.on; },
     'app.home': () => {}, 'osk.toggle': () => {}, 'osk.show': () => {}, 'osk.hide': () => {},
+    // ?update=available|offline|fail: what the next CHECK finds (offline/fail: status failed). window.amberMock.dev.updateCalls records the commands.
+    'update.check': async () => {
+      dev.updateCalls.push('check'); st.update.status = 'checking'; st.update.error = null; push();
+      await new Promise(r => setTimeout(r, 300));
+      const mode = new URLSearchParams(location.search).get('update');
+      if (mode === 'offline') { st.update.status = 'failed'; st.update.error = 'cannot reach the update server (offline?)'; }
+      else { Object.assign(st.update, mode === 'available' ? { status: 'available', behind: 2, available: 'b123456' } : { status: 'up_to_date', behind: 0, available: null }, { last_checked: nowS(), error: null }); }
+      push(); return { current: st.update.current, available: st.update.available, behind: st.update.behind, checked_at: st.update.last_checked };
+    },
+    'update.apply': () => {
+      if (st.update.status !== 'available') throw new Error('no update available: run CHECK FOR UPDATES first');
+      dev.updateCalls.push('apply'); st.update.status = 'applying'; push();
+      if (new URLSearchParams(location.search).get('update') === 'fail') setTimeout(() => { st.update.status = 'failed'; st.update.error = 'the update failed (exit-code, exit 1); see: journalctl -u amber-update.service'; push(); }, 600);
+    },
+    'system.reboot': () => { dev.systemCalls.push('reboot'); },
+    'system.restart': () => { dev.systemCalls.push('restart'); },
     'system.poweroff': () => { setTimeout(() => { st.display.power = 'off'; push(); }, 1200); },
   };
   function setHeadphones(on) {

@@ -12,7 +12,9 @@ import collections
 import copy
 import json
 import logging
+import os
 import re
+import signal
 import subprocess
 import time
 from typing import Any, Callable
@@ -21,6 +23,7 @@ from amber import camilla_gen, paths, settings
 from amber.backend import bridges as bridges_mod
 from amber.backend import engine as engine_mod
 from amber.backend import state as state_store
+from amber.backend import updates as updates_mod
 from amber.backend.camilla import AUX1, AUX2, AUX3
 from amber.backend.idle import IdleConfig, IdleMachine
 from amber.backend.mpd import empty_now
@@ -90,7 +93,8 @@ class Controller:
                  persist_delay_s: float = 1.0, poweroff_step_timeout_s: float = POWEROFF_STEP_TIMEOUT_S,
                  poweroff: Callable[[], Any] | None = None, version: str | None = None, desktop: Any = None,
                  spotify: Any = None, spotify_web: SpotifyWeb | None = None,
-                 engine_probe: Callable[[], dict] | None = None):
+                 engine_probe: Callable[[], dict] | None = None, reboot: Callable[[], Any] | None = None,
+                 restart: Callable[[], Any] | None = None):
         self.camilla, self.mpd = camilla, mpd
         self.spotify_web = spotify_web or SpotifyWeb()      # Web API sign-in + browse data (not playback)
         self.spotify_web.on_change = self._spotify_account_changed
@@ -122,6 +126,10 @@ class Controller:
         self.ramp_s, self.throttle_s, self.dsp_min_interval_s = ramp_s, throttle_s, dsp_min_interval_s
         self.persist_delay_s, self.poweroff_step_timeout_s = persist_delay_s, poweroff_step_timeout_s
         self._poweroff = poweroff or self._systemctl_poweroff
+        self._reboot = reboot or self._systemctl_reboot
+        self._restart = restart or self._signal_restart
+        self.restart_delay_s = 0.5                # the reply and the toast go out before the backend stops
+        self.updates: Any = None                  # updates.UpdateService (set by build(), or None: no updates)
         self.version = version or _git_rev()
         # settings live in memory; settings.json and the generated YAML are written debounced (flush_settings)
         self._defaults, self._schema = settings.load_defaults(), settings.load_schema()
@@ -197,6 +205,9 @@ class Controller:
             self._tasks.append(asyncio.create_task(self._forever("bridges", self.bridges.poll, bridges_mod.POLL_S)))
         if self.bluetooth is not None:
             self._tasks.append(asyncio.create_task(self._bluetooth_start()))
+        if self.updates is not None:
+            self.updates.on_change = self.changed
+            self._tasks.append(asyncio.create_task(self.updates.run()))
         if self.spotify is not None:
             self._tasks.append(asyncio.create_task(self.spotify.run()))
             self._tasks.append(asyncio.create_task(self._forever("engine", self._engine_step, self.engine_interval_s)))
@@ -205,6 +216,8 @@ class Controller:
         for t in self._tasks:
             t.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        if self.updates is not None:
+            await self.updates.stop()
         if self.bluetooth is not None:
             try:
                 await self.bluetooth.stop()
@@ -328,6 +341,7 @@ class Controller:
                         "online": getattr(self.spotify_web, "online", None),
                         "engine": {**engine_mod.with_days_left(self.engine_info), "enabled": self.spotify is not None}},
             "bluetooth": self._bt_state(),
+            "update": self.updates.state() if self.updates is not None else updates_mod.empty_state(),
             "devices": self.devices_state(),
             "hardware": {"dac_present": bool(cfg["hardware"]["dac_present"]),
                          "encoder": bool(getattr(self.inputs, "encoder", False)),
@@ -682,8 +696,11 @@ class Controller:
         if self.bridges is not None and self._compute_active() != self._active:      # a vanished card's block goes once audio is idle
             self.schedule_dsp()
 
+    def is_playing(self) -> bool:
+        return bool(self.now["playing"]) or self.clock() < self._audio_until
+
     async def _update_playing(self) -> None:
-        playing = bool(self.now["playing"]) or self.clock() < self._audio_until
+        playing = self.is_playing()
         await self.dispatch_idle(self.idle.set_playing(playing))
 
     # ------------------------------------------------------------ background loops
@@ -1028,6 +1045,15 @@ class Controller:
         proc = await asyncio.create_subprocess_exec("systemctl", "poweroff")
         await proc.wait()
 
+    async def _systemctl_reboot(self) -> None:
+        proc = await asyncio.create_subprocess_exec("systemctl", "reboot")      # login1 via polkit rule 50-amber-power.rules
+        await proc.wait()
+
+    async def _signal_restart(self) -> None:
+        """Stop this process cleanly (SIGTERM: aiohttp shuts down, Controller.stop saves); amber-backend.service has
+        Restart=always, so systemd starts it again. No polkit rule or sudo needed."""
+        os.kill(os.getpid(), signal.SIGTERM)
+
     async def handle_cmd(self, client: Client | None, cmd: str, args: dict) -> Any:
         """Run one client command; returns the reply result or raises CommandError."""
         try:
@@ -1116,6 +1142,23 @@ class Controller:
             if a.get("confirm") is not True:
                 raise CommandError("system.poweroff needs confirm:true")
             await self.poweroff()
+            return None
+        if cmd in ("system.reboot", "system.restart"):
+            if cmd == "system.reboot":      # no confirm flag: the contract is {} (the shell asks first)
+                await self.poweroff(reboot=True)
+            else:
+                await self.restart_backend()
+            return None
+        if cmd in ("update.check", "update.apply"):
+            if self.updates is None:
+                raise CommandError("updates are not available")
+            try:
+                if cmd == "update.check":
+                    return await self.updates.check()
+                await self.updates.apply()
+                self.toast("UPDATING...")
+            except updates_mod.UpdateError as e:
+                raise CommandError(str(e))
             return None
         raise CommandError(f"unknown command {cmd}")
 
@@ -1386,16 +1429,26 @@ class Controller:
         except Exception as e:                      # includes TimeoutError
             log.warning("poweroff: %s failed (%r)", what, e)
 
-    async def poweroff(self) -> None:
-        log.warning("poweroff requested")
+    async def restart_backend(self) -> None:
+        """Reply first, then stop the process after a short delay; systemd brings it back (the shell reconnects)."""
+        log.warning("backend restart requested")
+        self.toast("RESTARTING BACKEND")
+
+        async def later():
+            await asyncio.sleep(self.restart_delay_s)
+            await self._restart()
+        self._spawn(later())
+
+    async def poweroff(self, reboot: bool = False) -> None:
+        log.warning("%s requested", "reboot" if reboot else "poweroff")
         try:
             await self._bounded("mute", self.camilla.set_main_mute(True))
             await self._bounded("pause", self.mpd.command("pause"))
             await self._bounded("save state", self.writer.flush(self._persisted()))
             await self._bounded("save settings", self.flush_settings())
-            self.toast("POWERING OFF")
+            self.toast("REBOOTING" if reboot else "POWERING OFF")
         finally:
-            await self._poweroff()
+            await (self._reboot() if reboot else self._poweroff())
 
     # ------------------------------------------------------------ settings
     async def set_setting(self, key: str, value: Any) -> str:
