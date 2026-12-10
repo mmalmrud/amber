@@ -261,3 +261,19 @@
 .netip .sfield{height:56px;font-size:28px;margin:0;flex:1}
 .netip .sfield.ipp{flex:none;width:110px}
 .netip .sfield.dis{opacity:.45}
+
+/* ROOM CORRECTION wizard */
+.rcsteps{display:flex;gap:16px;font-size:24px;margin:0 0 10px}
+.rcsteps span{padding:0 8px}
+.rcbig{font-size:36px;margin:4px 0}
+.rcg{border:2px solid var(--a);width:600px;box-sizing:content-box}
+.rcg svg{display:block}
+.rcres .rcbtns{flex:0 0 280px}
+.rcres .rcbtns .btn{width:100%;height:64px;font-size:30px}
+.rcmap{display:flex;gap:24px;margin:16px 0}
+.rcpos{border:2px solid var(--d);padding:8px 20px;text-align:center;font-size:30px}
+.rcpos.next{border-color:var(--a);color:var(--a)}
+.rcurl{font-size:34px;color:var(--a)}
+.rcfile{display:flex;gap:8px}
+.rcfile .row{flex:1}
+.note.bad{color:var(--a)}

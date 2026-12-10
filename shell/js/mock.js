@@ -38,6 +38,13 @@ const SCHEMA = {
   'bluetooth.device_name': { type: 'string', label: 'Bluetooth device name', ui: true, apply: 'live', min_len: 1, max_len: 32 },
   'bluetooth.pair_window_s': { type: 'int', min: 30, max: 300, step: 10, unit: 's', label: 'Pairing window', ui: true, apply: 'live' },
   'bluetooth.auto_source': { type: 'bool', label: 'Switch to Bluetooth when a phone starts playing', ui: true, apply: 'live' },
+  'room_correction.enabled': { type: 'bool', label: 'Room correction', ui: true, apply: 'live' },
+  'room_correction.target': E(['flat', 'warm', 'harman'], 'Target curve', { value_labels: { flat: 'FLAT', warm: 'WARM (+2 DB BASS)', harman: 'FULL BASS (+4 DB)' } }),
+  'room_correction.max_boost_db': N(0, 6, 0.5, 'dB', 'Max boost'), 'room_correction.min_hz': N(20, 60, 5, 'Hz', 'Lowest corrected frequency'),
+  'room_correction.max_hz': N(100, 500, 25, 'Hz', 'Highest corrected frequency'), 'room_correction.sweep_db': N(-40, -6, 1, 'dBFS', 'Sweep level'),
+  'room_correction.positions': { type: 'int', min: 1, max: 5, step: 1, label: 'Mic positions', ui: true, apply: 'live' },
+  'room_correction.mic_device': { type: 'string', label: 'Measurement microphone', ui: true, apply: 'live' },
+  'room_correction.cal_file': { type: 'string', label: 'Microphone calibration file', ui: true, apply: 'live' },
   'system.auto_update': { type: 'bool', label: 'Automatic updates', ui: true, apply: 'live' },
   // outputs (schema 3): objects {device, channels, trim_db, delay_ms, mute}; vu, extra_enabled, bridge_latency_ms, multi_device and the registry are not editable (ui:false)
   devices: { type: 'object', check: 'devices', ui: false, apply: 'live', label: 'Audio device registry' },
@@ -84,6 +91,7 @@ const VALUES = {
   hardware: { dac_present: false },
   bluetooth: { enabled: true, device_name: 'Amber', pair_window_s: 120, auto_source: true },
   system: { auto_update: false },
+  room_correction: { enabled: true, target: 'flat', max_boost_db: 3, min_hz: 25, max_hz: 300, positions: 3, sweep_db: -20, mic_device: '', cal_file: '' },
   outputs: { mains: outObj(PRIMARY, [0, 1]), vu: outObj(PRIMARY, [2, 3]), sub: outObj(PRIMARY, [4, 5]), headphones: outObj(PRIMARY, [6, 7]),
     extra: {}, extra_enabled: true, bridge_latency_ms: 15, multi_device: 'amber_multi' },
 };
@@ -247,6 +255,7 @@ export function createMock(store) {
     update: { status: 'idle', current: 'a44826f', current_date: '2026-12-09', available: null, behind: 0, last_checked: null, error: null },
     // ?net=off: no NetworkManager, ?net=eth: Ethernet only, ?net=none: nothing connected
     network: null,
+    roomcorr: null,
     services: { camilladsp: true, mpd: true, bluetooth: true, spotify: true, spotify_paired: true }, hardware: { dac_present: false, encoder: false, headphone_detect: false },
   };
   const settings = { schema: SCHEMA, values: structuredClone(VALUES) };
@@ -319,7 +328,7 @@ export function createMock(store) {
     return { source: 'spotify', current: cur, previous: [], upcoming: up, capabilities: CAPS.spotify, context: { uri: q.contextUri, name: q.contextName } };
   }
   const pushQueue = src => store.setQueue(queuePayload(src));
-  const dev = { netCalls: [], unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [] };
+  const dev = { netCalls: [], unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [], rcCalls: [] };
   let btTimer = 0;
   const NETS = { 'Mock Home': [82, 'WPA2', 'mockpassword'], 'Neighbour': [45, 'WPA2', 'neighbourpw'], 'Cafe Guest': [30, '', ''], 'Far Away': [12, 'WPA1 WPA2', 'farawaypw'] };
   const netIp = { wifi: { method: 'dhcp', ip: '192.168.1.50', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] }, ethernet: { method: 'dhcp', ip: '192.168.1.60', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] } };
@@ -359,6 +368,74 @@ export function createMock(store) {
     if (a.action === 'from_here') { const k = tracks.findIndex(t => t.uri === a.from_item_id); q.cur = Math.max(0, k); }
     nasShow(); sync(true); pushQueue('nas');
     return a.action === 'from_here' ? { action: 'from_here', mode: 'queue' } : { action: 'now', added: tracks.length };
+  }
+  // ---- room correction mock: state, timers, curves
+  let rcUndo = null, rcTimers = [];
+  const rcMode = new URLSearchParams(location.search).get('rc');
+  const rcCall = (cmd, a) => dev.rcCalls.push(a && Object.keys(a).length ? { cmd, ...a } : cmd);
+  const rcStopTimers = () => { rcTimers.forEach(t => { clearInterval(t); clearTimeout(t); }); rcTimers = []; };
+  const rcDevices = () => (rcMode === 'nomic' ? [] : [{ id: 'UMIK1', name: 'miniDSP UMIK-1' }, { id: 'CODEC', name: 'USB Audio CODEC' }]);
+  function rcState() {
+    if (!st.roomcorr) {
+      st.roomcorr = { available: true, step: 'idle', position: 0, positions: settings.values.room_correction.positions, next_position: 1, done: [], channel: null, progress: 0, phase: '', error: null,
+        warnings: [], outliers: [], preview: 'off', mic: { level: 'none', peak_db: null, rms_db: null, error: null, device: null, name: null, present: false, devices: [], selected: '' },
+        checks: { mic: false, audio_stopped: true, cal: false, blocker: null, can_start: false },
+        cal: { active: rcMode === 'cal' ? 'umik1-7012345-0deg.txt' : null, files: rcMode === 'cal' ? [{ name: 'umik1-7012345-0deg.txt', serial: '7012345', orientation: '0', f_lo: 20, f_hi: 20000 }] : [],
+          window: { open: false, remaining_s: 0 }, pending: null, error: null },
+        active: { mode: st.output.mode, has: false, enabled: true, bands: 0, created: null, limit_hz: null, target: null, positions: null, preamp_db: 0, uncalibrated: false },
+        can_undo: false, result: null };
+      if (rcMode === 'cal') settings.values.room_correction.cal_file = 'umik1-7012345-0deg.txt';
+      rcRefresh();
+    }
+    return st.roomcorr;
+  }
+  function rcReset() {
+    Object.assign(rcState(), { position: 0, next_position: 1, done: [], channel: null, progress: 0, phase: '', error: null, warnings: [], outliers: [], preview: 'off', result: null });
+  }
+  function rcRefresh() {                         // devices, selected mic, checks (as the backend's state() derives them)
+    const R = st.roomcorr, devs = rcDevices(), sel = settings.values.room_correction.mic_device;
+    const d = sel ? devs.find(x => x.id === sel) : devs[0];
+    Object.assign(R.mic, { devices: devs, selected: sel, present: !!d, device: d?.id || null, name: d?.name || null });
+    R.cal.active = settings.values.room_correction.cal_file || null;
+    R.checks = { mic: !!d, audio_stopped: !dev.rcPlaying, cal: !!R.cal.active, blocker: null, can_start: !!d && !dev.rcPlaying };
+    R.active.mode = st.output.mode;
+    if (R.step === 'setup' || R.step === 'idle') R.positions = settings.values.room_correction.positions;
+  }
+  function rcMeter() {
+    const R = rcState();
+    const tick = () => { if (R.step !== 'setup') return; R.mic.level = R.mic.present ? 'ok' : 'none'; R.mic.rms_db = R.mic.present ? -52 : null; R.mic.peak_db = R.mic.present ? -40 : null; rcRefresh(); push(); };
+    tick(); rcTimers.push(setInterval(tick, 400));
+  }
+  function rcSweep(pos) {
+    const R = rcState(); Object.assign(R, { step: 'measure', position: pos, error: null, progress: 0, channel: 'L', phase: 'SWEEP L' });
+    let n = 0; push();
+    const t = setInterval(() => {
+      n++; R.progress = (n % 5) / 5 || 0.99;
+      if (n === 5) { R.channel = 'R'; R.phase = 'SWEEP R'; R.progress = 0; }
+      if (n === 5 && rcMode === 'weak' && !dev.rcWeakDone) { dev.rcWeakDone = true; clearInterval(t); R.error = 'SIGNAL TOO WEAK (SNR 12 DB): RAISE THE VOLUME OR THE MIC GAIN'; R.phase = 'ERROR'; R.mic.level = 'low'; push(); return; }
+      if (n >= 10) { clearInterval(t); rcAfter(pos); return; }
+      push();
+    }, 60);
+    rcTimers.push(t);
+  }
+  function rcAfter(pos) {
+    const R = rcState(); R.done[pos - 1] = true; R.channel = null; R.progress = 1;
+    const missing = R.done.map((d, i) => (d ? 0 : i + 1)).filter(Boolean);
+    if (missing.length) { R.step = 'move'; R.next_position = missing[0]; push(); return; }
+    R.step = 'design'; R.phase = 'DESIGNING'; push();
+    rcTimers.push(setTimeout(rcDesign, 150));
+  }
+  function rcDesign() {
+    const R = rcState(), rc = settings.values.room_correction;
+    const freqs = Array.from({ length: 120 }, (_, i) => +(20 * 2 ** (i / 12)).toFixed(1));
+    const mode = (f, f0, g, w) => g * Math.exp(-((Math.log2(f / f0)) ** 2) / (2 * w * w));
+    const measured = freqs.map(f => +(mode(f, 45, 8, 0.12) + mode(f, 110, 5, 0.15) + mode(f, 70, -4, 0.1)).toFixed(1));
+    const corrected = freqs.map((f, i) => +(f > rc.max_hz ? measured[i] : measured[i] * 0.2).toFixed(1));
+    const bands = [{ freq: 45, q: 3.2, gain: -6.4 }, { freq: 110, q: 2.4, gain: -4 }, { freq: 70, q: 1.5, gain: 2.2 }];
+    R.result = { freqs, measured, corrected, target: freqs.map(() => 0), bands, preamp_db: -1.5, outliers: [], issues: [], level_match_db: -1.2, limit_hz: rc.max_hz, target_name: rc.target,
+      positions: R.positions, uncalibrated: !rc.cal_file, min_hz: rc.min_hz, max_boost_db: rc.max_boost_db };
+    R.warnings = rc.cal_file ? [] : ['UNCALIBRATED MIC'];
+    R.step = 'result'; R.phase = ''; R.preview = 'on'; push();
   }
   const handlers = {
     'net.scan': a => {
@@ -483,6 +560,7 @@ export function createMock(store) {
       if (sk?.type === 'string' && (typeof a.value !== 'string' || (sk.max_len && a.value.length > sk.max_len) || (sk.min_len && a.value.length < sk.min_len))) throw new Error(`${a.key}: invalid text`);
       dev.sets.push({ key: a.key, value: a.value });
       setPath(a.key, a.value);
+      if (a.key.startsWith("room_correction.")) { rcState(); rcRefresh(); push(); }
       if (a.key === 'output.mode') { st.output.mode = a.value; st.output.label = LABEL[a.value]; push(); }
       if (a.key === 'dsp.bypass') { st.dsp.bypass = !!a.value; push(); }
       if (['dsp.bands', 'dsp.bass_db', 'dsp.treble_db'].includes(a.key)) {         // hand edits make the preset "custom" (or one it now equals)
@@ -570,6 +648,69 @@ export function createMock(store) {
     // both lists are read by tests: dev.systemCalls (update screen), dev.sysCalls (restart/reboot-needed banner)
     'system.reboot': () => { dev.systemCalls.push('reboot'); dev.sysCalls = (dev.sysCalls || []).concat('reboot'); },
     'system.restart': () => { dev.systemCalls.push('restart'); dev.sysCalls = (dev.sysCalls || []).concat('restart'); },
+    // ---- room correction wizard (SYS > ROOM CORRECTION). ?rc=nomic: no capture device, ?rc=weak: the first sweep is too quiet, ?rc=cal: a calibration file is active.
+    // window.amberMock.dev.rcCalls records the commands; a sweep takes 300 ms per channel here; dev.rcPlaying = true simulates other audio playing.
+    'rc.status': () => rcState(),
+    'rc.devices': () => rcDevices(),
+    'rc.start': () => {
+      rcCall('start'); rcStopTimers(); const R = rcState(); rcReset(); R.step = 'setup'; R.positions = settings.values.room_correction.positions; rcRefresh(); rcMeter(); push();
+    },
+    'rc.next': () => {
+      rcCall('next'); const R = rcState();
+      if (R.step === 'setup') { if (!R.checks.can_start) throw new Error(R.mic.present ? 'STOP THE OTHER AUDIO FIRST' : 'NO CAPTURE DEVICE'); rcStopTimers(); R.done = Array(R.positions).fill(false); rcSweep(1); }
+      else if (R.step === 'move') rcSweep(R.next_position);
+      else throw new Error('NOTHING TO CONTINUE');
+    },
+    'rc.measure': a => {
+      rcCall('measure', a); const R = rcState();
+      if (!['measure', 'move', 'result'].includes(R.step)) throw new Error('NOTHING TO MEASURE');
+      const p = a.position || (R.step === 'move' ? R.next_position : R.position) || 1;
+      if (p < 1 || p > R.positions) throw new Error('NO SUCH POSITION');
+      R.done[p - 1] = false; R.result = null; rcSweep(p);
+    },
+    'rc.cancel': () => { rcCall('cancel'); rcStopTimers(); rcReset(); rcState().step = 'idle'; push(); },
+    'rc.preview': a => {
+      rcCall('preview', a); const R = rcState();
+      if (!['result', 'applied'].includes(R.step)) throw new Error('NO CORRECTION TO COMPARE');
+      R.preview = (a.on === undefined ? R.preview !== 'on' : !!a.on) ? 'on' : 'off'; push(); return R.preview;
+    },
+    'rc.apply': () => {
+      rcCall('apply'); const R = rcState();
+      if (R.step !== 'result') throw new Error('NOTHING TO APPLY');
+      const r = R.result;
+      rcUndo = { ...R.active };
+      R.step = 'applied'; R.preview = 'on'; R.can_undo = true;
+      R.active = { mode: st.output.mode, has: true, enabled: true, bands: r.bands.length, created: nowS(), limit_hz: r.limit_hz, target: r.target_name, positions: r.positions, preamp_db: r.preamp_db, uncalibrated: r.uncalibrated };
+      settings.values.room_correction.enabled = true; pushSettings(); push(); return { bands: r.bands.length, mode: st.output.mode };
+    },
+    'rc.discard': () => { rcCall('discard'); const R = rcState(); if (R.step !== 'result') throw new Error('NOTHING TO DISCARD'); rcReset(); R.step = 'idle'; push(); },
+    'rc.done': () => { rcCall('done'); const R = rcState(); if (R.step !== 'applied') throw new Error('NOTHING TO FINISH'); rcReset(); R.step = 'idle'; push(); },
+    'rc.undo': () => {
+      rcCall('undo'); const R = rcState(); if (!R.can_undo) throw new Error('NOTHING TO UNDO');
+      R.active = rcUndo; R.can_undo = false; rcReset(); R.step = 'idle'; push();
+    },
+    'rc.disable': () => { rcCall('disable'); settings.values.room_correction.enabled = false; rcState().active.enabled = false; pushSettings(); push(); },
+    'rc.cal_open': () => { rcCall('cal_open'); const c = rcState().cal; c.pending = null; c.error = null; c.window = { open: true, remaining_s: 120 }; push(); return { seconds: 120 }; },
+    'rc.cal_close': () => { rcCall('cal_close'); rcState().cal.window = { open: false, remaining_s: 0 }; push(); },
+    'rc.cal_accept': a => {
+      rcCall('cal_accept', a); const c = rcState().cal, p = c.pending;
+      if (!p) throw new Error('NO FILE WAITING');
+      if (!['0', '90'].includes(a.orientation)) throw new Error('ORIENTATION MUST BE 0 OR 90');
+      if (p.serial_mismatch && a.confirm !== true) throw new Error('SERIAL ' + p.serial + ' IS NOT THE CONNECTED MIC (' + p.mic_serial + '): CONFIRM');
+      const name = `umik1-${p.serial}-${a.orientation}deg.txt`;
+      c.files = c.files.filter(f => f.name !== name).concat({ name, serial: p.serial, orientation: a.orientation, f_lo: p.f_lo, f_hi: p.f_hi });
+      c.active = name; settings.values.room_correction.cal_file = name; c.pending = null; rcRefresh(); pushSettings(); push(); return { name };
+    },
+    'rc.cal_reject': () => { rcCall('cal_reject'); const c = rcState().cal; c.pending = null; c.error = null; push(); },
+    'rc.cal_select': a => {
+      rcCall('cal_select', a); const c = rcState().cal;
+      if (!c.files.some(f => f.name === a.name)) throw new Error('NO SUCH CALIBRATION FILE');
+      c.active = a.name; settings.values.room_correction.cal_file = a.name; rcRefresh(); pushSettings(); push();
+    },
+    'rc.cal_delete': a => {
+      rcCall('cal_delete', a); const c = rcState().cal; c.files = c.files.filter(f => f.name !== a.name);
+      if (c.active === a.name) { c.active = null; settings.values.room_correction.cal_file = ''; } rcRefresh(); pushSettings(); push();
+    },
     'system.poweroff': () => { setTimeout(() => { st.display.power = 'off'; push(); }, 1200); },
   };
   function setHeadphones(on) {
@@ -590,7 +731,7 @@ export function createMock(store) {
   return {
     onopen: null,
     start() {
-      loadTrack(0); st.now.position = 100; st.now.updated_at = nowS();
+      rcState(); loadTrack(0); st.now.position = 100; st.now.updated_at = nowS();
       if (params.get('source') === 'bluetooth') { btNow(); st.now.position = 42; }
       store.setConnected(true); pushSettings(); push();
       timer = setInterval(() => { if (st.now.source !== 'bluetooth' && st.now.playing && pos() >= st.now.duration) { loadTrack(ti + 1); sync(true); } }, 500);
