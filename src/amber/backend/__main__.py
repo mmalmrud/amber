@@ -15,6 +15,7 @@ from amber.backend.controller import Controller
 from amber.backend.hardware import DeviceWatcher
 from amber.backend.inputs import EvdevInputs, MockInputs
 from amber.backend.wm import Desktop
+from amber.backend.network import MockNetworkBackend, NetworkService, NmcliBackend
 from amber.backend.mpd import MockMpd, MpdService
 from amber.backend.spotify import SoloistClient
 from amber.backend.updates import MockUpdates, UpdateService
@@ -25,7 +26,7 @@ from amber.backend.updates import MockUpdates, UpdateService
 RUN_KWARGS = {"print": None, "access_log": None}
 
 
-def build(mock: bool) -> Controller:
+def build(mock: bool, network=None) -> Controller:
     cfg = settings.effective()
     svc = cfg["services"]
     if mock:
@@ -45,6 +46,7 @@ def build(mock: bool) -> Controller:
         # the live settings (ctrl.cfg), so bluetooth.pair_window_s changes apply to the next window
         ctrl.bluetooth = (MockBluetooth(ctrl.on_bluetooth_change, lambda: ctrl.cfg) if mock
                           else BluetoothService(DbusFastBus(), lambda: ctrl.cfg, ctrl.on_bluetooth_change))
+    ctrl.network = NetworkService(network or (MockNetworkBackend() if mock else NmcliBackend()))
     return ctrl
 
 

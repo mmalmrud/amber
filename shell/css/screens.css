@@ -228,3 +228,26 @@
 
 .applybar{position:absolute;left:0;right:0;bottom:0;z-index:15;display:flex;align-items:center;justify-content:space-between;background:#000;border-top:2px solid var(--a);padding:8px 8px 8px 20px}
 .applybar .tbtn{min-width:0;padding:0 20px;font-size:28px}
+/* SYS > NETWORK */
+.netscreen{display:flex;flex-direction:column;height:100%}
+.nettabs{flex:none;padding:6px 12px 0}
+.nettabs .btn{height:52px;font-size:28px}
+.netgrid{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:0 16px;padding:4px 12px;border-bottom:2px solid var(--b)}
+.netcell{min-width:0;display:flex;align-items:baseline;gap:10px;height:34px;font-size:26px}
+.netcell .lab{flex:none;width:112px;font-size:20px;color:var(--d);margin:0}
+.netcell .v{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.netbar{flex:none;display:flex;gap:10px;padding:8px 12px}
+.netbar .btn{flex:1;min-width:0;height:56px;font-size:28px;padding:0}
+.netlist{position:relative;flex:1;min-height:0;padding:0 12px}
+.netrow{display:flex;align-items:center;gap:14px;width:100%;height:60px;margin-top:6px;padding:0 16px;font-size:30px;text-align:left}
+.netrow .sg{flex:none;letter-spacing:1px}
+.netrow .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.netrow .lk{flex:none;font-size:20px;opacity:.7}
+.netrow .rt{flex:none;min-width:150px;text-align:right;font-size:22px}
+.netoff{height:300px}
+.netpw .pwrow{display:flex;gap:10px}
+.netpw .pwrow .btn{flex:none;width:150px;height:64px;font-size:28px;padding:0}
+.netip .iprow{display:flex;gap:10px;margin-top:6px}
+.netip .sfield{height:56px;font-size:28px;margin:0;flex:1}
+.netip .sfield.ipp{flex:none;width:110px}
+.netip .sfield.dis{opacity:.45}
