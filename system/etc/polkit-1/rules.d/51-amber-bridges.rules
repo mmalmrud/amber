@@ -1,0 +1,10 @@
+// Let the backend (a system service running as the login user) start, stop and restart the output bridge units
+// (amber-bridge@<slug>.service) and read their state. Nothing else.
+polkit.addRule(function(action, subject) {
+    if (subject.user == "{{AMBER_USER}}" &&
+        action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") !== undefined &&
+        /^amber-bridge@[a-z0-9-]+\.service$/.test(action.lookup("unit"))) {
+        return polkit.Result.YES;
+    }
+});

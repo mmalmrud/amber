@@ -42,6 +42,7 @@ class Context:
     units_changed: bool = False
     user_units_changed: bool = False                  # ~/.config/systemd/user changed: --user daemon-reload
     dconf_update: bool = False                        # /etc/dconf/db changed: run `dconf update`
+    aloop_check: bool = False                         # /etc/modprobe.d changed: compare the loaded snd-aloop options (installer/aloop.py)
     codename: str = ""
     warnings: list = field(default_factory=list)
     note: str = ""                     # suffix for this step's "ok" line, e.g. "(pending reboot)"

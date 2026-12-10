@@ -120,8 +120,9 @@ class FakeRunner:
 
 
 class FakeSettings:
-    def __init__(self, data: Path, dac_present=False):
+    def __init__(self, data: Path, dac_present=False, test_output=False):
         self.dac_present = dac_present
+        self.test_output = test_output
         self.migrated = False
         self.required: list[dict] = []
         self.set_calls: list = []
@@ -129,7 +130,10 @@ class FakeSettings:
 
     def effective(self):
         return {"audio": {"sample_rate": 48000},
-                "hardware": {"dac_present": self.dac_present, "dac_overlay": "hifiberry-dac8x"}}
+                "hardware": {"dac_present": self.dac_present, "dac_overlay": "hifiberry-dac8x",
+                             "test_output": {"enabled": self.test_output, "device": "hdmi:CARD=vc4hdmi0,DEV=0"}},
+                "outputs": {"multi_device": "amber_multi"}, "services": {"loopback_extra": "Loopback2"},
+                "devices": {"alsa:sndrpihifiberry": {"role": "primary", "card_id": "sndrpihifiberry"}}}
 
     def needs_migration(self):
         return not self.migrated
@@ -148,6 +152,10 @@ class FakeSettings:
 class FakeGen:
     def __init__(self, data: Path):
         self.data = data
+
+    def multi_asound(self, base, loopback_card):
+        from amber import camilla_gen
+        return camilla_gen.multi_asound(base, loopback_card)
 
     def write_all(self):
         p = self.data / "generated" / "active.yml"

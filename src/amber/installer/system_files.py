@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 from .context import Context, StepError
-from . import settings_step
+from . import aloop, settings_step
 
 BEGIN, END = "# BEGIN amber", "# END amber"
 SPECIAL = ("boot-config.block", "boot-overlays")   # handled by boot_config.py
@@ -47,14 +47,19 @@ def replace_block(text: str, body: str) -> str:
 def action_for(rel: str, ctx: Context):
     """What a changed file requires: restarts or a reboot."""
     name = Path(rel).name
-    if rel.startswith("etc/systemd/system/") and rel.endswith(".service"):
+    if rel.startswith("etc/systemd/system/") and rel.endswith("@.service"):
+        ctx.units_changed = True
+        ctx.restart.add(name.replace("@.service", "@*.service"))      # running instances only (systemctl try-restart)
+    elif rel.startswith("etc/systemd/system/") and rel.endswith(".service"):
         ctx.units_changed = True
         ctx.restart.add(name)
     elif rel.startswith("etc/systemd/system/"):
         ctx.units_changed = True
         ctx.reboot_needed = True                      # getty drop-in
-    elif rel.startswith(("etc/modules-load.d/", "etc/modprobe.d/", "etc/systemd/logind.conf.d/")):
+    elif rel.startswith(("etc/modules-load.d/", "etc/systemd/logind.conf.d/")):
         ctx.reboot_needed = True
+    elif rel.startswith("etc/modprobe.d/"):
+        ctx.aloop_check = True                        # snd-aloop options: reloaded live when idle (installer/aloop.py), else a reboot
     elif rel.startswith("etc/systemd/journald.conf.d/"):
         ctx.restart.add("systemd-journald.service")
     elif rel.startswith("etc/bluetooth/"):
@@ -111,6 +116,7 @@ def run(ctx: Context) -> list[str]:
     base = ctx.repo / "system"
     audio = settings_step.effective(ctx).get("audio", {})
     spotify = settings_step.effective(ctx).get("spotify", {})
+    eff = settings_step.effective(ctx)
     extra = {"AMBER_SAMPLE_RATE": str(audio.get("sample_rate", 48000)),
              "AMBER_STARTUP_GAIN_DB": startup_gain_db(audio),
              "AMBER_SPOTIFY_NAME": systemd_quote(str(spotify.get("device_name", "Amber"))),
@@ -138,6 +144,9 @@ def run(ctx: Context) -> list[str]:
             if not ctx.check:
                 action_for(rel, ctx)
 
+    changes += multi_asound(ctx, eff)
+    changes += aloop.pending(ctx)
+
     for d in HOME_DIRS:
         if ctx.ensure_dir(ctx.home / d):
             changes.append(f"mkdir ~/{d}")
@@ -147,6 +156,21 @@ def run(ctx: Context) -> list[str]:
     changes += dconf(ctx)
     changes += units(ctx)
     return changes
+
+
+MULTI_ASOUND = "/etc/alsa/conf.d/60-amber-multi.conf"
+
+
+def multi_asound(ctx: Context, eff: dict) -> list[str]:
+    """The ALSA `multi` PCMs of the main playback with extra output cards (camilla_gen.multi_asound), from the settings."""
+    core = settings_step.load_core(ctx)
+    if core is None or not hasattr(core.camilla_gen, "multi_asound"):
+        return []
+    text = core.camilla_gen.multi_asound((eff.get("outputs") or {}).get("multi_device", "amber_multi"),
+                                         (eff.get("services") or {}).get("loopback_extra", "Loopback2"))
+    if ctx.write_file(MULTI_ASOUND, text, mode=0o644):
+        return [MULTI_ASOUND.lstrip("/")]
+    return []
 
 
 def retire_files(ctx: Context) -> list[str]:
@@ -202,7 +226,8 @@ def units(ctx: Context) -> list[str]:
     if ctx.units_changed and not ctx.check:
         run_(["systemctl", "daemon-reload"], sudo=True)
 
-    ours = sorted(p.name for p in (ctx.repo / "system/etc/systemd/system").glob("*.service"))
+    # templates (amber-bridge@.service) have no [Install]: the backend starts their instances
+    ours = sorted(p.name for p in (ctx.repo / "system/etc/systemd/system").glob("*.service") if "@" not in p.name)
     for u in ours:
         if run_(["systemctl", "is-enabled", u]).out.strip() != "enabled":
             changes.append(f"enable {u}")

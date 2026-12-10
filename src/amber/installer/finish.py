@@ -6,6 +6,7 @@ import os
 import time
 from pathlib import Path
 
+from . import aloop
 from .context import Context
 
 
@@ -51,15 +52,15 @@ def restart(ctx: Context) -> list[str]:
     """Restart marked units. Returns descriptions (what happened, or would happen)."""
     if not (ctx.check or not ctx.live) and backend_restart_reasons(ctx):
         ctx.restart.add("amber-backend.service")      # camilladsp restarts only when its own files changed
-    system = sorted(ctx.restart, key=lambda u: (u == "amber-backend.service", u))
-    user = sorted(ctx.user_restart)
     if ctx.check or not ctx.live:
         return []
-    changes = []
+    changes = aloop.reload(ctx)                        # may add camilladsp, the backend and the user audio units to the restarts
+    system = sorted(ctx.restart, key=lambda u: (u == "amber-backend.service", u))
+    user = sorted(ctx.user_restart)
     if ctx.target("/proc/modules").exists() and "snd_aloop" not in ctx.target("/proc/modules").read_text():
         ctx.runner.run(["modprobe", "snd-aloop"], sudo=True)
     for u in system:
-        r = ctx.runner.run(["systemctl", "restart", u], sudo=True)
+        r = ctx.runner.run(["systemctl", "try-restart" if "@" in u else "restart", u], sudo=True)
         changes.append(f"restarted {u}" if r.rc == 0 else f"could not restart {u}")
         if r.rc != 0:
             ctx.warn(f"restart {u} failed: {r.err.strip()}")

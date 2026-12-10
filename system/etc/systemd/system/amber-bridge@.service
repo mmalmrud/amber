@@ -1,0 +1,21 @@
+[Unit]
+Description=Amber output bridge %i (loopback leg -> USB sound card, CamillaDSP)
+# Started and stopped by the backend (never enabled): one instance per extra card that has a mapped output.
+# data/generated/bridge-%i.yml and bridge-%i.env (the websocket port) are written by the backend before it starts the unit.
+After=sound.target camilladsp.service
+Wants=sound.target
+ConditionPathExists={{AMBER_ROOT}}/data/generated/bridge-%i.yml
+
+[Service]
+User={{AMBER_USER}}
+SupplementaryGroups=audio
+EnvironmentFile={{AMBER_ROOT}}/data/generated/bridge-%i.env
+# The card is gone (unplugged) or the main instance is restarting: CamillaDSP exits, the backend stops the unit when it sees
+# the card go; until then retry quietly. The main chain never depends on a bridge.
+ExecStart=/usr/local/bin/camilladsp -p ${AMBER_BRIDGE_PORT} -a 127.0.0.1 {{AMBER_ROOT}}/data/generated/bridge-%i.yml
+Restart=on-failure
+RestartSec=2
+StartLimitIntervalSec=0
+Nice=-10
+LimitRTPRIO=95
+LimitMEMLOCK=infinity
