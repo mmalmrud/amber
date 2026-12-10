@@ -499,3 +499,14 @@ def test_installer_never_touches_bluetooth_pairings(env, capsys):
     assert [p.name for p in (env.root / "var/lib/bluetooth").rglob("*") if p.is_file()] == ["info"]
     assert not any("/var/lib/bluetooth" in " ".join(c) for c in env.runner.log)
     assert not (REAL_REPO / "system/var").exists()          # nothing in the repo maps onto /var/lib/bluetooth
+
+
+# ---- Wi-Fi / Ethernet (SYS > NETWORK)
+def test_network_package_and_polkit_rule(env, capsys):
+    entries = apt.parse((REAL_REPO / "deps/apt.txt").read_text())
+    assert ["network-manager"] in entries
+    run(env.make(), capsys)
+    rule = (env.root / "etc/polkit-1/rules.d/52-amber-network.rules").read_text()
+    assert 'subject.user == "pi"' in rule and "{{" not in rule
+    for action in ("network-control", "enable-disable-wifi", "wifi.scan", "settings.modify.system", "settings.modify.own"):
+        assert f"org.freedesktop.NetworkManager.{action}" in rule

@@ -35,9 +35,10 @@ const SCHEMA = {
   'display.standby_after_min': E([0, 10, 30, 60, 120, 240], 'Soft standby after', { unit: 'min' }),
   'hardware.dac_present': { type: 'bool', ui: false, apply: 'restart' },
   'bluetooth.enabled': { type: 'bool', label: 'Bluetooth audio input (A2DP sink)', ui: true, apply: 'restart' },
-  'bluetooth.device_name': { type: 'string', label: 'Bluetooth device name', ui: true, apply: 'live' },
+  'bluetooth.device_name': { type: 'string', label: 'Bluetooth device name', ui: true, apply: 'live', min_len: 1, max_len: 32 },
   'bluetooth.pair_window_s': { type: 'int', min: 30, max: 300, step: 10, unit: 's', label: 'Pairing window', ui: true, apply: 'live' },
   'bluetooth.auto_source': { type: 'bool', label: 'Switch to Bluetooth when a phone starts playing', ui: true, apply: 'live' },
+  'system.auto_update': { type: 'bool', label: 'Automatic updates', ui: true, apply: 'live' },
   // outputs (schema 3): objects {device, channels, trim_db, delay_ms, mute}; vu, extra_enabled, bridge_latency_ms, multi_device and the registry are not editable (ui:false)
   devices: { type: 'object', check: 'devices', ui: false, apply: 'live', label: 'Audio device registry' },
   'outputs.mains': { type: 'object', check: 'output2', ui: true, apply: 'live', label: 'Main speakers output' },
@@ -82,6 +83,7 @@ const VALUES = {
   display: { brightness: 100, glow: 'medium', scanlines: 'low', motion: 'full', dim_after_min: 2, dim_level: 35, off_after_min: 10, standby_after_min: 30 },
   hardware: { dac_present: false },
   bluetooth: { enabled: true, device_name: 'Amber', pair_window_s: 120, auto_source: true },
+  system: { auto_update: false },
   outputs: { mains: outObj(PRIMARY, [0, 1]), vu: outObj(PRIMARY, [2, 3]), sub: outObj(PRIMARY, [4, 5]), headphones: outObj(PRIMARY, [6, 7]),
     extra: {}, extra_enabled: true, bridge_latency_ms: 15, multi_device: 'amber_multi' },
 };
@@ -242,6 +244,9 @@ export function createMock(store) {
     bluetooth: { available: true, pairing: { active: false, until: null }, connected: false, playing: false,
       devices: [{ addr: 'AA:BB:CC:00:11:22', name: 'Mock Phone', paired: true, connected: false, trusted: true }, { addr: 'AA:BB:CC:33:44:55', name: 'Kitchen Tablet With A Rather Long Name', paired: true, connected: false, trusted: true }] },
     nas: { servers: [], scanning: false, discovering: false, discovered: [] },
+    update: { status: 'idle', current: 'a44826f', current_date: '2026-12-09', available: null, behind: 0, last_checked: null, error: null },
+    // ?net=off: no NetworkManager, ?net=eth: Ethernet only, ?net=none: nothing connected
+    network: null,
     services: { camilladsp: true, mpd: true, bluetooth: true, spotify: true, spotify_paired: true }, hardware: { dac_present: false, encoder: false, headphone_detect: false },
   };
   const settings = { schema: SCHEMA, values: structuredClone(VALUES) };
@@ -314,8 +319,25 @@ export function createMock(store) {
     return { source: 'spotify', current: cur, previous: [], upcoming: up, capabilities: CAPS.spotify, context: { uri: q.contextUri, name: q.contextName } };
   }
   const pushQueue = src => store.setQueue(queuePayload(src));
-  const dev = { unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [] };
+  const dev = { netCalls: [], unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [] };
   let btTimer = 0;
+  const NETS = { 'Mock Home': [82, 'WPA2', 'mockpassword'], 'Neighbour': [45, 'WPA2', 'neighbourpw'], 'Cafe Guest': [30, '', ''], 'Far Away': [12, 'WPA1 WPA2', 'farawaypw'] };
+  const netIp = { wifi: { method: 'dhcp', ip: '192.168.1.50', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] }, ethernet: { method: 'dhcp', ip: '192.168.1.60', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] } };
+  const nm = { avail: true, wifiOn: true, ssid: 'Mock Home', eth: false, known: ['Mock Home'] };
+  const netMode = params.get('net');
+  if (netMode === 'off') { nm.avail = false; nm.wifiOn = false; nm.ssid = null; nm.known = []; }
+  else if (netMode === 'eth') { nm.ssid = null; nm.eth = true; }
+  else if (netMode === 'none') nm.ssid = null;
+  const netBuild = () => {
+    const on = nm.wifiOn && NETS[nm.ssid], none = { method: null, ip: null, prefix: null, gateway: null, dns: [] };
+    st.network = { available: nm.avail, known: [...nm.known],
+      wifi: { present: true, enabled: nm.wifiOn, state: on ? 'connected' : nm.wifiOn ? 'disconnected' : 'unavailable', connection: on ? nm.ssid : null, ssid: on ? nm.ssid : null,
+        signal: on ? NETS[nm.ssid][0] : null, mac: 'AA:BB:CC:DD:EE:01', ...(on ? netIp.wifi : none) },
+      ethernet: { present: true, connected: nm.eth, state: nm.eth ? 'connected' : 'disconnected', connection: nm.eth ? 'Wired connection 1' : null, mac: 'AA:BB:CC:DD:EE:02', ...(nm.eth ? netIp.ethernet : none) } };
+  };
+  const netSync = () => { netBuild(); push(); };
+  netBuild();
+  const needNet = () => { if (!nm.avail) throw new Error('NETWORK MANAGER NOT AVAILABLE'); };
   const btPairEnd = () => { clearTimeout(btTimer); st.bluetooth.pairing = { active: false, until: null }; push(); };
   const sp = (name, f) => (a = {}) => {                       // browse commands: honour sign-in, a forced failure and a fake latency
     if (!st.spotify.signed_in && !String(a.path || '').startsWith('nas:') && a.source !== 'nas') throw new Error('not signed in to Spotify');
@@ -339,6 +361,30 @@ export function createMock(store) {
     return a.action === 'from_here' ? { action: 'from_here', mode: 'queue' } : { action: 'now', added: tracks.length };
   }
   const handlers = {
+    'net.scan': a => {
+      dev.netCalls.push({ cmd: 'scan', ...a }); needNet();
+      if (!nm.wifiOn) throw new Error('WI-FI IS OFF');
+      return Object.entries(NETS).map(([ssid, [signal, security]]) => ({ ssid, signal, security, known: nm.known.includes(ssid), active: nm.ssid === ssid }))
+        .sort((x, y) => y.signal - x.signal);
+    },
+    'net.connect': a => {
+      dev.netCalls.push({ cmd: 'connect', ...a }); needNet();
+      if (a.iface === 'ethernet') { nm.eth = true; return netSync(); }
+      const n = NETS[a.ssid]; if (!n) throw new Error('NETWORK NOT FOUND');
+      if (!nm.known.includes(a.ssid)) { if (n[1] && a.psk !== n[2]) throw new Error('WRONG PASSWORD'); nm.known.push(a.ssid); }
+      nm.ssid = a.ssid; netSync();
+    },
+    'net.forget': a => { dev.netCalls.push({ cmd: 'forget', ...a }); needNet(); nm.known = nm.known.filter(x => x !== a.ssid); if (nm.ssid === a.ssid) nm.ssid = null; netSync(); },
+    'net.disconnect': a => { dev.netCalls.push({ cmd: 'disconnect', ...a }); needNet(); if (a.iface === 'ethernet') nm.eth = false; else nm.ssid = null; netSync(); },
+    'net.wifi_enabled': a => { dev.netCalls.push({ cmd: 'wifi_enabled', ...a }); needNet(); nm.wifiOn = !!a.on; if (!a.on) nm.ssid = null; netSync(); },
+    'net.ipconfig': a => {
+      dev.netCalls.push({ cmd: 'ipconfig', ...a }); needNet();
+      const k = a.iface === 'ethernet' ? 'ethernet' : 'wifi';
+      if (k === 'ethernet' ? !nm.eth : !nm.ssid) throw new Error('NOT CONNECTED: CONNECT FIRST');
+      if (a.method === 'dhcp') netIp[k] = { method: 'dhcp', ip: k === 'wifi' ? '192.168.1.50' : '192.168.1.60', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] };
+      else netIp[k] = { method: 'static', ip: a.address, prefix: a.prefix, gateway: a.gateway || null, dns: a.dns || [] };
+      netSync();
+    },
     'browse.open': sp('open', a => browsePage(a.path, a.offset || 0, { ...dev, st })),
     'browse.search': sp('search', a => { dev.searches.push({ ...a }); return a.source === 'nas' ? nasSearch(a.q, a.types, a.offset || 0, st) : searchPage(a.q, a.types, a.offset || 0); }),
     'browse.play': a => {
@@ -433,6 +479,8 @@ export function createMock(store) {
         const cur = settings.values.outputs[a.key.slice(8)];      // mains / sub / headphones: device and channels are locked (settings.stage_value)
         if (cur && (a.value.device !== cur.device || JSON.stringify(a.value.channels) !== JSON.stringify(cur.channels))) throw new Error(`${a.key}: device and channels are fixed (only trim, delay and mute can be changed)`);
       }
+      const sk = SCHEMA[a.key];
+      if (sk?.type === 'string' && (typeof a.value !== 'string' || (sk.max_len && a.value.length > sk.max_len) || (sk.min_len && a.value.length < sk.min_len))) throw new Error(`${a.key}: invalid text`);
       dev.sets.push({ key: a.key, value: a.value });
       setPath(a.key, a.value);
       if (a.key === 'output.mode') { st.output.mode = a.value; st.output.label = LABEL[a.value]; push(); }
@@ -443,7 +491,7 @@ export function createMock(store) {
         push();
       }
       if (a.key.startsWith('outputs.')) { syncDevices(); push(); }
-      pushSettings(); return 'live';
+      pushSettings(); return sk?.apply || 'live';
     },
     // same rules as controller.set_extra_output / remove_extra_output
     'outputs.set_extra': a => {
@@ -505,6 +553,23 @@ export function createMock(store) {
     'display.sleep': () => { st.display.power = 'off'; push(); },
     'input.grab': a => { grabbed = !!a.on; },
     'app.home': () => {}, 'osk.toggle': () => {}, 'osk.show': () => {}, 'osk.hide': () => {},
+    // ?update=available|offline|fail: what the next CHECK finds (offline/fail: status failed). window.amberMock.dev.updateCalls records the commands.
+    'update.check': async () => {
+      dev.updateCalls.push('check'); st.update.status = 'checking'; st.update.error = null; push();
+      await new Promise(r => setTimeout(r, 300));
+      const mode = new URLSearchParams(location.search).get('update');
+      if (mode === 'offline') { st.update.status = 'failed'; st.update.error = 'cannot reach the update server (offline?)'; }
+      else { Object.assign(st.update, mode === 'available' ? { status: 'available', behind: 2, available: 'b123456' } : { status: 'up_to_date', behind: 0, available: null }, { last_checked: nowS(), error: null }); }
+      push(); return { current: st.update.current, available: st.update.available, behind: st.update.behind, checked_at: st.update.last_checked };
+    },
+    'update.apply': () => {
+      if (st.update.status !== 'available') throw new Error('no update available: run CHECK FOR UPDATES first');
+      dev.updateCalls.push('apply'); st.update.status = 'applying'; push();
+      if (new URLSearchParams(location.search).get('update') === 'fail') setTimeout(() => { st.update.status = 'failed'; st.update.error = 'the update failed (exit-code, exit 1); see: journalctl -u amber-update.service'; push(); }, 600);
+    },
+    // both lists are read by tests: dev.systemCalls (update screen), dev.sysCalls (restart/reboot-needed banner)
+    'system.reboot': () => { dev.systemCalls.push('reboot'); dev.sysCalls = (dev.sysCalls || []).concat('reboot'); },
+    'system.restart': () => { dev.systemCalls.push('restart'); dev.sysCalls = (dev.sysCalls || []).concat('restart'); },
     'system.poweroff': () => { setTimeout(() => { st.display.power = 'off'; push(); }, 1200); },
   };
   function setHeadphones(on) {

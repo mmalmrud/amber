@@ -23,6 +23,9 @@ def wireplumber_is_old(ctx: Context) -> bool:
     return ctx.codename in ("", "bookworm")
 
 
+# oneshot system units that are only started on demand: never enabled, never restarted by the installer
+# (amber-update.service runs this very installer)
+ONESHOT_UNITS = {"amber-update.service"}
 GLOBAL_USER_UNITS = ["mpd.service", "pipewire.socket", "pipewire-pulse.socket",
                      "wireplumber.service"]
 
@@ -53,7 +56,8 @@ def action_for(rel: str, ctx: Context):
         ctx.restart.add(name.replace("@.service", "@*.service"))      # running instances only (systemctl try-restart)
     elif rel.startswith("etc/systemd/system/") and rel.endswith(".service"):
         ctx.units_changed = True
-        ctx.restart.add(name)
+        if name not in ONESHOT_UNITS:                 # restarting it would run (or kill) an update
+            ctx.restart.add(name)
     elif rel.startswith("etc/systemd/system/"):
         ctx.units_changed = True
         ctx.reboot_needed = True                      # getty drop-in
@@ -235,7 +239,7 @@ def units(ctx: Context) -> list[str]:
         run_(["systemctl", "daemon-reload"], sudo=True)
 
     # templates (amber-bridge@.service) have no [Install]: the backend starts their instances
-    ours = sorted(p.name for p in (ctx.repo / "system/etc/systemd/system").glob("*.service") if "@" not in p.name)
+    ours = sorted(p.name for p in (ctx.repo / "system/etc/systemd/system").glob("*.service") if "@" not in p.name and p.name not in ONESHOT_UNITS)
     for u in ours:
         if run_(["systemctl", "is-enabled", u]).out.strip() != "enabled":
             changes.append(f"enable {u}")

@@ -201,6 +201,14 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `bt.pair_start` | `{seconds?}` (5..600, default `bluetooth.pair_window_s`) | open the pairing window (Discoverable + Pairable); result `{until}` (epoch s); again = restart the window |
 | `bt.pair_cancel` | | close the window |
 | `bt.forget` / `bt.connect` / `bt.disconnect` | `{addr}` (MAC) | unpair / connect / disconnect a paired device; error `COULD NOT <ACTION>` when BlueZ refuses or the device is unknown |
+| `net.scan` | `{rescan?}` (default true) | the Wi-Fi networks in range: `[{ssid, signal 0..100, security ("" = open), known, active}]`, one per SSID, strongest first, hidden (empty) SSIDs left out; a rescan slower than 6 s falls back to NetworkManager's cached list |
+| `net.connect` | `{iface?: "wifi"\|"ethernet", ssid?, psk?}` (psk 8..63 characters) | `iface:"ethernet"`: bring the Ethernet device up. Wi-Fi (default): a saved network: activate its profile (a given `psk` replaces the saved one first); a new one: create it and connect (no `psk` for an open network). Waits up to 30 s (the shell uses a 45 s timeout). Errors `WRONG PASSWORD`, `NETWORK NOT FOUND`, `TIMED OUT`; a profile created by a failed attempt is deleted again. Only Wi-Fi profiles are matched, activated, modified or deleted (by UUID), never an Ethernet or VPN profile of the same name. The password is an nmcli argument (new network: `device wifi connect ... password`, saved network: `connection modify ... wifi-sec.psk`), visible in `ps` while the command runs |
+| `net.forget` | `{ssid}` | delete the saved Wi-Fi profile; error `NOT A SAVED NETWORK` |
+| `net.disconnect` | `{iface?: "wifi"\|"ethernet"}` (default wifi) | disconnect that device |
+| `net.ipconfig` | `{iface, method: "dhcp"\|"static", address?, prefix?, gateway?, dns?}` | IPv4 configuration of the connection that is active on the interface (`nmcli connection modify` + `connection up`). Static: `address` dotted quad (not 0/127/multicast/link-local, not the network or broadcast address), `prefix` 1..30, optional `gateway` inside the subnet, `dns` list (or a string separated by spaces/commas) of up to 3 addresses; DHCP clears the static values. Errors `BAD ADDRESS`, `PREFIX MUST BE 1-30`, `GATEWAY NOT IN THE SUBNET`, `BAD DNS`, `NOT CONNECTED: CONNECT FIRST` |
+| `net.wifi_enabled` | `{on}` | Wi-Fi radio on/off |
+
+All `net.*` commands answer `NETWORK MANAGER NOT AVAILABLE` when `nmcli` is missing or NetworkManager is not running (`network.available` false). The shell asks for confirmation before anything that may cut the connection (DISCONNECT, FORGET of the active network, Wi-Fi OFF, switching network): the Pi is usually administered over Wi-Fi.
 
 All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service is off (`bluetooth.enabled` false) or BlueZ is absent, and count as activity (wake the screen).
 | `settings.set` | `{key, value}` | origin `ui`; reply result = apply level |
@@ -214,6 +222,10 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
 | `app.home` | | hide the keyboard, focus the shell window (encoder long-press does the same; also closes the sign-in window's focus) |
 | `osk.show` / `osk.hide` / `osk.toggle` | | on-screen keyboard (squeekboard) |
 | `system.poweroff` | `{confirm:true}` | mute, stop, `systemctl poweroff` |
+| `system.reboot` | | same steps as poweroff, then `systemctl reboot` (login1, polkit rule `50-amber-power.rules`); the shell asks first (SYS > UPDATE > REBOOT) |
+| `system.restart` | | reply and toast first, then (0.5 s later) the backend stops itself with SIGTERM; `amber-backend.service` has `Restart=always`, so systemd brings it back (a plain `on-failure` would not restart a clean exit). The shell reconnects |
+| `update.check` | | `git fetch` + compare with the tracked upstream; result `{current, available, behind, checked_at}`; offline or no upstream: state `update.status` becomes `failed` with `error` (the command still replies ok) |
+| `update.apply` | | only when `update.status` is `available`: starts `amber-update.service` (`systemctl start --no-block`, polkit rule `53-amber-update.rules`, that one unit and verb only) and returns at once; see "Updates" |
 
 ### State snapshot
 
@@ -237,6 +249,13 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
                 "connected":false,"playing":false},
   "nas": {"servers":[{"id":"fileserver","name":"Fileserver","type":"smb","host":"nas.lan","detail":"Music","status":"ok"}],
           "scanning":false,"discovering":false,"discovered":[]},
+  "update": {"status":"idle","current":"a44826f","current_date":"2026-12-09","available":null,"behind":0,
+             "last_checked":null,"error":null},
+  "network": {"available":true,
+              "wifi":{"present":true,"enabled":true,"state":"connected","connection":"Home","ssid":"Home","signal":82,"method":"dhcp",
+                      "ip":"192.168.1.50","prefix":24,"gateway":"192.168.1.1","dns":["192.168.1.1"],"mac":"AA:BB:CC:DD:EE:01"},
+              "ethernet":{"present":true,"connected":false,"state":"disconnected","connection":null,"method":null,"ip":null,"prefix":null,
+                          "gateway":null,"dns":[],"mac":"AA:BB:CC:DD:EE:02"},"known":["Home"]},
   "devices": [{"id":"alsa:sndrpihifiberry","name":"HiFiBerry DAC8x","card_id":"sndrpihifiberry","channels":8,
                "rates":[44100,48000],"formats":["S32_LE"],"connected":false,"role":"primary","kind":"platform",
                "capture":false,"outputs":["mains","vu","sub","headphones"]}],
@@ -454,6 +473,10 @@ open sheet or of the add form is frozen/narrowed so typing is not lost).
   found below 100 % at first connect is reset to 100 without touching the DSP.
 - **Shell**: SRC > SPOTIFY selects the source and opens the browser; NOW shows "CAST TO <name> FROM THE SPOTIFY APP" while nothing is loaded
   (or "SPOTIFY ENGINE OFFLINE" / "PAIR: CHOOSE '<NAME>' IN A SPOTIFY APP ONCE", S5). Covers are loaded straight from Spotify's CDN with `crossOrigin=anonymous`.
+
+## Network (SYS > NETWORK)
+
+`backend/network.py`: `NmcliBackend` drives NetworkManager through `nmcli -t` (terse output, `\:` escapes handled; `_run` is injectable so tests never run nmcli), `MockNetworkBackend` is the in-memory twin (tests, `--mock-hw`), `NetworkService` caches the `network` state (polled every 12 s and refreshed right after each command), serialises the commands and reports changes to the controller. `network.available` is false when `nmcli` is missing or NetworkManager is not running; the shell then says so. A saved profile is matched to a network by its connection name (nmcli names the profiles it creates after the SSID); `known` lists the saved Wi-Fi profiles. The polkit rule `52-amber-network.rules` (installed like 50/51) lets the login user use the NetworkManager actions `network-control`, `enable-disable-wifi`, `wifi.scan`, `settings.modify.system` and `settings.modify.own`; `network-manager` is in `deps/apt.txt`. `state` is nmcli's device state (`connected`, `disconnected`, `unavailable`, ...), `method` is `dhcp` or `static` (from the connection's `ipv4.method`). Shell: `screens/network.js`, one tab per interface (WI-FI / ETHERNET): status grid, CONNECT / DISCONNECT, IP CONFIG sheet (DHCP or static, checked in the shell and again in the backend, always confirmed); Wi-Fi also has on/off, SCAN and the list with signal bars / lock / CONNECTED / SAVED, an action sheet and a password sheet with the on-screen keyboard; the SYS menu row shows the SSID, `ETHERNET` or `OFFLINE`.
 
 ## Bluetooth A2DP sink (milestone B1, first half)
 
@@ -736,6 +759,33 @@ reference, which cancels the analog path) with `camilla_gen.response_db`, the re
 - **Mock mode**: `?mock=1&source=spotify` has a fake queue with all three groups (`&queue=empty`: empty), `queue.jump` works in the mock,
   `browse.play` next/queue appends to it; calls are recorded in `window.amberMock.dev.queueCalls`. Tests: `tests/backend/test_queue.py`, `tests/shell/test_shell_queue.py`
   (`AMBER_S4_SHOTS=<dir>` keeps 960x544 screenshots).
+
+## Updates (SYS > UPDATE)
+
+`src/amber/backend/updates.py` (`UpdateService`, `MockUpdates` under `--mock-hw`; `ctrl.updates`, its task started by `Controller.start`).
+State `update` = `{status, current, current_date, available, behind, last_checked, error}`; `status` is `idle` (never checked) `| checking | up_to_date |
+available | applying | failed`. `current` is the short sha of HEAD (`current_date` its commit date), `available` the short sha of the upstream when `behind` > 0,
+`last_checked` epoch s of the last successful check, `error` the reason of a `failed` (offline, no upstream, unit failure with the hint `journalctl -u amber-update.service`).
+- **Check**: `git fetch` (60 s timeout), then `rev-list --count HEAD..@{u}`. Offline, not a git checkout or no upstream branch is `failed` with a text, never an exception.
+- **Apply**: `systemctl start --no-block amber-update.service`. The unit (`system/etc/systemd/system/amber-update.service`, oneshot, `User=<login user>`,
+  `WorkingDirectory=<clone>`) runs `git pull --ff-only && ./install.sh --yes --no-reboot-prompt`, i.e. exactly the manual update; the installer uses sudo for its system
+  steps (it needs the login user's passwordless sudo, as on Raspberry Pi OS) and restarts `amber-backend.service` itself when the version changed, so the update
+  must not be a child of the backend: that is why it is its own unit. The installer never enables or restarts `amber-update.service`
+  (`ONESHOT_UNITS` in `installer/system_files.py`). Polkit rule `53-amber-update.rules` lets the login user start that unit (`manage-units`, `unit == amber-update.service`,
+  `verb == start`), nothing else.
+- **Result**: while `applying` the backend polls `systemctl show` of the unit every 3 s; a failed unit (`ActiveState=failed` or `Result` not success) becomes
+  `failed` (`exit N`, journal hint). Because the installer restarts the backend, `resume()` at start repeats that look: unit still running = `applying`, unit failed = `failed`.
+  After a successful update the new backend has a new `version`, so the shell reloads itself. A failed update is sticky on purpose: it is shown again after every backend start until a successful
+  CHECK FOR UPDATES (which also runs `systemctl reset-failed amber-update.service`, allowed by the same polkit rule) or a new apply. `inactive` only counts as finished once the unit's
+  `InvocationID` differs from the one before the start (or it was seen running); a unit that never starts within 60 s is `failed`. The unit first runs `sudo -n true`: the installer
+  refuses to run as root and calls sudo itself, so the login user needs passwordless sudo (Raspberry Pi OS default); without it the update fails with that message in the journal.
+- **Automatic updates** (`system.auto_update`, default false, live): `auto_step()` every 60 s: with the setting on, check 300 s after the first look (after start) and then every 24 h;
+  when `available` and `Controller.is_playing()` is false (nothing playing, no audio in the last seconds), apply. While something plays it only stays `available` and is applied at
+  the first quiet minute. A `failed` status is not retried until the next daily check. Times, `run`, `wall`, `sleep` are constructor arguments (tests).
+- **Shell**: `screens/update.js` (route `sys` / `update`, confirm pages `update:now`, `update:reboot`, `update:restart`): installed version, last check, status line, the
+  AUTOMATIC UPDATES row, CHECK FOR UPDATES, UPDATE NOW (enabled only when `available`; confirm: playback stops and the panel reloads), and a SYSTEM section with REBOOT and
+  RESTART BACKEND (each with a confirm page). Mock: `?update=available|offline|fail`; `amberMock.dev.updateCalls` / `systemCalls`.
+- **Settings**: `system.auto_update` (bool, ui, live).
 
 ## Error and empty states (milestone S5)
 
