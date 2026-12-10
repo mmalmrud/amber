@@ -80,24 +80,25 @@ def test_no_extras_no_bridges_not_even_for_the_primary(cfg):
 def test_codec_bridge_is_44k_s16_with_dither(cfg):
     plan, = extra_plans(with_rear(cfg))
     assert (plan.device, plan.slug, plan.card_id, plan.slot, plan.channels, plan.role) == (CODEC, "usb-08bb-2902-usb1-1-2", "CODEC", 1, 2, "extra")
-    assert plan.capture_device == "hw:Loopback2,0,1" and plan.capture_format == "S32LE"
+    assert plan.capture_device == "amber_multi_leg_8_1_1_44100_S32LE" and plan.capture_format == "S32LE"
     assert (plan.rate, plan.main_rate, plan.resample, plan.format, plan.dither) == (44100, 44100, False, "S16LE", True)
     conf = g.render_bridge(plan)
     d = conf["devices"]
     assert d == {"samplerate": 44100, "chunksize": 1024, "queuelimit": 4, "enable_rate_adjust": True,
-                 "capture": {"type": "Alsa", "channels": 2, "device": "hw:Loopback2,0,1", "format": "S32LE"},
+                 "resampler": {"type": "AsyncSinc", "profile": "Balanced"},
+                 "capture": {"type": "Stdin", "channels": 2, "format": "S32LE"},
                  "playback": {"type": "Alsa", "channels": 2, "device": "hw:CARD=CODEC,DEV=0", "format": "S16LE"}}
-    assert "resampler" not in d and "capture_samplerate" not in d
+    assert "capture_samplerate" not in d       # same rate: the resampler only follows the card clock
     assert conf["filters"]["dither"]["parameters"] == {"type": "Flat", "amplitude": 1.0, "bits": 16}
     assert conf["pipeline"] == [{"type": "Filter", "channels": [0, 1], "names": ["dither"]}]
     assert "mixers" not in conf
 
 
-def test_card_without_main_rate_gets_a_synchronous_resampler(cfg):
+def test_card_without_main_rate_converts_in_the_same_async_resampler(cfg):
     cfg["devices"][CODEC] = card(rates=(48000,))
     plan, = extra_plans(with_rear(cfg))
     d = g.render_bridge(plan)["devices"]
-    assert (d["samplerate"], d["capture_samplerate"], d["resampler"]) == (48000, 44100, {"type": "Synchronous"})
+    assert (d["samplerate"], d["capture_samplerate"], d["resampler"]) == (48000, 44100, {"type": "AsyncSinc", "profile": "Balanced"})
     assert d["enable_rate_adjust"] is True
 
 
@@ -127,7 +128,8 @@ def test_primary_bridge_plays_the_dac_in_its_own_format_without_dither_or_resamp
     assert (primary.device, primary.card_id, primary.channels, primary.playback_device) == (DAC, "sndrpihifiberry", 8, "hw:sndrpihifiberry")
     assert (primary.format, primary.capture_format, primary.dither, primary.resample) == ("S32LE", "S32LE", False, False)
     conf = g.render_bridge(primary)
-    assert conf["devices"]["capture"] == {"type": "Alsa", "channels": 8, "device": "hw:Loopback2,0,0", "format": "S32LE"}
+    assert conf["devices"]["capture"] == {"type": "Stdin", "channels": 8, "format": "S32LE"}
+    assert primary.capture_device == "amber_multi_leg_8_1_0_44100_S32LE"
     assert conf["devices"]["playback"] == {"type": "Alsa", "channels": 8, "device": "hw:sndrpihifiberry", "format": "S32LE"}
     assert conf["devices"]["enable_rate_adjust"] is True and "filters" not in conf
 
@@ -137,13 +139,15 @@ def test_primary_bridge_of_the_hdmi_test_output_mixdown(cfg):
     cfg["hardware"]["test_output"]["enabled"] = True
     primary, rear = plans(with_rear(cfg))
     assert (primary.channels, primary.playback_device, primary.format, primary.card_id) == (2, "hdmi:CARD=vc4hdmi0,DEV=0", "S16LE", "vc4hdmi0")
-    assert primary.capture_device == "hw:Loopback2,0,0" and not primary.dither and rear.slot == 1
+    assert primary.capture_device == "amber_multi_leg_2_1_0_44100_S16LE" and not primary.dither and rear.slot == 1
 
 
-def test_bridge_files_carry_the_port(cfg):
+def test_bridge_files_carry_the_port_and_the_capture_for_the_unit(cfg):
     plan, = extra_plans(with_rear(cfg))
     files = g.bridge_files(plan, 1241)
-    assert files["bridge-usb-08bb-2902-usb1-1-2.env"] == "AMBER_BRIDGE_PORT=1241\n"
+    assert files["bridge-usb-08bb-2902-usb1-1-2.env"] == (
+        "AMBER_BRIDGE_PORT=1241\nAMBER_BRIDGE_CAPTURE=amber_multi_leg_8_1_1_44100_S32LE\nAMBER_BRIDGE_FORMAT=S32_LE\n"
+        "AMBER_BRIDGE_CHANNELS=2\nAMBER_BRIDGE_RATE=44100\n")
     text = files["bridge-usb-08bb-2902-usb1-1-2.yml"]
     assert text.startswith(g.HEADER) and yaml.safe_load(text) == g.render_bridge(plan)
 
@@ -154,8 +158,9 @@ def test_primary_gets_leg_0_and_two_cards_get_the_next_legs_in_output_order(cfg)
     c["outputs"]["extra"]["aux"] = out(OTHER, (0, 1))
     ps = plans(c)
     assert [(p.slug, p.role, p.slot, p.capture_device) for p in ps] == [
-        ("alsa-sndrpihifiberry", "primary", 0, "hw:Loopback2,0,0"),
-        ("usb-1234-abcd-ser1", "extra", 1, "hw:Loopback2,0,1"), ("usb-08bb-2902-usb1-1-2", "extra", 2, "hw:Loopback2,0,2")]   # "aux" sorts before "rear"
+        ("alsa-sndrpihifiberry", "primary", 0, "amber_multi_leg_8_2_0_44100_S32LE"),
+        ("usb-1234-abcd-ser1", "extra", 1, "amber_multi_leg_8_2_1_44100_S32LE"),
+        ("usb-08bb-2902-usb1-1-2", "extra", 2, "amber_multi_leg_8_2_2_44100_S32LE")]   # "aux" sorts before "rear"
     assert g.layout(c, {CODEC, OTHER}).bases == {DAC: 0, OTHER: 8, CODEC: 10}
 
 
@@ -213,17 +218,39 @@ def test_test_output_with_extras_mixes_down_the_pair_and_passes_the_blocks(cfg):
     assert [(x["dest"], x["sources"][0]["channel"]) for x in m["mapping"]] == [(0, 0), (1, 1), (2, 8), (3, 9)]
 
 
-def test_multi_asound_defines_every_combination(cfg):
+def test_multi_asound_is_one_loopback_subdevice_with_a_snoop_and_a_route_per_leg(cfg):
     text = g.multi_asound("amber_multi", "Loopback2")
+    assert "type multi" not in text and "timer" not in text.replace("timer_source)", "")
     for pc in (2, 8):
         for legs in (1, 2, 3, 4):
-            assert f"pcm.amber_multi_{pc}_{legs} {{" in text
-    block = text[text.index("pcm.amber_multi_2_2 {"):]
-    block = block[:block.index("\n}\n")]
-    assert 'slaves.l0 { pcm "hw:Loopback2,1,0"  channels 2 }' in block and 'slaves.l2 { pcm "hw:Loopback2,1,2"  channels 2 }' in block
-    assert "bindings.5 { slave l2  channel 1 }" in block and "bindings.6" not in block and "timer" not in text.replace("timer_source)", "")
-    eight = text[text.index("pcm.amber_multi_8_1 {"):]
-    assert 'slaves.l0 { pcm "hw:Loopback2,1,0"  channels 8 }' in eight and "bindings.9 { slave l1  channel 1 }" in eight
+            block = text[text.index(f"pcm.amber_multi_{pc}_{legs} {{"):]
+            block = block[:block.index("\n}\n")]
+            assert 'card "Loopback2"' in block and "device 1" in block and "subdevice 0" in block      # all channels, one cable
+    snoop = text[text.index("pcm.amber_multi_snoop_8_2_44100_S32LE {"):]
+    snoop = snoop[:snoop.index("\n}\n")]
+    assert 'slave { pcm "hw:Loopback2,0,0"  channels 12  format S32_LE  rate 44100  period_size 512  buffer_size 4096 }' in snoop
+    leg2 = text[text.index("pcm.amber_multi_leg_8_2_2_44100_S32LE {"):]
+    leg2 = leg2[:leg2.index("\n}\n")]
+    assert "type route" in leg2 and 'pcm "amber_multi_snoop_8_2_44100_S32LE"  channels 12' in leg2
+    assert "ttable.0.10 1" in leg2 and "ttable.1.11 1" in leg2 and "ttable.2" not in leg2
+    leg0 = text[text.index("pcm.amber_multi_leg_8_2_0_44100_S32LE {"):]
+    assert "ttable.7.7 1" in leg0[:leg0.index("\n}\n")]
+    assert "pcm.amber_multi_leg_2_1_1_96000_S16LE {" in text and "pcm.amber_multi_leg_2_4_4_48000_S32LE {" in text
+    keys = [int(x.split()[1]) for x in text.splitlines() if x.strip().startswith("ipc_key")]
+    assert len(keys) == len(set(keys))                                  # one shared-memory key per snoop
+
+
+def test_every_planned_bridge_capture_name_is_defined_in_the_asound_file(cfg):
+    text = g.multi_asound("amber_multi", "Loopback2")
+    c = with_rear(cfg)
+    c["devices"][OTHER] = card("Other", "Other", rates=(44100,), formats=("S32_LE",))
+    c["outputs"]["extra"]["aux"] = out(OTHER, (0, 1))
+    for conf in (c, with_rear(cfg)):
+        for rate in (44100, 48000, 96000):
+            for bits in (16, 24):
+                conf["audio"].update(sample_rate=rate, output_bits=bits)
+                for p in plans(conf):
+                    assert f"pcm.{p.capture_device} {{" in text
 
 
 def test_without_an_active_set_nothing_extra_is_rendered(cfg):

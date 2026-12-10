@@ -35,7 +35,8 @@ def test_options_keep_the_players_loopback_and_add_the_legs_card(env, capsys):
 def test_asound_file_for_the_multi_device(env, capsys):
     run(env.make(), capsys)
     text = (env.root / "etc/alsa/conf.d/60-amber-multi.conf").read_text()
-    assert "pcm.amber_multi_8_2 {" in text and 'pcm "hw:Loopback2,1,2"' in text and "pcm.amber_multi_2_1 {" in text
+    assert "pcm.amber_multi_8_2 {" in text and 'card "Loopback2"' in text and "pcm.amber_multi_2_1 {" in text
+    assert "pcm.amber_multi_leg_8_2_2_44100_S32LE {" in text and "type dsnoop" in text and "type multi" not in text
 
 
 def test_bridge_template_unit_polkit_rule_and_nothing_enabled(env, capsys):

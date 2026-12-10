@@ -12,7 +12,10 @@ SupplementaryGroups=audio
 EnvironmentFile={{AMBER_ROOT}}/data/generated/bridge-%i.env
 # The card is gone (unplugged) or the main instance is restarting: CamillaDSP exits, the backend stops the unit when it sees
 # the card go; until then retry quietly. The main chain never depends on a bridge.
-ExecStart=/usr/local/bin/camilladsp -p ${AMBER_BRIDGE_PORT} -a 127.0.0.1 {{AMBER_ROOT}}/data/generated/bridge-%i.yml
+# arecord feeds the leg (the loopback's channels of this card) into CamillaDSP's stdin: CamillaDSP then follows the card's clock with
+# its asynchronous resampler instead of the loopback's rate shift (docs/spikes/outputs-spike.md, section 11). CamillaDSP exits 0 when
+# stdin ends, so the shell exits 1 to get restarted; stopping the unit kills both.
+ExecStart=/bin/sh -c 'arecord -q -D ${AMBER_BRIDGE_CAPTURE} -t raw -f ${AMBER_BRIDGE_FORMAT} -c ${AMBER_BRIDGE_CHANNELS} -r ${AMBER_BRIDGE_RATE} --period-size=512 --buffer-size=4096 | /usr/local/bin/camilladsp -p ${AMBER_BRIDGE_PORT} -a 127.0.0.1 {{AMBER_ROOT}}/data/generated/bridge-%i.yml; exit 1'
 Restart=on-failure
 RestartSec=2
 StartLimitIntervalSec=0

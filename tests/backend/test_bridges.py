@@ -81,9 +81,9 @@ async def test_bridge_starts_for_a_connected_mapped_card(cfg, mgr, tmp_path):
     assert unit == "amber-bridge@usb-08bb-2902-usb1-1-2.service"
     assert mgr.systemd.calls == [("start", PUNIT), ("start", unit)]          # leg 0 (the primary) first
     gen = tmp_path / "gen"
-    assert (gen / "bridge-usb-08bb-2902-usb1-1-2.env").read_text() == "AMBER_BRIDGE_PORT=1242\n"
-    assert "Loopback2,0,1" in (gen / "bridge-usb-08bb-2902-usb1-1-2.yml").read_text()
-    assert "Loopback2,0,0" in (gen / "bridge-alsa-sndrpihifiberry.yml").read_text()
+    env = (gen / "bridge-usb-08bb-2902-usb1-1-2.env").read_text()
+    assert env.startswith("AMBER_BRIDGE_PORT=1242\n") and "AMBER_BRIDGE_CAPTURE=amber_multi_leg_" in env and "_1_44100_" in env
+    assert "AMBER_BRIDGE_CAPTURE=amber_multi_leg_" in (gen / "bridge-alsa-sndrpihifiberry.env").read_text()
     assert mgr.status(CODEC)["state"] == "starting"
     await mgr.poll()
     s = mgr.status(CODEC)
@@ -123,7 +123,7 @@ async def test_a_changed_card_rate_restarts_only_that_bridge_and_rewrites_the_co
     cfg["devices"][CODEC] = card(rates=(48000,))
     await mgr.sync(P(cfg), {CODEC, DAC})
     assert mgr.systemd.calls[2:] == [("restart", unit_name("usb-08bb-2902-usb1-1-2"))]
-    assert "Synchronous" in (tmp_path / "gen" / "bridge-usb-08bb-2902-usb1-1-2.yml").read_text()
+    assert "capture_samplerate: 44100" in (tmp_path / "gen" / "bridge-usb-08bb-2902-usb1-1-2.yml").read_text()
     assert mgr.started[CODEC] == 5000.0
 
 
