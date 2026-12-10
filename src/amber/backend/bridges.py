@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -136,11 +137,11 @@ class BridgeManager:
         env = self.directory / f"bridge-{plan.slug}.env"
         used = set(self.ports.values())
         try:
-            port = int(env.read_text().split("=", 1)[1])
+            port = int(re.search(r"^AMBER_BRIDGE_PORT=(\d+)$", env.read_text(), re.M).group(1))
             if port not in used:
                 self.ports[plan.device] = port
                 return port
-        except (OSError, ValueError, IndexError):
+        except (OSError, ValueError, AttributeError):
             pass
         port = BASE_PORT
         while port in used:
