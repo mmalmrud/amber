@@ -155,7 +155,7 @@ def test_output_rows_and_badges(opened):
     assert "DAC8X · 1-2" in pg.locator("[data-out=mains]").inner_text()
     assert "DAC8X · 5-6" in pg.locator("[data-out=sub]").inner_text()
     assert "DAC8X · 7-8" in pg.locator("[data-out=headphones]").inner_text()
-    assert "BEHRINGER CODEC · 1-2" in pg.locator("[data-out=rear]").inner_text()
+    assert "BEHRINGER CODEC · MAINS COPY" in pg.locator("[data-out=rear]").inner_text()
     assert pg.locator("[data-out=mains] .bdg").count() == 0                       # neutral: no badges
     assert pg.locator("[data-out=rear] [data-b=trim]").inner_text() == "-3 dB"
     assert pg.locator("[data-out=rear] [data-b=delay]").inner_text() == "4 ms"
@@ -171,7 +171,7 @@ def test_latency_row_is_read_only_and_note_explains_extras(opened):
     assert "MAINS DELAY WHEN EXTRAS ARE ON" in row.inner_text() and "15 MS" in row.inner_text()
     assert row.locator("button").count() == 0
     note = pg.inner_text(".outs .note")
-    assert "SHARE EQ AND VOLUME" in note and "LATENCY" in note and "BRIDGE" in note
+    assert "SHARE ITS EQ AND VOLUME" in note and "LATENCY" in note and "BRIDGE" in note
 
 
 def test_list_follows_other_clients(opened):
@@ -218,40 +218,29 @@ def test_fixed_editor_limits_and_delay_steps(opened):
     assert last_set(pg)["value"]["delay_ms"] == 19.5
 
 
-def test_sub_channel_picker_offers_singles_and_pairs_without_clashes(opened):
+def test_fixed_outputs_are_locked_to_the_dac8x(opened):
+    pg = opened("mock=1")                                                          # even with a free CODEC: no device or channel choice
+    for name, ch in [("mains", "1-2"), ("sub", "5-6"), ("headphones", "7-8")]:
+        edit(pg, name)
+        for key, text in [("device", "DAC8X"), ("channels", ch)]:
+            row = pg.locator(f"[data-key={key}]")
+            assert "ro" in row.get_attribute("class").split() and "locked" in row.get_attribute("class").split()
+            assert row.locator("button").count() == 0 and pg.inner_text(f"[data-key={key}] .v") == text
+        assert pg.locator("[data-key=source]").count() == 0
+        assert pg.locator("[data-key=trim_db]").count() == 1 and pg.locator("[data-key=delay_ms]").count() == 1 and pg.locator("[data-key=mute]").count() == 1
+        assert "FIXED" in pg.inner_text("[data-row=note]")
+        pg.click(".subhead .btn")
+        pg.wait_for_selector("[data-act=add]")
+    assert pg.evaluate("window.amberMock.dev.sets") == []
+
+
+def test_mock_refuses_device_and_channel_changes_of_fixed_outputs(opened):
     pg = opened("mock=1")
-    edit(pg, "sub")
-    assert pg.inner_text("[data-key=channels] .v") == "5-6"
-    pg.click("[data-key=channels] .arr[aria-label=previous]")                      # [4,5] -> [4]
-    assert last_set(pg)["value"]["channels"] == [4] or last_set(pg)["value"]["channels"] == [5]
-    pg.wait_for_function("document.querySelector('[data-key=channels] .v').textContent.length === 1")
-    shown = pg.evaluate("window.amberMock.settings.values.outputs.sub.channels")
-    pg.click("[data-key=channels] .arr[aria-label=next]")
-    labels = set()
-    for _ in range(4):
-        labels.add(pg.inner_text("[data-key=channels] .v"))
-        pg.click("[data-key=channels] .arr[aria-label=previous]")
-    assert labels <= {"5", "6", "5-6"} and shown in ([4], [5])                     # never a channel of MAINS (1-2), VU (3-4) or HEADPHONES (7-8)
-
-
-def test_mains_channels_have_no_free_pair_so_the_row_is_static(opened):
-    pg = opened("mock=1")
-    edit(pg, "mains")
-    row = pg.locator("[data-key=channels]")
-    assert "ro" in row.get_attribute("class").split() and row.locator("button").count() == 0
-    assert pg.inner_text("[data-key=channels] .v") == "1-2"
-
-
-def test_fixed_device_picker_only_offers_cards_with_free_channels(opened):
-    pg = opened("mock=1")                                                          # the CODEC is free: the schema lets MAINS sit on it
-    edit(pg, "mains")
-    assert pg.inner_text("[data-key=device] .v") == "DAC8X"
-    pg.click("[data-key=device] .arr[aria-label=next]")
-    assert last_set(pg)["value"]["device"] == CODEC and last_set(pg)["value"]["channels"] == [0, 1]
-    pg2 = opened("mock=1&outputs=extra")                                           # the CODEC is taken by REAR: only the primary is left
-    edit(pg2, "mains")
-    row = pg2.locator("[data-key=device]")
-    assert "ro" in row.get_attribute("class").split() and "DAC8X" in row.inner_text()
+    for patch in ["device: '" + CODEC + "'", "channels: [2, 3]"]:
+        msg = pg.evaluate("async () => { const m = window.amberMock; try { await m.handlers['settings.set']({ key: 'outputs.mains', value: { ...m.settings.values.outputs.mains, " + patch + " } }); return 'ok'; } catch (e) { return e.message; } }")
+        assert "device and channels are fixed" in msg
+    ok = pg.evaluate("async () => { const m = window.amberMock; return await m.handlers['settings.set']({ key: 'outputs.mains', value: { ...m.settings.values.outputs.mains, trim_db: -1 } }); }")
+    assert ok == "live"
 
 
 def test_vu_and_latency_are_not_ui_settings(opened):
@@ -279,6 +268,22 @@ def test_extra_editor_uses_set_extra(opened):
     assert pg.evaluate("window.amberMock.dev.sets") == []                          # extras never go through settings.set
     pg.click("[data-key=channels] .arr[aria-label=next]")                          # [0,1] -> [0]
     assert calls(pg)[-1] == {"cmd": "set_extra", "name": "rear", "channels": [0]}
+    assert pg.errors == []
+
+
+def test_extra_editor_signal_picker(opened):
+    pg = opened()
+    edit(pg, "rear")
+    assert pg.inner_text("[data-key=source] .v") == "MAINS COPY"
+    assert pg.locator("[data-key=source] .arr").count() == 2
+    pg.click("[data-key=source] .arr[aria-label=next]")
+    assert calls(pg)[-1] == {"cmd": "set_extra", "name": "rear", "source": "sub"}
+    pg.wait_for_function("document.querySelector('[data-key=source] .v').textContent === 'SUB COPY'")
+    assert "SUB SIGNAL" in pg.inner_text("[data-row=note]")
+    pg.click(".subhead .btn:not(.rm)")
+    pg.wait_for_selector("[data-act=add]")
+    assert "BEHRINGER CODEC · SUB COPY" in pg.inner_text("[data-out=rear]")
+    assert pg.evaluate("window.amberMock.settings.values.outputs.extra.rear.source") == "sub"
     assert pg.errors == []
 
 
@@ -344,13 +349,17 @@ def test_add_flow_saves_an_extra_output(opened):
     assert pg.locator(".sfield").input_value() == "extra1"
     assert pg.locator(".sfield").evaluate("e => getComputedStyle(e).textTransform") == "uppercase"       # lowercase value, shown uppercase
     assert pg.inner_text("[data-key=device] .v") == "BEHRINGER CODEC" and pg.inner_text("[data-key=channels] .v") == "1-2"
+    assert pg.inner_text("[data-key=source] .v") == "MAINS COPY"
+    pg.click("[data-key=source] .arr[aria-label=next]")                           # SUB
+    assert "SUB COPY" in pg.inner_text(".smsg")
+    pg.click("[data-key=source] .arr[aria-label=previous]")
     pg.locator(".sfield").fill("Rear Left")
     assert "→" in pg.inner_text(".smsg") and "REAR_LEFT" in pg.inner_text(".smsg")
     pg.locator(".sfield").fill("REAR")
     pg.click("[data-act=save-extra]")
     pg.wait_for_selector("[data-out=rear]")
-    assert calls(pg) == [{"cmd": "set_extra", "name": "rear", "device": CODEC, "channels": [0, 1]}]
-    assert "DAC8X" not in pg.inner_text("[data-out=rear]") and "BEHRINGER CODEC · 1-2" in pg.inner_text("[data-out=rear]")
+    assert calls(pg) == [{"cmd": "set_extra", "name": "rear", "source": "mains", "device": CODEC, "channels": [0, 1]}]
+    assert "DAC8X" not in pg.inner_text("[data-out=rear]") and "BEHRINGER CODEC · MAINS COPY" in pg.inner_text("[data-out=rear]")
     assert "ADDED REAR" in pg.inner_text("#toast")
     assert "BRIDGE RUNNING" in pg.locator(f"[data-dev='{CODEC}']").inner_text()
     assert pg.evaluate("window.amberMock.state.devices[0].outputs") == ["mains", "vu", "sub", "headphones"]
@@ -402,6 +411,7 @@ def test_mock_set_extra_rules(opened):
         return pg.evaluate("async a => { try { await window.amberMock.handlers['outputs.set_extra'](a); return 'ok'; } catch (e) { return e.message; } }", args)
     assert "needs device and channels" in attempt({"name": "x"})
     assert "primary" in attempt({"name": "x", "device": "alsa:sndrpihifiberry", "channels": [0, 1]})
+    assert "source must be" in attempt({"name": "x", "device": CODEC, "channels": [0], "source": "vu"})
     assert "output channel" in attempt({"name": "x", "device": CODEC, "channels": [2]})
     assert "lowercase" in attempt({"name": "Bad", "device": CODEC, "channels": [0]})
     assert attempt({"name": "x", "device": CODEC, "channels": [0]}) == "ok"
@@ -426,8 +436,8 @@ def test_list_focus_order(opened):
 def test_editor_focus_order_and_encoder_editing(opened):
     pg = opened()
     edit(pg, "rear")
-    seq = focus_seq(pg, 7)
-    assert "BACK" in seq[0] and seq[1:] == ["channels", "trim_db", "delay_ms", "mute", "remove", "remove"]
+    seq = focus_seq(pg, 8)
+    assert "BACK" in seq[0] and seq[1:] == ["source", "channels", "trim_db", "delay_ms", "mute", "remove", "remove"]
     pg.keyboard.press("ArrowLeft")
     pg.keyboard.press("ArrowLeft")
     pg.keyboard.press("ArrowLeft")                                                 # TRIM
@@ -446,7 +456,7 @@ def test_fixed_editor_focus_order_skips_static_rows(opened):
     pg = opened("mock=1&outputs=extra")
     edit(pg, "mains")
     seq = focus_seq(pg, 4)
-    assert "BACK" in seq[0] and seq[1:] == ["trim_db", "delay_ms", "mute"]          # DEVICE and CHANNELS have a single choice
+    assert "BACK" in seq[0] and seq[1:] == ["trim_db", "delay_ms", "mute"]          # DEVICE and CHANNELS are locked
 
 
 def test_add_flow_focus_order(opened):
@@ -455,8 +465,8 @@ def test_add_flow_focus_order(opened):
     pg.wait_for_selector(".sfield")
     pg.locator(".sfield").blur()
     pg.evaluate("document.activeElement && document.activeElement.blur()")
-    seq = focus_seq(pg, 5)
-    assert "BACK" in seq[0] and seq[1:] == ["name", "channels", "cancel-add", "save-extra"]       # DEVICE has a single choice here
+    seq = focus_seq(pg, 6)
+    assert "BACK" in seq[0] and seq[1:] == ["name", "source", "channels", "cancel-add", "save-extra"]       # DEVICE has a single choice here
 
 
 def test_touch_targets_are_at_least_64px(opened):

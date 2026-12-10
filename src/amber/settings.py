@@ -157,6 +157,8 @@ DEVICE_ID_RE = re.compile(r"^(usb:[0-9a-f]{4}:[0-9a-f]{4}(:\S+|@\S+)|alsa:\S+)$"
 EXTRA_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
 FIXED_OUTPUTS = ("mains", "vu", "sub", "headphones")
 MAX_EXTRA_OUTPUTS = 4
+EXTRA_SOURCES = ("mains", "sub", "headphones")          # the fixed signal an extra output carries a copy of (default mains)
+LOCKED_OUTPUTS = ("mains", "sub", "headphones")         # fixed outputs whose device and channels the UI cannot change (VU is ui:false)
 OUTPUT_KEYS = {"device", "channels", "trim_db", "delay_ms", "mute"}
 DEVICE_KEYS = {"name", "card_id", "channels", "rates", "formats", "role", "last_seen"}
 DEVICE_ROLES = ("primary", "extra")
@@ -198,6 +200,11 @@ def _check_extra_outputs(v: Any) -> str | None:
     for name, o in v.items():
         if not EXTRA_NAME_RE.match(name) or name in FIXED_OUTPUTS:
             return f"extra output name {name!r} must be lowercase a-z 0-9 _ (max 16) and not a fixed output"
+        if isinstance(o, dict) and "source" in o:                 # optional: a missing source means mains
+            src = o["source"]
+            if src not in EXTRA_SOURCES:
+                return f"{name}: source must be one of {list(EXTRA_SOURCES)}"
+            o = {k: x for k, x in o.items() if k != "source"}
         err = _check_output(o, 1, 2)
         if err:
             return f"{name}: {err}"
@@ -354,6 +361,14 @@ def stage_value(user: dict, key: str, value: Any, *, origin: str = "ui") -> str:
     err = _check_value(key, spec, value)
     if err:
         raise SettingsError(f"{key}: {err}")
+    if origin == "ui" and key.startswith("outputs.") and key[len("outputs."):] in LOCKED_OUTPUTS:
+        # the fixed outputs sit on the DAC8x's labelled channels inside the enclosure: only trim, delay and mute are editable
+        try:
+            cur = _dig(deep_merge(load_defaults(), user), key)
+        except KeyError:
+            cur = None
+        if cur is not None and (value.get("device") != cur.get("device") or value.get("channels") != cur.get("channels")):
+            raise SettingsError(f"{key}: device and channels are fixed (only trim, delay and mute can be changed)")
     try:
         default = _dig(load_defaults(), key)
     except KeyError:

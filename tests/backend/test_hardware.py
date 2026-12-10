@@ -458,7 +458,10 @@ async def test_set_extra_validation(bctrl):
         await cmd(None, "outputs.set_extra", {"name": "b", "device": CID, "channels": [1]})
     with pytest.raises(CommandError, match="no extra output"):
         await cmd(None, "outputs.remove_extra", {"name": "nope"})
+    with pytest.raises(CommandError, match="source must be"):
+        await cmd(None, "outputs.set_extra", {"name": "b", "device": CID, "channels": [0, 1], "source": "vu"})
     assert set(bctrl.cfg["outputs"]["extra"]) == {"a"}
+    assert bctrl.cfg["outputs"]["extra"]["a"]["source"] == "mains"               # the default signal
 
 
 @pytest.mark.asyncio
@@ -468,7 +471,7 @@ async def test_set_extra_keeps_unspecified_fields_and_a_trim_change_leaves_the_b
     await bctrl.handle_cmd(None, "outputs.set_extra", {"name": "rear", "mute": True})
     await settle(bctrl)
     o = bctrl.cfg["outputs"]["extra"]["rear"]
-    assert o == {"device": CID, "channels": [0, 1], "trim_db": -6.0, "delay_ms": 3.0, "mute": True}
+    assert o == {"device": CID, "channels": [0, 1], "trim_db": -6.0, "delay_ms": 3.0, "mute": True, "source": "mains"}
     assert bctrl.camilla.config["filters"]["out_rear_trim"]["parameters"]["mute"] is True
     assert [c[0] for c in calls(bctrl)] == ["start", "start"]           # no restart: only filter parameters changed
 
@@ -479,3 +482,26 @@ async def test_extra_mapping_is_saved(bctrl):
     await bctrl.flush_settings()
     user = settings.load_user()
     assert user["outputs"]["extra"]["rear"]["trim_db"] == -2.0
+
+
+@pytest.mark.asyncio
+async def test_set_extra_source_is_kept_and_changeable(bctrl):
+    await map_rear(bctrl, source="sub")
+    assert bctrl.cfg["outputs"]["extra"]["rear"]["source"] == "sub"
+    await bctrl.handle_cmd(None, "outputs.set_extra", {"name": "rear", "trim_db": -1})      # keeps the source
+    assert bctrl.cfg["outputs"]["extra"]["rear"]["source"] == "sub"
+    await bctrl.handle_cmd(None, "outputs.set_extra", {"name": "rear", "source": "headphones"})
+    assert bctrl.cfg["outputs"]["extra"]["rear"]["source"] == "headphones"
+
+
+@pytest.mark.asyncio
+async def test_fixed_outputs_device_and_channels_are_locked_for_the_ui(bctrl):
+    from amber.backend.controller import CommandError
+    cur = bctrl.cfg["outputs"]["mains"]
+    for patch in ({"channels": [2, 3]}, {"device": CID}):
+        with pytest.raises(CommandError, match="fixed"):
+            await bctrl.handle_cmd(None, "settings.set", {"key": "outputs.mains", "value": {**cur, **patch}})
+    with pytest.raises(CommandError, match="fixed"):
+        await bctrl.handle_cmd(None, "settings.set", {"key": "outputs.sub", "value": {**bctrl.cfg["outputs"]["sub"], "channels": [4]}})
+    await bctrl.handle_cmd(None, "settings.set", {"key": "outputs.mains", "value": {**cur, "trim_db": -2.0, "mute": True}})
+    assert bctrl.cfg["outputs"]["mains"]["trim_db"] == -2.0 and bctrl.cfg["outputs"]["mains"]["channels"] == cur["channels"]

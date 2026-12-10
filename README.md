@@ -26,8 +26,9 @@ cd ~/amber && git pull --ff-only && ./install.sh
 ## Extra speakers (SYS > OUTPUTS)
 
 More speakers in the same room can run from extra USB sound cards. Plug the card in once (it appears under DEVICES), then SYS > OUTPUTS >
-ADD EXTRA OUTPUT: give it a name, pick the card and its channels, SAVE. The main stereo speakers stay the default output. Every output has TRIM,
-DELAY and MUTE (EDIT on its row); EQ and volume are shared. Extra outputs add latency (the main speakers are delayed to match, shown as MAINS DELAY
+ADD EXTRA OUTPUT: give it a name, pick the SIGNAL it carries (a copy of MAINS, SUB or HEADPHONES), the card and its channels, SAVE. MAINS, SUB,
+HEADPHONES and the VU feed are locked to the DAC8x inside the enclosure (their sockets are labelled), so their device and channels cannot be changed.
+Every output has TRIM, DELAY and MUTE (EDIT on its row); EQ, volume and gating are shared with the signal an extra copies. Extra outputs add latency (the main speakers are delayed to match, shown as MAINS DELAY
 WHEN EXTRAS ARE ON) and start a bridge per card; a card that is unplugged shows as MISSING and its output is skipped until it is back.
 
 ## Spotify on the player

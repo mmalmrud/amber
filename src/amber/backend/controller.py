@@ -1359,14 +1359,17 @@ class Controller:
         return level
 
     async def set_extra_output(self, a: dict) -> dict:
-        """outputs.set_extra {name, device, channels[, trim_db, delay_ms, mute]}: map (or change) an extra speaker output on a
-        registered USB card. Unspecified fields of an existing output keep their value. Validated by the settings system (the
+        """outputs.set_extra {name, device, channels[, source, trim_db, delay_ms, mute]}: map (or change) an extra speaker output on a
+        registered USB card; `source` (mains | sub | headphones, default mains) is the fixed signal it carries a copy of. Unspecified fields of an existing output keep their value. Validated by the settings system (the
         `outputs.extra` check) plus: the device is a registered non-primary card, its channels exist, no channel is used twice."""
         name = a["name"]
         cur = self.cfg["outputs"]["extra"].get(name)
         new = {"device": a.get("device", cur["device"] if cur else None), "channels": a.get("channels", cur["channels"] if cur else None),
                "trim_db": a.get("trim_db", cur["trim_db"] if cur else 0.0), "delay_ms": a.get("delay_ms", cur["delay_ms"] if cur else 0.0),
-               "mute": a.get("mute", cur["mute"] if cur else False)}
+               "mute": a.get("mute", cur["mute"] if cur else False),
+               "source": a.get("source", cur.get("source", "mains") if cur else "mains")}
+        if new["source"] not in settings.EXTRA_SOURCES:
+            raise CommandError(f"source must be one of {list(settings.EXTRA_SOURCES)}")
         if new["device"] is None or new["channels"] is None:
             raise CommandError("outputs.set_extra needs device and channels for a new output")
         if "trim_db" in new and isinstance(new["trim_db"], int) and not isinstance(new["trim_db"], bool):

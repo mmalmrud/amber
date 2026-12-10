@@ -248,8 +248,14 @@ channels, sub 1-2, extras 1-2 (at most 4, names `[a-z][a-z0-9_]*`, e.g. `extra1`
 factory layout on the primary, mains 1-2, VU 3-4, sub 5-6, headphones 7-8 (`outputs.extra` empty). Other keys: `outputs.extra_enabled`
 (true; the MASTER SWITCH: off, extras are never rendered and no bridge runs; on, they run by themselves while an extra output is mapped to a
 connected card, see "Output bridges"), `outputs.multi_device` (`amber_multi`, base name of the ALSA multi PCMs), `outputs.bridge_latency_ms`
-(15, delay added to the primary's outputs while extras run). Only trim,
-delay and mute are per output; EQ, volume and the Aux gates are shared. Output modes `sub_off|sub_mono|sub_stereo` are a recipe over the
+(15, delay added to the primary's outputs while extras run).
+
+**Locked fixed outputs, extras as copies.** mains, vu, sub and headphones belong to the primary DAC8x inside the enclosure (mains 1-2, VU 3-4, sub
+5-6, headphones 7-8; the sockets on the enclosure are labelled): `settings.stage_value` refuses a UI `settings.set outputs.mains|sub|headphones`
+that changes `device` or `channels` ("device and channels are fixed"; `outputs.vu` is `ui: false`). Only the CLI/internal origin can move them (the
+HDMI test output as primary keeps working, defaults and the m0003 migration are unchanged). An extra output (a USB card) carries a COPY of one fixed
+signal: `outputs.extra.<name>.source` = `mains | sub | headphones` (optional in the stored object, a missing one means `mains`, so no schema bump and no
+migration; `outputs.set_extra` always writes it). Only trim, delay and mute are per output; EQ, volume and the Aux gates are shared. Output modes `sub_off|sub_mono|sub_stereo` are a recipe over the
 `mains`/`sub` outputs (a one-channel sub always gets the mono sum). Everything validates without the hardware present: an output whose device
 is unplugged is just disconnected, and outputs on a device that is not active (see below) are skipped by the generator.
 
@@ -258,8 +264,12 @@ output AND is in the `active` set passed to `render` gets a block of 2 channels 
 of an extra card can be mapped). `active=None` means none. The mixer is `to<N>` (`to8` today), the playback has N channels; with blocks it is the ALSA
 multi PCM `<outputs.multi_device>_<primary channels>_<extra cards>` (see "Output bridges"), and with the HDMI test output the `test_out` mixer
 passes the blocks through behind its 2-channel mixdown. Per output: `out_<name>_trim` (Gain with `mute`) and `out_<name>_delay` (Delay),
-emitted only when not neutral, after the speaker/headphone gate and before limiter and dither. Extra outputs follow the speaker gate (Aux1) and
-the static `headphones=True` mute like the speakers. Trim, delay and mute changes touch only filters and the pipeline, never `devices:`, so they are
+emitted only when not neutral, after the speaker/headphone gate and before limiter and dither. A copy is the signal sent to its source output before per-output
+trim: `mains` -> L/R to the card's channels 1-2 (one channel: mono sum) with the mains' room correction, the bass-management high-pass `mains_hp`
+(when a sub mode is on) and the speaker gate (Aux1); `sub` -> the sub's mixer sources (sub_stereo on two channels: L and R, otherwise the -6 dB
+mono sum; sub_off: silent) through `sub_lp`, `sub_gain` (level, invert), `sub_delay`, the sub room correction and the speaker gate; `headphones` ->
+L/R through the headphone gate (Aux2). The static `headphones=True` mute applies to mains and sub copies like to the speakers. Filters are shared
+by name with the source (same crossover, level and EQ), trim/delay/mute are the copy's own. Trim, delay and mute changes touch only filters and the pipeline, never `devices:`, so they are
 applied in place (see "DSP screen and apply strategy"). With today's settings (no extra mapped) the YAML is byte-identical to the one before schema 3:
 `tests/core/test_render_regression.py` compares it with `tests/fixtures/render_baseline.json`, rendered by the pre-refactor code (f79d9b2) for the
 defaults, the Pi's HDMI test-output settings and busier ones. `ValueError` for two outputs on one channel, a channel beyond the primary's count, or
@@ -320,8 +330,8 @@ the main rate if the card has it else the lowest rate above it with a `Synchrono
 - `outputs.bridge_latency_ms` (default 15, the measured lag of the CODEC's playback buffer behind the HDMI test output) is added as a Delay to every
   output of the primary device while extras run; per-output `delay_ms` trims the rest.
 
-**Commands**: `{"type":"cmd","cmd":"outputs.set_extra","args":{"name":"rear","device":"usb:08bb:2902@usb1/1-2","channels":[0,1],"trim_db":-3,"delay_ms":0,"mute":false}}`
-(a new output needs `device` and `channels`; the other fields of an existing one keep their value) and `outputs.remove_extra {name}`. Both go through
+**Commands**: `{"type":"cmd","cmd":"outputs.set_extra","args":{"name":"rear","device":"usb:08bb:2902@usb1/1-2","channels":[0,1],"source":"mains","trim_db":-3,"delay_ms":0,"mute":false}}`
+(a new output needs `device` and `channels`; `source` defaults to `mains`; the other fields of an existing one keep their value) and `outputs.remove_extra {name}`. Both go through
 `settings.stage_value("outputs.extra")` (schema checks) plus: the device is registered and not the primary, its channels exist (stereo cards: 0..1) and
 no channel is used twice. The mapping is saved in settings.json like any setting.
 
@@ -348,20 +358,20 @@ open sheet or of the add form is frozen/narrowed so typing is not lost).
 - **DEVICES**: one read-only row per entry of `state.devices` except Loopback cards: name, `PRIMARY | EXTRA | HDMI` (`NEW` = present but not registered),
   channels and rates (`8CH · 44.1-192K`), `BRIDGE RUNNING | STOPPED | ERROR | STARTING` (+ the reason, e.g. `DISCONNECTED`) when `device.bridge` is set.
   A card that is registered but unplugged is dimmed, dashed and marked `MISSING`; the output rows on it say `MISSING` too.
-- **OUTPUTS**: MAINS, SUB, HEADPHONES, VU, then each extra (sorted). Row = name, `<DEVICE> · <channels>` and badges for non-neutral trim, delay and mute, plus an
+- **OUTPUTS**: MAINS, SUB, HEADPHONES, VU, then each extra (sorted). Row = name, `<DEVICE> · <channels>` (extras: `<DEVICE> · MAINS COPY`, the channels only when not `1-2`) and badges for non-neutral trim, delay and mute, plus an
   EDIT button (96x64, as in SRC). VU is `ui: false` in the schema: shown with `FIXED`, no EDIT. `outputs.bridge_latency_ms` is also `ui: false`: shown read-only
   as `MAINS DELAY WHEN EXTRAS ARE ON`. A note says extras share EQ and volume, add about 80 ms of latency and turn on a bridge per card.
-- **Editor**: DEVICE and CHANNELS are cycle rows (static when there is one choice), TRIM (-40..12 dB, 0.5 steps), DELAY (0..500 ms: 0.5 ms steps up to 20 ms,
-  5 ms above), MUTE. Devices offered: for extras the registered non-primary cards; for fixed outputs the primary plus, as `outputs.*` and `camilla_gen.layout`
-  allow, a connected extra card that has free channels (only its first two channels are bridged). Channel lists never clash with another output on the same
-  device (the current value always stays selectable): mains/headphones: aligned pairs; sub: single channels and pairs; extras: `1-2`, `1`, `2`. Fixed outputs
+- **Editor**: fixed outputs show DEVICE (`DAC8X`) and CHANNELS (`1-2`) as static locked rows plus a note that they are labelled on the enclosure; extras have
+  SIGNAL (`MAINS COPY | SUB COPY | HEADPHONES COPY`), DEVICE and CHANNELS as cycle rows; both have TRIM (-40..12 dB, 0.5 steps), DELAY (0..500 ms: 0.5 ms steps up to 20 ms,
+  5 ms above), MUTE. Devices offered to extras: the registered, connected non-primary cards (only their first two channels are bridged; the current one always stays
+  selectable). Channel lists never clash with another output on the same device: extras `1-2`, `1`, `2`. Fixed outputs
   write the whole object with `settings.set outputs.<name>`; extras use `outputs.set_extra {name, <changed fields>}` (an error toast rolls the optimistic
   value back). Extras have a REMOVE button in the header (confirm sheet, then `outputs.remove_extra`).
 - **ADD EXTRA OUTPUT**: name field (on-screen keyboard like SAVE AS in DSP; stored lowercase to match `EXTRA_NAME_RE`, shown uppercase, spaces become `_`), device,
-  channels, SAVE -> `outputs.set_extra {name, device, channels}`. Refused with a toast when there are 4 extras or no free card/channel.
+  SIGNAL (default MAINS COPY), channels, SAVE -> `outputs.set_extra {name, source, device, channels}`. Refused with a toast when there are 4 extras or no free card/channel.
 - Mock: `?mock=1` has the DAC8x (primary), `Behringer CODEC` (extra, unmapped) and HDMI; `&outputs=extra` maps the CODEC as the extra output `rear`
   (bridges running), `&outputs=missing` the same with the card unplugged. The mock implements `outputs.set_extra` / `outputs.remove_extra` with the backend's
-  rules and refuses `settings.set` for `ui: false` outputs keys. Tests: `tests/shell/test_shell_outputs.py`.
+  rules and refuses `settings.set` for `ui: false` outputs keys and for device/channel changes of the fixed outputs. Tests: `tests/shell/test_shell_outputs.py`.
 
 ## Chromium windows and keyboard
 

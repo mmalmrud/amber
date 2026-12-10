@@ -193,7 +193,7 @@ export function createMock(store) {
     { id: CODEC, name: 'Behringer CODEC', card_id: 'CODEC', channels: 2, rates: [32000, 44100, 48000], formats: ['S16_LE'], connected: scenario !== 'missing', role: 'extra', kind: 'usb', capture: true, outputs: [], bridge: null },
     { id: 'alsa:vc4hdmi0', name: 'HDMI', card_id: 'vc4hdmi0', channels: 2, rates: [44100, 48000, 96000, 192000], formats: ['S16_LE', 'S32_LE'], connected: true, role: null, kind: 'hdmi', capture: false, outputs: [], bridge: null },
   ];
-  if (scenario === 'extra' || scenario === 'missing') settings.values.outputs.extra.rear = outObj(CODEC, [0, 1], -3, 4);
+  if (scenario === 'extra' || scenario === 'missing') settings.values.outputs.extra.rear = { ...outObj(CODEC, [0, 1], -3, 4), source: 'mains' };
   // routing and bridge status follow the mapping (the backend's devices_state / BridgeManager.status), recomputed after every outputs change
   function syncDevices() {
     const o = settings.values.outputs, all = { mains: o.mains, vu: o.vu, sub: o.sub, headphones: o.headphones, ...Object.fromEntries(Object.entries(o.extra).sort()) };
@@ -314,6 +314,8 @@ export function createMock(store) {
         if (!sc || sc.ui === false) throw new Error(`${a.key} cannot be changed from the UI`);
         const err = sc.check === 'output2' ? checkOutput(a.value, 2, 2) : sc.check === 'output12' ? checkOutput(a.value, 1, 2) : null;
         if (err) throw new Error(`${a.key}: ${err}`);
+        const cur = settings.values.outputs[a.key.slice(8)];      // mains / sub / headphones: device and channels are locked (settings.stage_value)
+        if (cur && (a.value.device !== cur.device || JSON.stringify(a.value.channels) !== JSON.stringify(cur.channels))) throw new Error(`${a.key}: device and channels are fixed (only trim, delay and mute can be changed)`);
       }
       dev.sets.push({ key: a.key, value: a.value });
       setPath(a.key, a.value);
@@ -333,6 +335,8 @@ export function createMock(store) {
       const o = settings.values.outputs, cur = o.extra[a.name];
       if (!/^[a-z][a-z0-9_]{0,15}$/.test(a.name || '') || ['mains', 'vu', 'sub', 'headphones'].includes(a.name)) throw new Error(`extra output name ${JSON.stringify(a.name)} must be lowercase a-z 0-9 _ (max 16) and not a fixed output`);
       const nw = { device: a.device ?? cur?.device, channels: a.channels ?? cur?.channels, trim_db: a.trim_db ?? cur?.trim_db ?? 0, delay_ms: a.delay_ms ?? cur?.delay_ms ?? 0, mute: a.mute ?? cur?.mute ?? false };
+      const source = a.source ?? cur?.source ?? 'mains';
+      if (!['mains', 'sub', 'headphones'].includes(source)) throw new Error("source must be one of ['mains', 'sub', 'headphones']");
       if (nw.device == null || nw.channels == null) throw new Error('outputs.set_extra needs device and channels for a new output');
       const d = st.devices.find(x => x.id === nw.device && x.role);
       if (!d) throw new Error(`${JSON.stringify(nw.device)} is not a known device (plug the card in once so it is registered)`);
@@ -342,7 +346,7 @@ export function createMock(store) {
       if (!cur && Object.keys(o.extra).length >= 4) throw new Error('at most 4 extra outputs');
       const all = { mains: o.mains, vu: o.vu, sub: o.sub, headphones: o.headphones, ...o.extra, [a.name]: nw };
       for (const [k, x] of Object.entries(all)) if (k !== a.name && x.device === nw.device && x.channels.some(c => nw.channels.includes(c))) throw new Error(`outputs ${JSON.stringify(k)} and ${JSON.stringify(a.name)} share a channel of ${nw.device}`);
-      o.extra[a.name] = nw; syncDevices(); pushSettings(); push();
+      nw.source = source; o.extra[a.name] = nw; syncDevices(); pushSettings(); push();
       return { name: a.name, output: nw };
     },
     'outputs.remove_extra': a => {

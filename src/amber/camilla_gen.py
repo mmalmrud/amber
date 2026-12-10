@@ -10,7 +10,8 @@ Signal flow (capture is the 2-channel ALSA loopback):
   and playback is a 2-channel ALSA device (analog loopback measurement rig, see tools/measure).
 
 Logical outputs (settings `outputs`, devices in the `devices` registry): mains, VU feed, sub, headphones and optional
-extra speaker outputs, each {device, channels, trim_db, delay_ms, mute}. The primary device carries the factory layout
+extra speaker outputs, each {device, channels, trim_db, delay_ms, mute} (extras also `source`: the fixed signal they carry a
+copy of, mains | sub | headphones). The primary device carries the factory layout
 (mains 1-2, VU 3-4, sub 5-6, headphones 7-8) and N = its channel count (8). Outputs on other devices get blocks after it,
 rendered only with outputs.extra_enabled (the ALSA multi bridge is a later step). Per-output trim / mute (Gain filter)
 and delay (Delay filter) are emitted only when not neutral.
@@ -229,6 +230,13 @@ def all_outputs(cfg: dict) -> dict[str, dict]:
 EXTRA_BLOCK = 2               # channels of an extra card's block (one stereo leg per card)
 
 
+EXTRA_SOURCES = ("mains", "sub", "headphones")     # the fixed signals an extra output can carry a copy of (settings.EXTRA_SOURCES)
+
+
+def _source_of(o: dict) -> str:
+    return o.get("source", "mains")
+
+
 def extra_devices(cfg: dict) -> list[str]:
     """Devices other than the primary that carry at least one mapped output (the bridge candidates), in output order."""
     pid, _ = primary_device(cfg)
@@ -382,13 +390,24 @@ def render(cfg: dict, mode: str, *, headphones: bool = False, active: set[str] |
             mapping.append({"dest": c, "sources": [src(0, mute=True)]})
     for i, c in enumerate(hp_ch):
         mapping.append({"dest": c, "sources": [src(i)]})
-    for name in extra_names:                # more speakers in the room: the program as it is (stereo, or mono sum), speaker gate
-        dst = lay.dest[name]
-        if len(dst) == 2:
+    # extra outputs carry a COPY of one fixed signal (mains / sub / headphones, outputs.extra.<name>.source): the same mixer
+    # sources as that output, the same gate; filters follow in stage 3
+    for name in extra_names:
+        dst, srcname = lay.dest[name], _source_of(lay.outputs[name])
+        if srcname == "mains":
             for i, c in enumerate(dst):
-                mapping.append({"dest": c, "sources": [src(i, mute=speakers_muted)]})
-        else:
-            mapping.append({"dest": dst[0], "sources": [src(0, -6.0, speakers_muted), src(1, -6.0, speakers_muted)]})
+                mapping.append({"dest": c, "sources": [src(i % 2, mute=speakers_muted)]})
+        elif srcname == "headphones":
+            for i, c in enumerate(dst):
+                mapping.append({"dest": c, "sources": [src(i % 2)]})
+        else:                                   # sub: stereo per side in sub_stereo on two channels, otherwise the mono sum; off: silent
+            for i, c in enumerate(dst):
+                if not sub_mode:
+                    mapping.append({"dest": c, "sources": [src(0, mute=True)]})
+                elif mode == "sub_stereo" and len(dst) == 2:
+                    mapping.append({"dest": c, "sources": [src(i, mute=speakers_muted)]})
+                else:
+                    mapping.append({"dest": c, "sources": [src(0, -6.0, speakers_muted), src(1, -6.0, speakers_muted)]})
     mixers = {mixer_name: {"channels": {"in": 2, "out": n_out}, "mapping": mapping}}
     pipeline.append({"type": "Mixer", "name": mixer_name})
 
@@ -407,28 +426,26 @@ def render(cfg: dict, mode: str, *, headphones: bool = False, active: set[str] |
     sub_rc = _room_filters(mode, "sub") if rc_on and sub_mode else {}
     filters.update(mains_rc)
     filters.update(sub_rc)
-    for ch in mains:
+    copies = {src_: [c for n in extra_names if _source_of(lay.outputs[n]) == src_ for c in lay.dest[n]] for src_ in EXTRA_SOURCES}
+    for ch in [*mains, *copies["mains"]]:
         out_steps[ch].extend(mains_rc)
         if sub_mode and sub["bass_management"]:
             filters["mains_hp"] = {"type": "BiquadCombo", "parameters": {
                 "type": "LinkwitzRileyHighpass", "freq": xo, "order": order}}
             out_steps[ch].append("mains_hp")
         out_steps[ch].append(spk_gate())
-    if sub_mode and sub_ch:
+    if sub_mode and (sub_ch or copies["sub"]):
         filters["sub_lp"] = {"type": "BiquadCombo", "parameters": {
             "type": "LinkwitzRileyLowpass", "freq": xo, "order": order}}
         gain("sub_gain", sub["level_db"], inverted=bool(sub["invert"]))
         filters["sub_delay"] = {"type": "Delay", "parameters": {"delay": float(sub["delay_ms"]), "unit": "ms", "subsample": False}}
-        for ch in sub_ch:
+        for ch in [*sub_ch, *copies["sub"]]:
             out_steps[ch] += ["sub_lp", "sub_gain", "sub_delay", *sub_rc, spk_gate()]
     for ch in vu_ch:
         if vu["tap"] == "pre":
             out_steps[ch].append(volume("vu_comp", "Aux3", limit=50.0))
-    for ch in hp_ch:
+    for ch in [*hp_ch, *copies["headphones"]]:
         out_steps[ch].append(volume("gate_hp", "Aux2"))
-    for name in extra_names:
-        for ch in lay.dest[name]:
-            out_steps[ch].append(spk_gate())
     # per-output trim / delay / mute (only emitted when not neutral); parameter changes are applied in place
     # while extra outputs run, the cards behind the bridges lag the primary: outputs.bridge_latency_ms delays the primary's
     # outputs to line the rooms up (0 without extras, so today's config text is unchanged)

@@ -11,8 +11,11 @@ DAC = "alsa:sndrpihifiberry"
 CODEC = "usb:08bb:2902@usb1/1-2"
 
 
-def out(device=DAC, channels=(0, 1), trim=0.0, delay=0.0, mute=False):
-    return {"device": device, "channels": list(channels), "trim_db": trim, "delay_ms": delay, "mute": mute}
+def out(device=DAC, channels=(0, 1), trim=0.0, delay=0.0, mute=False, source=None):
+    o = {"device": device, "channels": list(channels), "trim_db": trim, "delay_ms": delay, "mute": mute}
+    if source:
+        o["source"] = source
+    return o
 
 
 @pytest.fixture
@@ -110,6 +113,8 @@ def test_output_validation(env):
         ("outputs.mains", {**out(), "mute": 1}), ("outputs.sub", out(channels=())), ("outputs.sub", out(channels=(1, 2, 3))),
         ("outputs.extra", {"mains": out()}), ("outputs.extra", {"Bad Name": out()}),
         ("outputs.extra", {f"e{i}": out(CODEC) for i in range(5)}),
+        ("outputs.extra", {"e": out(CODEC, source="vu")}), ("outputs.extra", {"e": out(CODEC, source="rear")}),
+        ("outputs.mains", out(source="mains")),
     ]
     for key, value in bad:
         with pytest.raises(settings.SettingsError):
@@ -228,7 +233,8 @@ def test_extra_outputs_rendered_behind_the_flag(cfg):
         assert sorted(by) == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] if mode != "sub_off" else True
         assert by[8]["sources"] == [{"channel": 0, "gain": 0.0, "scale": "dB"}] and by[9]["sources"][0]["channel"] == 1
         for ch in (8, 9):
-            assert steps_for(conf, ch) == ["gate_spk", "out_extra1_trim", "out_extra1_delay"]
+            hp = ["mains_hp"] if mode != "sub_off" else []                    # a mains copy gets the mains' high-pass under bass management
+            assert steps_for(conf, ch) == [*hp, "gate_spk", "out_extra1_trim", "out_extra1_delay"]
         assert conf["filters"]["out_extra1_delay"]["parameters"]["delay"] == 60.0
         # the primary block is exactly what it is without the extra
         base = g.render(cfg, mode)
@@ -265,3 +271,120 @@ def test_extras_with_the_hdmi_test_output(cfg):
     conf = g.render(c, "sub_off", active={CODEC})
     assert conf["mixers"]["test_out"]["channels"] == {"in": 10, "out": 4}
     assert conf["devices"]["playback"]["channels"] == 4
+
+
+# ------------------------------------------------------------------ extra outputs carry a copy of a fixed signal
+
+def copy_cfg(cfg, source, channels=(0, 1)):
+    c = with_extra(cfg)
+    c["outputs"]["extra"]["extra1"] = out(CODEC, channels, source=source)
+    c["outputs"]["bridge_latency_ms"] = 0.0
+    c["hardware"]["dac_present"] = True
+    cfg["hardware"]["dac_present"] = True
+    return c
+
+
+def mapping(conf, dest):
+    mixer = next(m for k, m in conf["mixers"].items() if k.startswith("to"))
+    return next(m for m in mixer["mapping"] if m["dest"] == dest)
+
+
+def test_extra_source_values_and_default(env):
+    assert settings.EXTRA_SOURCES == ("mains", "sub", "headphones")
+    for src in settings.EXTRA_SOURCES:
+        assert settings.validate({"outputs": {"extra": {"e": out(CODEC, source=src)}}}) == []
+    assert settings.validate({"outputs": {"extra": {"e": out(CODEC)}}}) == []             # stored before `source` existed: mains
+    assert g._source_of(out(CODEC)) == "mains"
+
+
+def test_fixed_outputs_are_locked_in_settings_for_the_ui(env):
+    cur = settings.effective()["outputs"]["mains"]
+    for key, patch in [("outputs.mains", {"channels": [2, 3]}), ("outputs.mains", {"device": CODEC}),
+                       ("outputs.sub", {"channels": [4]}), ("outputs.headphones", {"channels": [0, 1]})]:
+        base = settings.effective()["outputs"][key.split(".")[1]]
+        with pytest.raises(settings.SettingsError, match="fixed"):
+            settings.set_value(key, {**base, **patch}, origin="ui")
+    assert settings.set_value("outputs.mains", {**cur, "trim_db": -3.0, "delay_ms": 2.0, "mute": True}, origin="ui") == "live"
+    assert settings.set_value("outputs.mains", {**cur, "channels": [2, 3]}, origin="cli") == "live"      # internal: the test output etc.
+
+
+def test_mains_copy_is_the_mains_signal_in_every_mode(cfg):
+    c = copy_cfg(cfg, "mains", (0, 1))
+    c["room_correction"]["enabled"] = False
+    for mode in g.MODES:
+        conf = g.render(c, mode, active={CODEC})
+        base = g.render(cfg, mode)
+        for i, ch in enumerate((8, 9)):
+            assert mapping(conf, ch)["sources"] == mapping(base, i)["sources"][:1] and mapping(conf, ch)["sources"][0]["channel"] == i
+            assert steps_for(conf, ch) == [n for n in steps_for(base, i)]                  # same high-pass (bass management) and gate
+        if mode != "sub_off":
+            assert "mains_hp" in steps_for(conf, 8)
+    c["sub"]["bass_management"] = False
+    assert steps_for(g.render(c, "sub_mono", active={CODEC}), 8) == ["gate_spk"]
+    c2 = copy.deepcopy(c)
+    c2["outputs"]["extra"]["extra1"] = out(CODEC, (0,), source="mains")
+    assert [s["channel"] for s in mapping(g.render(c2, "sub_off", active={CODEC}), 8)["sources"]] == [0, 1]     # a one-channel copy: mono sum
+
+
+def test_mains_copy_follows_the_speaker_gate_and_headphone_mute(cfg):
+    c = copy_cfg(cfg, "mains")
+    conf = g.render(c, "sub_off", headphones=True, active={CODEC})
+    assert mapping(conf, 8)["sources"][0]["mute"] is True and "gate_spk" in steps_for(conf, 8)
+
+
+def test_sub_copy_in_every_mode(cfg):
+    c = copy_cfg(cfg, "sub")
+    for mode in g.MODES:
+        conf = g.render(c, mode, active={CODEC})
+        base = g.render(cfg, mode)
+        if mode == "sub_off":
+            for ch in (8, 9):
+                assert mapping(conf, ch)["sources"] == [{"channel": 0, "gain": 0.0, "scale": "dB", "mute": True}]
+                assert steps_for(conf, ch) == []                                           # silent, like the sub itself
+            continue
+        for i, ch in enumerate((8, 9)):
+            assert mapping(conf, ch)["sources"] == mapping(base, 4 + i)["sources"]         # stereo per side (sub_stereo) or the mono sum (sub_mono)
+            assert steps_for(conf, ch) == steps_for(base, 4 + i) == ["sub_lp", "sub_gain", "sub_delay", "gate_spk"]
+        if mode == "sub_mono":
+            assert [s["channel"] for s in mapping(conf, 8)["sources"]] == [0, 1]
+        else:
+            assert [s["channel"] for s in mapping(conf, 8)["sources"]] == [0] and [s["channel"] for s in mapping(conf, 9)["sources"]] == [1]
+    one = copy.deepcopy(c)
+    one["outputs"]["extra"]["extra1"] = out(CODEC, (1,), source="sub")
+    conf = g.render(one, "sub_stereo", active={CODEC})
+    assert [s["channel"] for s in mapping(conf, 9)["sources"]] == [0, 1] and steps_for(conf, 9)[:3] == ["sub_lp", "sub_gain", "sub_delay"]
+
+
+def test_sub_copy_with_room_correction_and_muted_speakers(cfg):
+    c = copy_cfg(cfg, "sub")
+    c["room_correction"]["enabled"] = True
+    base = g.render(cfg, "sub_mono")
+    conf = g.render(c, "sub_mono", headphones=True, active={CODEC})
+    assert steps_for(conf, 8)[:3] == ["sub_lp", "sub_gain", "sub_delay"] and steps_for(conf, 8)[-1] == "gate_spk"
+    assert all(s.get("mute") for s in mapping(conf, 8)["sources"])
+
+
+def test_headphones_copy_follows_the_headphone_gate(cfg):
+    c = copy_cfg(cfg, "headphones")
+    for mode in g.MODES:
+        conf = g.render(c, mode, active={CODEC})
+        for i, ch in enumerate((8, 9)):
+            assert mapping(conf, ch)["sources"] == [{"channel": i, "gain": 0.0, "scale": "dB"}]
+            assert steps_for(conf, ch) == ["gate_hp"]
+
+
+def test_copy_has_its_own_trim_delay_and_mute_and_the_source_is_untouched(cfg):
+    c = copy_cfg(cfg, "sub")
+    c["outputs"]["extra"]["extra1"].update(trim_db=-4.0, delay_ms=10.0, mute=True)
+    conf = g.render(c, "sub_stereo", active={CODEC})
+    assert steps_for(conf, 8)[-2:] == ["out_extra1_trim", "out_extra1_delay"]
+    assert conf["filters"]["out_extra1_trim"]["parameters"]["mute"] is True
+    assert steps_for(conf, 4) == steps_for(g.render(cfg, "sub_stereo"), 4)
+
+
+def test_no_extras_render_is_unchanged(cfg):
+    """The no-extras output has no trace of the copy logic (also pinned by test_render_regression)."""
+    c = copy.deepcopy(cfg)
+    c["outputs"]["extra"] = {}
+    for mode in g.MODES:
+        assert g.render(c, mode) == g.render(cfg, mode)
