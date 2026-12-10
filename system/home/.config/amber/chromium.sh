@@ -7,6 +7,6 @@ exec "$CHROMIUM" --ozone-platform=wayland \
     --enable-wayland-ime --wayland-text-input-version=3 \
     --user-data-dir={{AMBER_ROOT}}/data/chromium-profile \
     --disk-cache-dir=/tmp/amber-chromium-cache \
-    --noerrdialogs --disable-session-crashed-bubble --no-first-run --password-store=basic \
+    --default-background-color=ff000000 --noerrdialogs --disable-session-crashed-bubble --no-first-run --password-store=basic \
     --check-for-update-interval=31536000 \
     --autoplay-policy=no-user-gesture-required "$@"

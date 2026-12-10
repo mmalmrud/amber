@@ -10,6 +10,9 @@ from .system_files import replace_block
 from . import finish, settings_step
 
 CONFIG = "/boot/firmware/config.txt"
+CMDLINE = "/boot/firmware/cmdline.txt"
+# No kernel text, logo, cursor or console blanking between power-on and the UI.
+CMDLINE_WANTED = ("quiet", "loglevel=0", "logo.nologo", "vt.global_cursor_default=0", "consoleblank=0")
 OVERLAYS = "/boot/firmware/overlays"
 # keep in step with hardware.gpio in config/defaults.json (the GPIO map is in docs/ARCHITECTURE.md)
 DEFAULT_PINS = {"encoder_a": 5, "encoder_b": 6, "push": 17, "headphone": 16, "backlight": 12}
@@ -115,8 +118,31 @@ def run(ctx: Context) -> list[str]:
             ctx.reboot_needed = True
         changes.append("config.txt block")
 
+    changes += cmdline(ctx)
     changes += eeprom(ctx)
     return changes
+
+
+def cmdline(ctx: Context) -> list[str]:
+    """Append the quiet-boot tokens to cmdline.txt (one line; existing tokens are kept, none are added twice)."""
+    path = ctx.target(CMDLINE)
+    if not path.exists():
+        return []
+    old = path.read_text()
+    tokens = old.split()
+    missing = [t for t in CMDLINE_WANTED if t not in tokens]
+    if not missing or not tokens:
+        return []
+    if not ctx.check:
+        backup = ctx.data / "backups" / "cmdline.txt.pre-amber"
+        if not backup.exists():
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            backup.write_text(old)
+    if ctx.write_file(CMDLINE, " ".join(tokens + missing) + "\n", atomic=True):
+        if not ctx.check:
+            ctx.reboot_needed = True
+        return ["cmdline.txt quiet boot"]
+    return []
 
 
 def overlays(ctx: Context) -> list[str]:

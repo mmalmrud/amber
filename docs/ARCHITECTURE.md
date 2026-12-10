@@ -72,7 +72,7 @@ amber/
 │   ├─ etc/...
 │   ├─ home/.bash_profile.d/amber.sh   # installed into the login user's home (see installer)
 │   ├─ home/.config/systemd/user/      # amber-soloist.service, -update.service, -update.timer
-│   └─ boot-config.block      # config.txt snippet
+│   └─ boot-config.block      # config.txt snippet (disable_splash=1; the installer also adds quiet-boot tokens to cmdline.txt; shell/index.html paints black inline: no white frame from power-on to the UI)
 ├─ config/defaults.json       # [core]
 ├─ config/schema.json         # [core]
 ├─ config/migrations/         # [core] m0002_*.py, m0003_*.py ... (N -> N+1)
