@@ -495,6 +495,15 @@ Source `youtube` (`backend/youtube.py`, shell `screens/youtube_settings.js`, the
   `vid=no` (no video decoding behind the shell, the sound goes on, the window closes) and refocuses the shell. The hidden state is kept for the following
   queue entries (state `youtube.video_hidden`, false for audio-only entries); NOW then shows a SHOW VIDEO button that calls `youtube.video` (`vid=auto`).
   Nothing is bound to a hold near 5 s.
+- **Touch way back** (the bench has no encoder): mpv cannot draw web UI, so the backend binds keys over IPC (`keybind`) when it starts mpv:
+  `MBTN_LEFT` (a touch arrives as a left click under sway) -> `script-message amber-tap`; `MBTN_LEFT_DBL`, `ESC`, `BS`, `MBTN_BACK`, `XF86_BACK` ->
+  `script-message amber-home`. mpv sends these as `client-message` events on the socket. `amber-home` runs the controller's `app.home` (hide the
+  video, keep the sound, refocus the shell). The first `amber-tap` draws a bar with `osd-overlay` (ASS, 1280x720 virtual resolution, amber
+  `#FFB000` on black, along the bottom, 90 px high = 68 px on the 544 px panel): HOME, PAUSE/PLAY, STOP; it removes itself after 4 s (`BAR_S`).
+  While the bar is up, the next tap is hit-tested with `mouse-pos` and `osd-dimensions` (`hit_button`): HOME = `app.home`, PAUSE/PLAY toggles and
+  redraws, STOP quits mpv and goes home, a tap in the gaps keeps the bar, a tap on the picture hides it. Hiding the video (HOME) also removes the
+  bar. `youtube.stop` while a video is on screen goes home too. The hidden-video state and SHOW VIDEO are unchanged. Not checked on a device:
+  that a sway touch reaches mpv as `MBTN_LEFT` with a valid `mouse-pos`.
 - **Audio**: `--ao=pipewire --audio-device=pipewire/amber_loopback` (the Amber sink, like MPD and Soloist), `--volume=100` always: the volume
   is CamillaDSP's (encoder, `volume.*`), so mpv has no volume command.
 - **Quality**: the Pi 5 has no H.264 hardware decoder, so video is decoded in software: format `bestvideo[height<=?H][vcodec~='^(vp0?9|av01)']+bestaudio/bestvideo[height<=?H]+bestaudio/best[height<=?H]/best`

@@ -41,6 +41,7 @@ class FakeMpv:
     def __init__(self, path):
         self.path, self.cmds, self.playlist, self.pause, self.pos = path, [], [], False, 0.0
         self.observed, self.writers, self.server, self.proc = set(), [], None, FakeProc()
+        self.mouse = (0, 0)
 
     async def start(self):
         self.server = await asyncio.start_unix_server(self._client, self.path)
@@ -63,6 +64,10 @@ class FakeMpv:
     def emit(self, name, data):
         for w in self.writers:
             w.write(json.dumps({"event": "property-change", "name": name, "data": data}).encode() + b"\n")
+
+    def message(self, *args):
+        for w in self.writers:
+            w.write(json.dumps({"event": "client-message", "args": list(args)}).encode() + b"\n")
 
     def cur(self):
         return next((i for i, e in enumerate(self.playlist) if e.get("current")), -1)
@@ -96,6 +101,10 @@ class FakeMpv:
                 self.pause = cmd[2]
                 self.emit("pause", cmd[2])
         elif n == "get_property":
+            if cmd[1] == "mouse-pos":
+                return {"x": self.mouse[0], "y": self.mouse[1], "hover": True}
+            if cmd[1] == "osd-dimensions":
+                return {"w": 960, "h": 544}
             return self.playlist if cmd[1] == "playlist" else self.pos
         elif n == "playlist-next":
             self._set_cur(min(self.cur() + 1, len(self.playlist) - 1))
@@ -494,3 +503,122 @@ async def test_settings_keys_exist(ctrl):
     assert ctrl.cfg["youtube"]["max_height"] == 480
     with pytest.raises(CommandError):
         await ctrl.handle_cmd(None, "settings.set", {"key": "youtube.max_height", "value": 1080})
+
+
+# ---------------------------------------------------------------- touch bar over the video (client-message amber-tap / amber-home)
+def overlays(rig):
+    return [c for c in rig.fake.cmds if c[0] == "osd-overlay"]
+
+
+async def tap(rig, x=480, y=100):
+    rig.fake.mouse = (x, y)
+    rig.fake.message("amber-tap")
+    await asyncio.sleep(0.15)
+
+
+async def bar_rig(rig):
+    homes = []
+
+    async def home():
+        homes.append(1)
+        await rig.hide_video()
+    rig.on_home = home
+    rig.on_stop = lambda: rig.stop()
+    rig.bar_s = 0.6
+    await rig.play(f"youtube:video:{A}", "now", audio=False)
+    rig.fake.emit("vo-configured", True)
+    await settle()
+    return homes
+
+
+async def test_bindings_are_sent_when_mpv_starts(rig):
+    await rig.play(f"youtube:video:{A}", "now", audio=False)
+    binds = {c[1]: c[2] for c in rig.fake.cmds if c[0] == "keybind"}
+    assert binds["MBTN_LEFT"] == "script-message amber-tap" and binds["MBTN_LEFT_DBL"] == "script-message amber-home"
+    assert binds["ESC"] == "script-message amber-home" and binds["BS"] == "script-message amber-home"
+
+
+async def test_first_tap_shows_the_amber_bar_and_it_hides_itself(rig):
+    await bar_rig(rig)
+    await tap(rig)
+    o = overlays(rig)
+    assert len(o) == 1 and o[0][2] == "ass-events" and o[0][4:] == [1280, 720]
+    ass = o[0][3]
+    assert "HOME" in ass and "PAUSE" in ass and "STOP" in ass and "&H00B0FF&" in ass      # amber on black, the playing label is PAUSE
+    await asyncio.sleep(0.9)                                                              # bar_s elapsed: removed again
+    assert overlays(rig)[-1][2] == "none"
+
+
+async def test_tap_on_home_calls_the_home_path_and_removes_the_bar(rig):
+    homes = await bar_rig(rig)
+    await tap(rig)
+    await tap(rig, x=480, y=500)                                                          # centre of the HOME button: x 40..420 of 1280 -> 30..315 px
+    assert homes == [] and overlays(rig)[-1][2] == "ass-events"                           # x=480 is the PLAY button, not HOME
+    await tap(rig, x=150, y=500)
+    assert homes == [1] and overlays(rig)[-1][2] == "none" and ["set_property", "vid", "no"] in rig.fake.cmds
+
+
+async def test_tap_on_play_pauses_and_redraws_with_the_other_label(rig):
+    await bar_rig(rig)
+    await tap(rig)
+    await tap(rig, x=480, y=500)
+    assert rig.fake.pause is True
+    assert "PLAY" in overlays(rig)[-1][3] and "PAUSE" not in overlays(rig)[-1][3]
+
+
+async def test_tap_on_stop_quits_mpv(rig):
+    await bar_rig(rig)
+    await tap(rig)
+    await tap(rig, x=800, y=500)
+    assert ["quit"] in rig.fake.cmds and not rig.running
+
+
+async def test_tap_on_the_video_hides_the_bar_and_a_tap_in_the_gap_keeps_it(rig):
+    homes = await bar_rig(rig)
+    await tap(rig)
+    await tap(rig, x=330, y=500)                                                          # between HOME and PLAY: stays
+    assert overlays(rig)[-1][2] == "ass-events"
+    await tap(rig, x=480, y=100)                                                          # on the picture: away
+    assert overlays(rig)[-1][2] == "none" and homes == []
+
+
+async def test_double_tap_and_escape_go_home_directly(rig):
+    homes = await bar_rig(rig)
+    rig.fake.message("amber-home")
+    await settle()
+    assert homes == [1]
+    await tap(rig)
+    rig.fake.message("amber-home")
+    await settle()
+    assert homes == [1, 1] and overlays(rig)[-1][2] == "none"
+
+
+async def test_hide_video_clears_the_bar(rig):
+    await bar_rig(rig)
+    await tap(rig)
+    await rig.hide_video()
+    assert overlays(rig)[-1][2] == "none"
+
+
+async def test_hit_button_layout():
+    assert yt.hit_button(100, 500, 960, 544) == "home" and yt.hit_button(480, 500, 960, 544) == "play"
+    assert yt.hit_button(800, 500, 960, 544) == "stop" and yt.hit_button(330, 500, 960, 544) == "bar"
+    assert yt.hit_button(100, 100, 960, 544) is None and yt.hit_button(1, 1, 0, 0) is None
+    assert (yt.BAR_Y1 - yt.BAR_Y0) / yt.RES_Y * 544 >= 64                                  # touch targets on the 544 px panel
+
+
+async def test_controller_wires_home_and_stop_taps(ctrl, rig):
+    await ctrl.handle_cmd(None, "browse.play", {"uri": f"youtube:video:{A}", "action": "now", "audio": False})
+    rig.fake.emit("vo-configured", True)
+    await settle()
+    await tap(rig)
+    await tap(rig, x=100, y=500)                                                          # HOME
+    assert ["set_property", "vid", "no"] in rig.fake.cmds and ("home",) in rig.desktop_.calls
+    rig.desktop_.calls.clear()
+    await ctrl.handle_cmd(None, "youtube.video", {})
+    rig.fake.emit("vo-configured", True)
+    await settle()
+    await tap(rig)
+    await tap(rig, x=800, y=500)                                                          # STOP
+    await settle()
+    assert ["quit"] in rig.fake.cmds and ("home",) in rig.desktop_.calls

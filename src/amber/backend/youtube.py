@@ -49,6 +49,42 @@ MAX_HEIGHTS = (480, 540, 720)
 OBSERVED = ("pause", "duration", "time-pos", "media-title", "playlist-pos", "path", "idle-active", "vo-configured", "playlist-count")
 
 
+# Touch controls inside mpv's window. mpv cannot draw web UI, so a tap (a left click under sway) sends `script-message amber-tap` over the IPC
+# socket; the backend draws an amber-on-black bar with osd-overlay and hit-tests the next tap with mouse-pos. Virtual overlay resolution:
+RES_X, RES_Y, OVERLAY_ID = 1280, 720, 61
+BAR_TOP = 590
+BUTTONS = (("home", 40, 420), ("play", 450, 830), ("stop", 860, 1240))      # name, x0, x1 (y BAR_Y0..BAR_Y1 inside the bar)
+BAR_Y0, BAR_Y1 = 610, 700
+BINDINGS = (("MBTN_LEFT", "amber-tap"), ("MBTN_LEFT_DBL", "amber-home"), ("ESC", "amber-home"), ("BS", "amber-home"),
+            ("MBTN_BACK", "amber-home"), ("XF86_BACK", "amber-home"))
+BAR_S = 4.0                                                                  # how long the bar stays after the last tap
+AMBER = "&H00B0FF&"                                                          # #FFB000 as ASS BGR
+
+
+def bar_ass(playing: bool) -> str:
+    """ASS events of the bar: a black strip and three amber outlined buttons HOME / PLAY|PAUSE / STOP."""
+    h = RES_Y - BAR_TOP
+    out = [f"{{\\an7\\pos(0,{BAR_TOP})\\1c&H000000&\\bord0\\p1}}m 0 0 l {RES_X} 0 l {RES_X} {h} l 0 {h}{{\\p0}}"]
+    labels = {"home": "HOME", "play": "PAUSE" if playing else "PLAY", "stop": "STOP"}
+    for name, x0, x1 in BUTTONS:
+        out.append(f"{{\\an7\\pos(0,0)\\1a&HFF&\\3c{AMBER}\\bord5\\p1}}m {x0} {BAR_Y0} l {x1} {BAR_Y0} l {x1} {BAR_Y1} l {x0} {BAR_Y1}{{\\p0}}")
+        out.append(f"{{\\an5\\pos({(x0 + x1) // 2},{(BAR_Y0 + BAR_Y1) // 2})\\1c{AMBER}\\bord0\\b1\\fs60}}{labels[name]}")
+    return "\n".join(out)
+
+
+def hit_button(x: float, y: float, w: float, h: float) -> str | None:
+    """Which bar part a tap at pixel (x, y) of a w x h window hits: 'home' | 'play' | 'stop', 'bar' (the strip between buttons), None (the video)."""
+    if not w or not h:
+        return None
+    fx, fy = x / w * RES_X, y / h * RES_Y
+    if fy < BAR_TOP:
+        return None
+    for name, x0, x1 in BUTTONS:
+        if x0 <= fx <= x1:
+            return name
+    return "bar"
+
+
 class YoutubeError(Exception):
     pass
 
@@ -227,6 +263,11 @@ class YoutubeService:
         self._video_shown = False
         self._hidden = False                            # HOME turned the video off (vid=no): kept across playlist entries until SHOW VIDEO / a new PLAY
         self._tasks: set[asyncio.Task] = set()
+        self.on_home: Callable[[], Awaitable] | None = None   # the controller's app.home (hide the video, refocus the shell)
+        self.on_stop: Callable[[], Awaitable] | None = None   # STOP in the bar: quit mpv and go home
+        self.bar_s = BAR_S
+        self._bar = False
+        self._bar_timer: asyncio.TimerHandle | None = None
 
     # ------------------------------------------------------------ settings
     def _yt(self) -> dict:
@@ -311,6 +352,11 @@ class YoutubeService:
             try:
                 for i, name in enumerate(OBSERVED, 1):
                     await ipc.command("observe_property", i, name)
+                for key, msg in BINDINGS:                              # touch and keys of the video window (a key name this mpv lacks is skipped)
+                    try:
+                        await ipc.command("keybind", key, f"script-message {msg}")
+                    except YoutubeError:
+                        log.debug("mpv has no key %s", key)
             except YoutubeError:
                 await self._reap()
                 raise YoutubeError("MPV DID NOT START") from None
@@ -337,7 +383,8 @@ class YoutubeService:
         log.info("mpv ended")
         self.ipc = None
         self.props = {}
-        self._video_shown = self._hidden = False
+        self._video_shown = self._hidden = self._bar = False
+        self._cancel_bar_timer()
         self.on_change()
 
     def _spawn_task(self, coro: Awaitable) -> None:
@@ -367,6 +414,77 @@ class YoutubeService:
             self.on_change()
         elif ev in ("seek", "playback-restart"):
             self._spawn_task(self._resync_pos())
+        elif ev == "client-message":
+            args = msg.get("args") or []
+            if args[:1] == ["amber-tap"]:
+                self._spawn_task(self._tap())
+            elif args[:1] == ["amber-home"]:
+                self._spawn_task(self._go_home())
+
+    # ------------------------------------------------------------ touch bar (osd-overlay drawn by mpv)
+    def _cancel_bar_timer(self) -> None:
+        if self._bar_timer is not None:
+            self._bar_timer.cancel()
+            self._bar_timer = None
+
+    async def _draw_bar(self) -> None:
+        ipc = self.ipc
+        if ipc is None:
+            return
+        self._cancel_bar_timer()
+        self._bar = True
+        await ipc.command("osd-overlay", OVERLAY_ID, "ass-events", bar_ass(self._playing()), RES_X, RES_Y)
+        self._bar_timer = asyncio.get_running_loop().call_later(self.bar_s, lambda: self._spawn_task(self._hide_bar()))
+
+    async def _hide_bar(self) -> None:
+        self._cancel_bar_timer()
+        was, self._bar = self._bar, False
+        if was and self.ipc is not None:
+            try:
+                await self.ipc.command("osd-overlay", OVERLAY_ID, "none", "", RES_X, RES_Y)
+            except YoutubeError:
+                pass
+
+    async def _tap(self) -> None:
+        """A tap on the video: the first one shows the bar, the next ones press its buttons (a tap beside them hides it)."""
+        ipc = self.ipc
+        if ipc is None:
+            return
+        try:
+            if not self._bar:
+                await self._draw_bar()
+                return
+            pos = await ipc.command("get_property", "mouse-pos") or {}
+            dim = await ipc.command("get_property", "osd-dimensions") or {}
+            hit = hit_button(float(pos.get("x", 0)), float(pos.get("y", 0)), float(dim.get("w", 0)), float(dim.get("h", 0)))
+            if hit == "home":
+                await self._go_home()
+            elif hit == "stop":
+                await self._hide_bar()
+                if self.on_stop is not None:
+                    await self.on_stop()
+                else:
+                    await self.stop()
+            elif hit == "play":
+                await self.transport("toggle")
+                await asyncio.sleep(0.05)                              # the pause property arrives as an event
+                await self._draw_bar()
+            elif hit == "bar":
+                await self._draw_bar()
+            else:
+                await self._hide_bar()
+        except YoutubeError as e:
+            log.info("tap ignored: %s", e)
+
+    async def _go_home(self) -> None:
+        await self._hide_bar()
+        try:
+            if self.on_home is not None:
+                await self.on_home()
+            else:
+                await self.hide_video()
+        except Exception:
+            log.exception("home from the video failed")
 
     async def _resync_pos(self) -> None:
         try:
@@ -470,13 +588,15 @@ class YoutubeService:
             except YoutubeError:
                 pass
         await self._reap()
-        self.props, self._video_shown, self._hidden = {}, False, False
+        self.props, self._video_shown, self._hidden, self._bar = {}, False, False, False
+        self._cancel_bar_timer()
         self.on_change()
 
     async def hide_video(self) -> bool:
         """Home: stop decoding video and drop the window; the audio goes on. True when there was a video to hide."""
         if not self.running or not self.video_active():
             return False
+        await self._hide_bar()
         try:
             await self.ipc.command("set_property", "vid", "no")
         except YoutubeError:
