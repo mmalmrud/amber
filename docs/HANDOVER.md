@@ -1,0 +1,79 @@
+# Handover: state of Amber, 2026-12-10
+
+Written at the end of the first long build session (claude.ai, orchestrating Sonnet sub-agents, reaching the Pi
+through a file-queue bridge on the Windows PC). Read this, then `docs/ARCHITECTURE.md`, before continuing.
+
+## Where things are
+
+- **Repo:** github.com/mmalmrud/amber, branch `main` (everything is pushed; last commit at hand-over: see `git log`).
+- **Pi:** `mikael@10.10.30.17` (hostname samwise), checkout `~/amber`, Raspberry Pi OS trixie, Pi 5.
+  - Deploy: `cd ~/amber && git pull --ff-only && ./install.sh --yes` (convergent; `--check` shows pending work).
+  - Tests: run in a worktree, never in `~/amber`:
+    `git worktree add /tmp/amber-wt <commit>` then
+    `AMBER_CHROME=/usr/bin/chromium PYTHONPATH=src /tmp/amber-test-venv/bin/python -m pytest -q --ignore=tests/e2e`
+    (about 730 tests, about 160 s; `/tmp/amber-test-venv` is a throwaway venv with dev deps + playwright).
+  - From a Linux PC on the LAN, plain `ssh` works; the Windows `.bridge/` file queue is no longer needed.
+- **Design plan (claude.ai doc):** https://claude.ai/artifact/8K3s6MwEUN4dtWb3BmgMEZ
+  (milestones table in section 12, backlog right after it, open questions in section 13).
+- **Control circuits (claude.ai page):** https://claude.ai/artifact/DKDB4R9eKKKjaiv8eR1enx
+  (headphone plug detect + amp power, VU backlight PWM driver, GPIO map).
+- **Evidence:** `docs/spikes/outputs-spike.md` (CamillaDSP in-place updates, bridges, sections 9-11),
+  `tools/measure/RESULTS.md` (DSP measurement on the on-Pi rig).
+
+## Working rules that held up
+
+- Never print, log or commit secrets: `~/amber/data/secrets/*` (Soloist key, Spotify Client ID and refresh token).
+  The Spotify client secret is not stored or used (PKCE). The Soloist binary is never committed.
+- Never leave the audio chain down between steps; restore it before stopping. Keep maintenance windows short.
+- Changing snd-aloop parameters reloads the module and interrupts the chain: only when nothing plays.
+- No screenshots of the real panel while it may show a login page. Mock screenshots: serve `shell/` and open
+  `index.html?mock=1` (scenarios: `&source=bluetooth`, `&bt=none|off`, `&outputs=extra|missing`).
+- Audible tests: only quiet (main -30 dB or lower) and short, through the panel's headphone/HDMI test output.
+
+## State
+
+Done and deployed: milestones 0-2, Spotify S1-S5 (Soloist + Web API browse, queue, play-here takeover),
+Bluetooth A2DP sink (pairing window, auto-switch, AVRCP on NOW), DSP screen (milestone 4: in-place apply,
+presets, clip counter, ducking), SRC rows with EDIT (source settings), SYS > OUTPUTS, output model schema 3
+(device registry, logical outputs, hot-plug), output bridges for extra USB cards, locked DAC8x outputs with
+extra outputs carrying a copy of mains/sub/headphones, GPIO pins moved clear of the DAC8x/ADC8x.
+
+Hardware on the bench: Pi 5 + Waveshare 5" HDMI panel; Behringer UCA (card id `CODEC`, `usb:08bb:2902@usb1/1-2`)
+plugged into the Pi, its LINE IN fed from the panel's headphone out (L and R are swapped somewhere in that loop;
+`analyze.py` corrects it), its LINE OUT unconnected. No DAC8x, encoder, meters or headphone amp yet: the HDMI
+test output stands in for the DAC.
+
+## Open items, in rough priority
+
+1. **Reboot the Pi** (pending from the GPIO change; an automated reboot was refused, so the user runs
+   `sudo systemctl reboot`), then verify: new boot time; `/boot/firmware/config.txt` amber block has encoder 5/6,
+   push 17, headphone detect 16 and no pwm overlay; snd-aloop `index=10,11 pcm_substreams=1,5`; services active
+   (camilladsp, amber-backend, pipewire, wireplumber, pipewire-pulse, mpd, amber-soloist, bluetooth, the
+   chromium shell); installer state has no reboot pending; journal clean; `data/generated/active.yml` md5
+   `db7310ec1e4d0a52cc7c8f4202f819eb`; no `amber-bridge@` units; one full test run green.
+2. **Bridges, follow-ups:**
+   - The primary (HDMI) bridge's async resampler ran away once (about 19 min into a soak; 27 underruns until a
+     restart). Cause unknown; mitigated by restarting a bridge after 3 underruns in 60 s (not yet exercised live).
+     Needs a long soak (hours) with extras mapped.
+   - While extras are on, the MAINS leg is resampled too (AsyncSinc Balanced) and gains about 80 ms (estimate, not
+     measured end to end). Without extras the mains are direct and bit-exact. Preferred alternative to evaluate:
+     primary as clock master (mains bit-exact, only extra cards resampled), and a lighter resampler profile.
+   - Measure end-to-end latency and the mains-vs-extra offset (`outputs.bridge_latency_ms`, default 15).
+3. **Needs the user:** phone tests for Bluetooth and the Spotify play-here takeover (checklist in the
+   Bluetooth section of ARCHITECTURE and in the chat), a real unplug/replug of the CODEC while playing, speakers
+   on the Behringer to listen for clicks, the DAC8x (8-channel primary, meters, sub measurement cases).
+4. **LINE IN** as a source (USB capture via a card-specific WirePlumber rule + pw-loopback into the Amber sink;
+   design notes in the spike doc, section 3/LINE IN). Not started.
+5. **Milestone 8:** VU meter animations (startup calibration sweep with speakers hard-muted, drop to zero on
+   standby/power-off, sweep on wake, no idle animation) and the VU backlight following the screen
+   (GPIO12 PWM, `hardware.vu_backlight_present`). See the design plan.
+6. **Backlog (design plan, "Backlog: UI changes"):**
+   1. cover art: better monochrome conversion or full colour;
+   2. playlists as a tile grid, and only favourites via a BROWSE -> ADD flow;
+   3. reverse-order toggle and a draggable scroll bar for long lists;
+   4. Swedish localisation setting in SYS;
+   5. SYS > UPDATE submenu: auto-update toggle, check for updates, update now.
+7. **Remaining milestones:** room correction wizard (5), YouTube (6), standby and power handling (7), NAS (postponed).
+8. **Known small issues:** adding an album to the queue makes up to 50 sequential calls (slow, may time out);
+   any Spotify 403 is treated as needs-reauth; the Soloist key is visible in the process command line; the tab-bar
+   status line can clip; the squeekboard amber styling is unverified; sub measurement cases not run yet.
