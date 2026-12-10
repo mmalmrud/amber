@@ -585,6 +585,38 @@ async def test_dlna_browse_search_and_play(ctrl, net):
     assert len(lib.queue) == 3
 
 
+async def test_dlna_hides_pictures_and_video_roots(ctrl, net):
+    def folder(i, title, cls="object.container.storageFolder"):
+        return f'<container id="{i}" parentID="0" childCount="5"><dc:title>{title}</dc:title><upnp:class>{cls}</upnp:class></container>'
+    real = net.http
+
+    async def http(method, url, body=None, *a, **k):
+        if url.endswith("/ctl/ContentDir") and b"<ObjectID>0</ObjectID>" in (body or b"") and b"BrowseMetadata" not in body:
+            kids = [FOLDER_C, folder("1", "Music"), folder("3", "Pictures"), folder("2", "Video"), folder("p", "Photos"),
+                    folder("x", "Holiday", "object.container.album.photoAlbum")]
+            return 200, soap(didl(*kids), 6, 6)
+        return await real(method, url, body, *a, **k)
+    await ctrl.handle_cmd(None, "nas.add", {"type": "dlna", "name": "Mini", "udn": "uuid:abc-123", "location": "http://192.168.1.40:8200/rootDesc.xml"})
+    ctrl.nas.http = http
+    home = await ctrl.handle_cmd(None, "browse.open", {"path": "nas:home"})
+    assert [i["name"] for i in home["items"]] == ["Albums", "Music"]            # only the top level hides "Pictures"/"Video"/"Photos"; a photo album is hidden anywhere
+    assert D.is_non_audio_container({"kind": "container", "cls": "object.container.storageFolder", "title": "Video"}, True)
+    assert not D.is_non_audio_container({"kind": "container", "cls": "object.container.storageFolder", "title": "Video"}, False)
+
+
+async def test_avahi_dedupes_by_name_and_drops_loopback():
+    text = ("=;lo;IPv4;pi;_smb._tcp;local;pi.local;127.0.0.1;445;\n=;eth0;IPv4;pi;_smb._tcp;local;pi.local;192.168.1.5;445;\n"
+            "=;eth0;IPv4;pi;_smb._tcp;local;pi.local;169.254.3.3;445;\n=;lo;IPv4;only-lo;_smb._tcp;local;x.local;127.0.1.1;445;\n")
+    assert [(r["name"], r["host"]) for r in N.parse_avahi(text)] == [("pi", "192.168.1.5")]
+    text2 = "=;eth0;IPv4;pi;_smb._tcp;local;pi.local;169.254.3.3;445;\n=;eth0;IPv4;pi;_smb._tcp;local;pi.local;192.168.1.5;445;\n"
+    assert [r["host"] for r in N.parse_avahi(text2)] == ["192.168.1.5"]
+
+
+async def test_dlna_discovery_keeps_the_friendly_name_as_given(ctrl):
+    r = await ctrl.handle_cmd(None, "nas.discover", {"type": "dlna"})
+    assert r["servers"][0]["name"] == "Living Room MiniDLNA"
+
+
 async def test_dlna_server_down_is_a_clean_error(ctrl, net):
     await ctrl.handle_cmd(None, "nas.add", {"type": "dlna", "name": "Mini", "udn": "uuid:abc-123", "location": "http://192.168.1.40:8200/rootDesc.xml"})
     net.dlna_up = False
