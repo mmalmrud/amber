@@ -22,6 +22,7 @@ from typing import Any, Callable
 from amber import camilla_gen, paths, settings
 from amber.backend import bridges as bridges_mod
 from amber.backend import network as network_mod
+from amber.backend import roomcorr as rc_mod
 from amber.backend import engine as engine_mod
 from amber.backend import state as state_store
 from amber.backend import updates as updates_mod
@@ -164,6 +165,9 @@ class Controller:
         cp = saved.get("context_played")
         self.context_played: dict[str, float] = {u: float(t) for u, t in cp.items() if isinstance(u, str) and isinstance(t, (int, float))} if isinstance(cp, dict) else {}
         self.bluetooth: Any = None               # BluetoothService / MockBluetooth (set by build(), or None: Bluetooth off)
+        self.roomcorr: Any = None                # roomcorr.RoomCorrection (set by build(); None: the rc.* commands say not available)
+        self._rc_flat = False                    # the wizard is measuring: render without EQ and without correction (never persisted)
+        self._rc_override: dict | None = None    # wizard preview: {"room": filters} | {"off": True}
         self.network: Any = None                 # NetworkService (set by build(); None: the net.* commands say not available)
         self.bt_pause_check_s = BT_PAUSE_CHECK_S
         self._bt_playing = False                 # last seen snapshot["playing"] (the edge false -> true is "a phone started playing")
@@ -241,6 +245,8 @@ class Controller:
         await asyncio.gather(*self._tasks, return_exceptions=True)
         if self.updates is not None:
             await self.updates.stop()
+        if self.roomcorr is not None:
+            await self.roomcorr.stop()
         await self.youtube.close()
         if self.bluetooth is not None:
             try:
@@ -369,6 +375,7 @@ class Controller:
             "youtube": self.youtube.state(),
             "update": self.updates.state() if self.updates is not None else updates_mod.empty_state(),
             "network": self.network.snapshot() if self.network is not None else network_mod.empty_state(False),
+            "roomcorr": self.roomcorr.state() if self.roomcorr is not None else rc_mod.empty_state(),
             "devices": self.devices_state(),
             "hardware": {"dac_present": bool(cfg["hardware"]["dac_present"]),
                          "encoder": bool(getattr(self.inputs, "encoder", False)),
@@ -518,7 +525,8 @@ class Controller:
           * device level (rate, device, chunksize, volume limit...: ~1 s of restart): muted first, levels re-asserted after."""
         async with self._dsp_lock:
             was_active, self._active = self._active, self._compute_active()
-            rendered = camilla_gen.render(self.cfg, self.cfg["output"]["mode"], active=self._active)
+            rcfg, room = self._rc_render_args()
+            rendered = camilla_gen.render(rcfg, rcfg["output"]["mode"], active=self._active, room=room)
             old, reloaded, mode = self._applied, False, "inplace"
             dip = self._dip_pending
             if not force and rendered == old:
@@ -564,6 +572,52 @@ class Controller:
                     await self._duck(False)
             await self._sync_bridges()
         self.changed()
+
+    def _rc_render_args(self) -> tuple[dict, dict | None]:
+        """(cfg, room filters) for rendering: the real settings, or what the room-correction wizard asks for right now
+        (measuring = flat chain; preview = unsaved filters; A/B off). Held in memory only."""
+        ov = self._rc_override
+        if not self._rc_flat and not ov:
+            return self.cfg, None
+        cfg = copy.deepcopy(self.cfg)
+        if self._rc_flat:
+            cfg["dsp"]["bypass"] = True
+            cfg["room_correction"]["enabled"] = False
+            return cfg, None
+        if ov.get("off"):
+            cfg["room_correction"]["enabled"] = False
+            return cfg, None
+        cfg["room_correction"]["enabled"] = True
+        return cfg, ov["room"]
+
+    async def _rc_set_flat(self, on: bool) -> None:
+        if on == self._rc_flat:
+            return
+        self._rc_flat, self._dip_pending = on, True
+        await self.apply_dsp()
+
+    async def _rc_set_override(self, ov: dict | None) -> None:
+        if ov == self._rc_override:
+            return
+        self._rc_override, self._dip_pending = ov, True
+        await self.apply_dsp()
+
+    def _rc_blocker(self) -> str | None:
+        if self.idle.standby:
+            return "STREAMER IS IN STANDBY"
+        if not self.camilla.connected:
+            return "DSP OFFLINE"
+        if self.volume.headphones:
+            return "UNPLUG THE HEADPHONES: CORRECTION IS FOR THE SPEAKERS"
+        if self.volume.muted:
+            return "UNMUTE FIRST"
+        return None
+
+    def attach_roomcorr(self, audio: Any, **kw) -> rc_mod.RoomCorrection:
+        host = rc_mod.Host(cfg=lambda: self.cfg, mode=lambda: self.cfg["output"]["mode"], blocker=self._rc_blocker, playing=self.is_playing,
+                           set_flat=self._rc_set_flat, set_override=self._rc_set_override, set_setting=self.set_setting, changed=self.changed)
+        self.roomcorr = rc_mod.RoomCorrection(host, audio, **kw)
+        return self.roomcorr
 
     def _audible(self) -> bool:
         return self.clock() < self._audio_until and not (self.volume.muted or self.idle.standby)
@@ -1317,6 +1371,15 @@ class Controller:
                 raise CommandError("system.poweroff needs confirm:true")
             await self.poweroff()
             return None
+        if cmd.startswith("rc."):
+            if self.roomcorr is None:
+                raise CommandError("ROOM CORRECTION NOT AVAILABLE")
+            await self.activity()
+            try:
+                return await self.roomcorr.command(cmd[3:], a)
+            except rc_mod.RcError as e:
+                self.changed()
+                raise CommandError(str(e)) from e
         if cmd in ("system.reboot", "system.restart"):
             if cmd == "system.reboot":      # no confirm flag: the contract is {} (the shell asks first)
                 await self.poweroff(reboot=True)

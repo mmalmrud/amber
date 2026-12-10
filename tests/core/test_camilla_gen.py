@@ -379,3 +379,26 @@ def test_response_db_crossover_pairs(cfg):
     assert max(g.response_db(cfg, fs, mode="sub_off", pair="sub")["L"]) < -100
     cfg["sub"]["bass_management"] = False
     assert g.response_db(cfg, fs, mode="sub_stereo", pair="mains")["L"][0] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_room_correction_sits_before_the_crossover_on_every_speaker_path(cfg, env):
+    """The sweep is measured through the whole chain, sub included: the correction goes ahead of the high-pass (mains) and of the
+    low-pass (sub), so it corrects mains and sub together. It is never on the headphone or the VU channels."""
+    paths.ROOM_CORRECTION.mkdir(parents=True)
+    (paths.ROOM_CORRECTION / "sub_mono.json").write_text(
+        '{"mains": [{"type": "Biquad", "parameters": {"type": "Peaking", "freq": 50, "gain": -4, "q": 3}}], "sub": []}')
+    c = g.render(cfg, "sub_mono")
+    lay = g.layout(cfg)
+    mains, vu, sub, hp = lay.dest["mains"], lay.dest["vu"], lay.dest["sub"], lay.dest["headphones"]
+    for ch in mains:
+        st = steps_for(c, ch)
+        assert st.index("rc_mains_1") < st.index("mains_hp")
+    for ch in sub:
+        st = steps_for(c, ch)
+        assert st.index("rc_mains_1") < st.index("sub_lp")
+    for ch in [*vu, *hp]:
+        assert "rc_mains_1" not in steps_for(c, ch)
+    other = g.render(cfg, "sub_stereo")                              # no profile for this mode: nothing is applied
+    assert not any(n.startswith("rc_") for n in other["filters"])
+    g.render(cfg, "sub_mono", room={"mains": [], "sub": []})
+    assert not any(n.startswith("rc_") for n in g.render(cfg, "sub_mono", room={"mains": [], "sub": []})["filters"])    # the preview replaces the file

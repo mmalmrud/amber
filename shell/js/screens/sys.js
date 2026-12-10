@@ -6,6 +6,7 @@ import { subhead } from './dsp.js';
 import { createOutputs, outputsSummary } from './outputs.js';
 import { createUpdate, isUpdate } from './update.js';
 import { createNetwork, networkSummary } from './network.js';
+import { createRoom, isRoom, roomSummary } from './roomcorr.js';
 
 const DISPLAY_KEYS = ['display.brightness', 'display.glow', 'display.scanlines', 'display.motion'];
 const col = (title, rows) => h('div', {}, h('div', { class: 'lab' }, title), h('div', { class: 'stack' }, rows));
@@ -13,7 +14,7 @@ const col = (title, rows) => h('div', {}, h('div', { class: 'lab' }, title), h('
 function menu(ctx, items) {
   const s = store.state;
   const entries = [
-    ['ROOM CORRECTION', 'WIZARD', 'room'], ['OUTPUT MODE', s.output.label, 'output'], ['OUTPUTS', outputsSummary(), 'outputs'], ['AUDIO SETTINGS', 'FORMAT · LIMITS', 'audio'],
+    ['ROOM CORRECTION', roomSummary(s), 'room'], ['OUTPUT MODE', s.output.label, 'output'], ['OUTPUTS', outputsSummary(), 'outputs'], ['AUDIO SETTINGS', 'FORMAT · LIMITS', 'audio'],
     ['DISPLAY & IDLE', 'GLOW · TIMERS', 'display'], ['NETWORK', networkSummary(), 'network'],
     ['UPDATE', updateSummary(s.update), 'update'],
     ['POWER DOWN', '', 'poweroff'],
@@ -27,9 +28,6 @@ function menu(ctx, items) {
 }
 function updateSummary(u) {
   return { available: 'AVAILABLE', checking: 'CHECKING', applying: 'INSTALLING', failed: 'FAILED', up_to_date: 'UP TO DATE' }[u?.status] || 'VERSION · AUTO';
-}
-function placeholder(ctx, items, title, msg) {
-  return h('div', {}, subhead(ctx, items, title), h('div', { class: 'center' }, h('div', {}, msg), h('div', { class: 'd' }, 'NOT AVAILABLE YET')));
 }
 function output(ctx, items) {
   const s = store.state, mapRow = (a, b) => h('div', { class: 'row' }, h('span', {}, a), h('span', { class: 'd', style: 'padding-right:16px' }, b));
@@ -67,19 +65,20 @@ function poweroff(ctx, items) {
 
 const isOut = sub => sub === 'outputs' || (sub || '').startsWith('out:');
 export function createSys(ctx, route) {
-  const outs = createOutputs(ctx, route), upd = createUpdate(ctx, route), net = createNetwork(ctx, route);
+  const outs = createOutputs(ctx, route), upd = createUpdate(ctx, route), net = createNetwork(ctx, route), room = createRoom(ctx, route);
   const isNet = () => route.sub === 'network';
   return {
-    sig: () => store.state ? (isNet() ? net.sig() : isOut(route.sub) ? outs.sig() : isUpdate(route.sub) ? upd.sig() : JSON.stringify([route.sub, store.state.output, store.settings.values, Object.keys(store.settings.schema).length, route.sub ? 0 : [outputsSummary(), store.state.update?.status, networkSummary()]])) : '',
-    sheetOpen: () => outs.sheetOpen() || net.sheetOpen(), back: () => (net.sheetOpen() ? net.back() : outs.back()), leave: () => { outs.leave(); net.leave(); },
-    parent: sub => (isOut(sub) ? outs.parent(sub) : sub?.startsWith('update:') ? 'update' : null),          // BACK from OUTPUTS sub-screens goes one level up
+    sig: () => store.state ? (isNet() ? net.sig() : isRoom(route.sub) ? room.sig() : isOut(route.sub) ? outs.sig() : isUpdate(route.sub) ? upd.sig() : JSON.stringify([route.sub, store.state.output, store.settings.values, Object.keys(store.settings.schema).length, route.sub ? 0 : [outputsSummary(), store.state.update?.status, networkSummary()]])) : '',
+    sheetOpen: () => outs.sheetOpen() || net.sheetOpen(), back: () => (net.sheetOpen() ? net.back() : outs.back()), leave: () => { outs.leave(); net.leave(); room.leave(); },
+    onLong: () => isRoom(route.sub) && room.onLong(),            // encoder long-press: the wizard asks before it cancels a run
+    parent: sub => (isRoom(sub) ? room.parent(sub) : isOut(sub) ? outs.parent(sub) : sub?.startsWith('update:') ? 'update' : null),          // BACK from OUTPUTS sub-screens goes one level up
     build(items) {
       if (!store.state) return h('div');
       if (isOut(route.sub)) return outs.build(items);
       if (isUpdate(route.sub)) return upd.build(items);
       if (isNet()) return net.build(items);
+      if (isRoom(route.sub)) return room.build(items);
       switch (route.sub) {
-        case 'room': return placeholder(ctx, items, 'SYS / ROOM CORRECTION', 'ROOM CORRECTION WIZARD · MILESTONE 5');
         case 'output': return output(ctx, items);
         case 'audio': return audio(ctx, items);
         case 'display': return display(ctx, items);

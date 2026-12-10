@@ -154,7 +154,7 @@ for numbers, `label` for display. `data/settings.json` = `{"schema_version": N, 
 - `GET /api/dsp-stats` -> `{sent, skipped, restarts, ducks, last_ms}`: counters of the DSP apply strategy since backend start (verification aid).
 - `GET /ws` websocket, JSON messages.
 - `GET /nas/art?s=<server id>&u=<ref>` cover art of a NAS track (MPD `albumart`, then `readpicture`; DLNA: the item's `albumArtURI`, only from the server's own host), 404 without a picture.
-- `GET/POST /cal` only while a calibration-upload window is open (milestone 5; stub now).
+- `GET/POST /cal` the microphone-calibration upload page, only while the wizard's two-minute window is open (`rc.cal_open`); 404 otherwise. One multipart text file (max 200 KB), then the window closes; the file is only parsed as numbers. The wizard's CANCEL kills the player and the recorder at once (`AlsaAudio.play_record`).
 
 ### WebSocket protocol
 
@@ -226,6 +226,14 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
 | `system.poweroff` | `{confirm:true}` | mute, stop, `systemctl poweroff` |
 | `system.reboot` | | same steps as poweroff, then `systemctl reboot` (login1, polkit rule `50-amber-power.rules`); the shell asks first (SYS > UPDATE > REBOOT) |
 | `system.restart` | | reply and toast first, then (0.5 s later) the backend stops itself with SIGTERM; `amber-backend.service` has `Restart=always`, so systemd brings it back (a plain `on-failure` would not restart a clean exit). The shell reconnects |
+| `rc.start` | | enter the room-correction wizard at SETUP (also REDO); starts the mic level meter |
+| `rc.next` | | SETUP -> first sweep; MOVE MIC -> the next position's sweep. Refused while other audio plays, muted, headphones in, standby, no capture device |
+| `rc.measure` | `{position?}` | (re)measure one position (after an error, an outlier, or from the result screen) |
+| `rc.cancel` / `rc.discard` | | abort the run / drop the previewed result; both restore the normal DSP rendering |
+| `rc.preview` | `{on?}` | A/B: corrected or bypassed (level-matched by the preamp); toggles without `on` |
+| `rc.apply` | | guard-rail check again, write `data/room-correction/<mode>.json`, `room_correction.enabled` true |
+| `rc.undo` / `rc.done` / `rc.disable` / `rc.status` / `rc.devices` | | undo the last apply (from `<mode>.prev.json`) / leave the APPLIED screen / correction off, file kept / the state / capture cards |
+| `rc.cal_open` / `rc.cal_close` / `rc.cal_accept` `{orientation: "0"\|"90", confirm?}` / `rc.cal_reject` / `rc.cal_select` `{name}` / `rc.cal_delete` `{name}` | | microphone calibration file: window, accept an uploaded file, choose the active one |
 | `update.check` | | `git fetch` + compare with the tracked upstream; result `{current, available, behind, checked_at}`; offline or no upstream: state `update.status` becomes `failed` with `error` (the command still replies ok) |
 | `update.apply` | | only when `update.status` is `available`: starts `amber-update.service` (`systemctl start --no-block`, polkit rule `53-amber-update.rules`, that one unit and verb only) and returns at once; see "Updates" |
 
@@ -259,6 +267,7 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
                       "ip":"192.168.1.50","prefix":24,"gateway":"192.168.1.1","dns":["192.168.1.1"],"mac":"AA:BB:CC:DD:EE:01"},
               "ethernet":{"present":true,"connected":false,"state":"disconnected","connection":null,"method":null,"ip":null,"prefix":null,
                           "gateway":null,"dns":[],"mac":"AA:BB:CC:DD:EE:02"},"known":["Home"]},
+  "roomcorr": {"available":true,"step":"idle","...":"see Room correction"},
   "devices": [{"id":"alsa:sndrpihifiberry","name":"HiFiBerry DAC8x","card_id":"sndrpihifiberry","channels":8,
                "rates":[44100,48000],"formats":["S32_LE"],"connected":false,"role":"primary","kind":"platform",
                "capture":false,"outputs":["mains","vu","sub","headphones"]}],
@@ -692,6 +701,56 @@ sub_mono / sub_stereo on the sub pair); the runner sets them through the backend
 main chain, records the USB CODEC (`arecord -D hw:CARD=CODEC,DEV=0 -f S16_LE -r 48000 -c 2`), and compares the case (minus the flat
 reference, which cancels the analog path) with `camilla_gen.response_db`, the response computed from the same biquad coefficients
 `render()` emits. See `tools/measure/README.md` section 5. `--dry-run` prints the plan without touching anything.
+
+## Room correction (SYS > ROOM CORRECTION, milestone 5)
+
+One-button wizard: SETUP (mic, calibration file, level meter) -> MEASURE (a 6 s log sweep per channel at 3-5 mic positions, "move mic"
+prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BYPASS, DISCARD, REDO) -> APPLIED (A/B, UNDO, DONE).
+
+* **Method.** Farina exponential sweep 20 Hz-20 kHz, deconvolved with the inverse filter; the impulse response is cropped, its magnitude
+  smoothed (1/6 octave, power average) and calibrated with the UMIK file (subtracted in dB). The positions are averaged as **magnitudes**
+  (power average, each normalised to its own 200 Hz-4 kHz level; impulse responses are never averaged). A position that deviates more than
+  5 dB rms (over the corrected range, against the other positions) is flagged with a REDO offer. L and R are both measured; one filter set
+  is fitted to their average (the generator applies the same `rc_mains_*` filters to both mains channels).
+  The fit is a greedy parametric EQ (peaking biquads, RBJ, same coefficients as CamillaDSP) plus a least-squares gain refinement; PEQ only,
+  no FIR. Target curves: `flat`, `warm` (+2 dB below 100 Hz), `harman` (+4 dB below 80 Hz).
+* **Guard rails** (`rcmath.guard_issues`, run after the fit and again before saving): correction only between `room_correction.min_hz`
+  (25) and `max_hz` (300); boost <= `max_boost_db` (3, never above 6); cut <= 12 dB; at most 10 bands, Q 0.5-10; a narrow dip is a null and is
+  never boosted; the whole chain never amplifies (a preamp `Gain` cut makes the peak <= 0 dB). The result carries `level_match_db` (mean gain
+  over 200 Hz-4 kHz); the A/B bypass is **level matched** with that offset (one `Gain` filter in the correction slot), and the result caption shows it.
+  `room_correction.positions` is 3-5 (the outlier logic needs 3).
+* **Code.** `src/amber/rcmath.py` (numpy only, pure: sweep, deconvolution, smoothing, cal-file parser, averaging, targets, fit, guards;
+  `tools/measure/gen.py` imports its `sweep` / `inverse_filter`, so generator and analysis cannot disagree). `backend/roomcorr.py`:
+  `RoomCorrection` (state machine, injectable `Audio` and `Host`), `AlsaAudio` (capture `arecord -D plughw:CARD=<id>,DEV=0 -f S32_LE -c 2 -t raw`
+  read by byte count; playback `pw-play --target amber_loopback`, as `tools/measure/run_cases.py`), `FakeAudio` + `synthetic_room()` (tests and
+  `--mock-hw`, the wizard runs end to end without hardware). The capture device is the setting `room_correction.mic_device` (ALSA card id, empty =
+  a UMIK, else the first capture card, never the Loopback / HDMI cards); the channel with the most energy is used, so a swapped or mono input works.
+  numpy is in `deps/requirements.txt`; without it `roomcorr.available` is false and the commands say so.
+* **Rendering, nothing persisted until APPLY.** The Controller renders from memory while the wizard runs: `_rc_flat` (measuring: `dsp.bypass`
+  on, correction off) and `_rc_override` (`{"room": filters}` preview, `{"off": true}` A/B bypass) change the config passed to
+  `camilla_gen.render(..., room=)`; the settings and `data/room-correction/` are untouched, so a crash leaves the old state. Changes go through
+  the normal in-place `apply_dsp` (with the duck on topology changes). APPLY writes the undo slot `<mode>.prev.json` (`{prev, prev_enabled}`, so UNDO survives a backend restart) and then `data/room-correction/<mode>.json` (`{"mains": [...], "sub": [],
+  "meta": {...}}`, the file camilla_gen already reads) and sets `room_correction.enabled`. One correction per output mode; `state.roomcorr.active`
+  describes the current mode, and a mode without a file says "NONE FOR THIS OUTPUT MODE" (`active.others` lists the modes that have one; the shell
+  then shows RE-MEASURE, also in the SYS menu). A profile measured in another mode is never applied.
+* **Bass management.** The sweep plays through the full chain of the current output mode, so each channel's measurement includes the sub's share
+  below the crossover. camilla_gen therefore puts the correction (`rc_mains_*`) **before the crossover on every speaker path**: ahead of `mains_hp`
+  on the mains and ahead of `sub_lp` on the sub (the same filters, so mains and sub are corrected together), never on the headphone or VU
+  channels. The optional `sub` list of the file is still applied after the sub delay; the wizard leaves it empty.
+* **Calibration file.** `rc.cal_open` opens a 2-minute window; the phone loads `http://<host>:8080/cal` (the panel shows the URL and a countdown),
+  uploads one text file. Validated by `rcmath.parse_cal` (header `Sens Factor / AGain / SERNO` optional, two numeric columns, increasing,
+  covering 20 Hz-20 kHz, within +-30 dB); a rejected file is never saved. The user picks 0 or 90 degrees (default from the file name); a serial that
+  differs from the connected mic's USB serial (sysfs, best effort) needs `confirm`. Saved unchanged as `umik1-<serial>-<0|90>deg.txt`, name in
+  `room_correction.cal_file`. Without a calibration file the wizard still runs (loopback tests) and marks the result UNCALIBRATED.
+* **State** `roomcorr`: `{available, step: idle|setup|measure|move|design|result|applied, position, positions, next_position, done[], channel, progress,
+  phase, error, warnings[], outliers[], preview: on|off, mic{device,name,present,level,peak_db,rms_db,error,devices[],selected},
+  checks{mic,audio_stopped,cal,blocker,can_start}, cal{active,files[],window{open,remaining_s},pending,error}, active{mode,has,enabled,bands,created,
+  limit_hz,target,positions,preamp_db,uncalibrated}, can_undo, result{freqs,measured,corrected,target,bands,preamp_db,issues,level_match_db,limit_hz,...}}`
+  (`result` only after DESIGN; curves on a 1/12-octave grid, 0.1 dB).
+* **Shell.** `screens/roomcorr.js` (routes `room`, `room:cal`, `room:cancel`). BACK or the encoder long-press during a run asks "CANCEL ROOM
+  CORRECTION?" first (`onLong` hook in `main.js`). Settings rows: target, positions, max boost, highest / lowest corrected frequency, sweep level.
+* **Not done / open.** Per-channel (L/R) filter sets, correcting the sub, FIR, saving the result as a preset / editable DSP bands (the mockup's
+  "saved as a preset"), pink-noise moving-mic mode. The measurement uses the current volume: the sweep level is `room_correction.sweep_db` dBFS.
 
 ## Safety and robustness notes
 
