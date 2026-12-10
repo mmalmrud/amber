@@ -312,26 +312,31 @@ The routing chain while at least one extra output is mapped to a connected card 
 ```
  players -> PipeWire "Amber" -> Loopback (card 10) -> MAIN CamillaDSP :1234  (preamp, EQ, Volume, gates, per-output trim/delay/mute)
    mixer to<N>: primary channels 0..P-1, then 2 channels per extra card
-   playback: ALSA multi  amber_multi_<P>_<K>   (P = 8 with the DAC8x, 2 with the HDMI test output; K = extra cards)
-     leg 0  hw:Loopback2,1,0   P channels   -> bridge 0  hw:Loopback2,0,0 -> primary card (hw:sndrpihifiberry | hdmi:CARD=vc4hdmi0,DEV=0)
-     leg k  hw:Loopback2,1,k   2 channels   -> bridge k  hw:Loopback2,0,k -> USB card k (hw:CARD=<id>,DEV=0), at ITS clock
+   playback: ALSA hw alias amber_multi_<P>_<K> = hw:Loopback2,1,0, ONE subdevice, P + 2K channels (P = 8 with the DAC8x, 2 with the HDMI test output;
+             K = extra cards): leg 0 = channels 0..P-1 (primary), leg k = the k-th extra card's stereo pair
+   Loopback2 capture hw:Loopback2,0,0 -> dsnoop (amber_multi_snoop_<P>_<K>_<rate>_<fmt>) -> one route PCM per leg (amber_multi_leg_<P>_<K>_<leg>_<rate>_<fmt>)
+     leg 0 -> bridge 0: arecord | CamillaDSP (stdin, async resampler) -> primary card (hw:sndrpihifiberry | hdmi:CARD=vc4hdmi0,DEV=0)
+     leg k -> bridge k: arecord | CamillaDSP (stdin, async resampler) -> USB card k (hw:CARD=<id>,DEV=0), at ITS clock
    without extras: main -> primary card directly, exactly as before (same devices, same config text)
 ```
 
-Why this shape (docs/spikes/outputs-spike.md, section 9): a `multi` of the primary card and a loopback leg slaved with `timer_source` is stable but
-makes aloop ignore `PCM Rate Shift`, so the bridge could not follow its card's clock (35 ppm drift, rate adjust pinned). All legs are therefore
-slaves of the free-running card `Loopback2` (`snd-aloop index=10,11 id=Loopback,Loopback2 pcm_substreams=1,5`, `system/etc/modprobe.d`; card 10 is
-unchanged), and the primary gets a bridge too. Cost: about 78 ms more latency on every output while extras run, and the primary depends on its
-bridge process then.
+Why this shape (docs/spikes/outputs-spike.md, sections 9 and 11): a `multi` of the primary card and a loopback leg slaved with `timer_source` is
+stable but makes aloop ignore `PCM Rate Shift`, so a bridge could not follow its card's clock. The first fabric (one loopback subdevice per leg
+in a `multi`, each bridge following its card with the loopback's rate shift) made the main underrun every 3-4 minutes: the rate shift also
+moves the playback side of that cable, so the legs of different cards advanced at different speeds (up to 100 ppm), and even at nominal rate
+two cables of one card drift by 1-2 frames/s, while `multi` writes all slaves in lockstep. So: every channel goes through ONE loopback cable (one
+timer, nothing to drift against) of the free-running card `Loopback2` (`snd-aloop index=10,11 id=Loopback,Loopback2 pcm_substreams=1,5`, `system/etc/modprobe.d`; card 10 is
+unchanged), the rate shift is never used, and each bridge follows its card with CamillaDSP's asynchronous resampler. Cost: about 78 ms more latency on
+every output while extras run, and the primary depends on its bridge process then.
 
 **Bridge** = `amber-bridge@<slug>.service` (system template, `User=` login user, `Nice=-10`, `LimitRTPRIO=95`, `Restart=on-failure`, never enabled),
-running `camilladsp -p <port> data/generated/bridge-<slug>.yml`. The slug is the device id lowercased (`usb-08bb-2902-usb1-1-2`, `alsa-sndrpihifiberry`).
-The backend writes `bridge-<slug>.yml` and `bridge-<slug>.env` (`AMBER_BRIDGE_PORT`, from 1241 up, stable per device) from `camilla_gen.bridge_plans` /
-`render_bridge`, then starts the unit (a polkit rule, `51-amber-bridges.rules`, lets only `amber-bridge@*` be managed). Config: capture the leg (S32LE, or
-S16LE for a 16-bit output / the test output), playback the card in the best of S32/S24/S24_3/S16, `enable_rate_adjust` (aloop rate shift), samplerate =
-the main rate if the card has it else the lowest rate above it with a `Synchronous` resampler (`capture_samplerate` = main rate), TPDF dither
-(`Flat`, 16 bit) only when a 24/32-bit leg goes to a 16-bit card. No volume, EQ, trim or delay in a bridge: all of that is the main instance's.
-`/etc/alsa/conf.d/60-amber-multi.conf` (installer, `camilla_gen.multi_asound`) defines the multi PCMs for 2/8 primary channels and 1..4 extra cards.
+running `arecord -D <leg PCM> | camilladsp -p <port> data/generated/bridge-<slug>.yml` (CamillaDSP exits 0 at the end of stdin, so the unit's shell exits 1 and systemd restarts it). The slug is the device id lowercased (`usb-08bb-2902-usb1-1-2`, `alsa-sndrpihifiberry`).
+The backend writes `bridge-<slug>.yml` and `bridge-<slug>.env` (`AMBER_BRIDGE_PORT`, from 1241 up, stable per device, plus the capture PCM, format, channels and rate arecord needs) from `camilla_gen.bridge_plans` /
+`render_bridge`, then starts the unit (a polkit rule, `51-amber-bridges.rules`, lets only `amber-bridge@*` be managed). Config: capture `Stdin` (the leg, S32LE, or S16LE for a 16-bit output / the test output), playback the card in the best of S32/S24/S24_3/S16,
+`enable_rate_adjust` with an `AsyncSinc` `Balanced` resampler that always runs (CamillaDSP drives its ratio from the rate adjust controller because a pipe has
+no rate adjust of its own; the same resampler converts the rate when the card lacks the main's: samplerate = the main rate if the card has it
+else the lowest rate above it, `capture_samplerate` = main rate), TPDF dither (`Flat`, 16 bit) only when a 24/32-bit leg goes to a 16-bit card. No volume, EQ, trim or delay in a bridge: all of that is the main instance's.
+`/etc/alsa/conf.d/60-amber-multi.conf` (installer, `camilla_gen.multi_asound`) defines, for 2/8 primary channels and 1..4 extra cards, the playback alias, the dsnoop and the route per leg for every audio.sample_rate and leg format (a dsnoop slave is fixed, and must equal what the main writes).
 
 **Lifecycle** (`backend/bridges.py` `BridgeManager`, driven by `Controller._sync_bridges` from `apply_dsp` and `on_devices`):
 - active set = extra devices that have a mapped output, are connected, with the master switch on and an ALSA primary (DAC, or the HDMI test output).
@@ -343,7 +348,7 @@ the main rate if the card has it else the lowest rate above it with a `Synchrono
   parameters, applied in place (10 to 30 ms) without touching any bridge.
 - A card unplugged: the hot-plug scan stops ITS bridge. While audio plays the main config stays as it is (the leg has no reader, the primary and the
   other bridges run on, the toast `<NAME> DISCONNECTED` already exists); at the next idle moment (`tick`) the block is dropped. Replug: the bridge starts.
-- A bridge that is active but `inactive`/`stalled` for 3 polls (15 s) is restarted; a dead unit restarts by systemd (`Restart=on-failure`).
+- A bridge that is active but `inactive`/`stalled` for 3 polls (15 s), or underruns 3 times within 60 s (a runaway resampler ratio, seen once), is restarted; a dead unit restarts by systemd (`Restart=on-failure`).
 - `outputs.bridge_latency_ms` (default 15, the measured lag of the CODEC's playback buffer behind the HDMI test output) is added as a Delay to every
   output of the primary device while extras run; per-output `delay_ms` trims the rest.
 

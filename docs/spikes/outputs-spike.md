@@ -437,3 +437,71 @@ running, and the manager restarted the unit after 3 polls (~12 s; this case, a u
 unplug the hot-plug scan stops that bridge and drops the block at the next idle moment.
 
 `outputs.remove_extra rear`: the main went back to the direct HDMI output, both bridge units stopped, `active.yml` md5 back to `db7310ec...`.
+
+## 11. The main's playback underruns: cause, fix and soak (Pi 5, 2026-12-10)
+
+Problem (section 10): with an extra output mapped the main logged `PB: Prepare playback after buffer underrun` about every 3-4 min.
+
+### 11.1 Cause
+
+The legs of the first fabric were independent loopback cables of `Loopback2` (each its own jiffies timer), written by ONE `multi` in lockstep,
+and each bridge shifted ITS cable with `PCM Rate Shift`. Sampling `/proc/asound/card11/pcm1p/sub{0,1}/status` every 2 s (harness: stop backend,
+restart main + bridges with the real units, noise at -50 dBFS through PipeWire into `amber_loopback`, main muted/-40 dB, so about -90 dBFS at the
+outputs, nothing audible; CODEC line out unconnected):
+- Baseline (15 min, unchanged deploy config): 3 main underruns (08:21:33, 08:24:12, 08:25:43). The playback `hw_ptr` of leg 1 minus leg 0 wandered by
+  hundreds of frames and followed the bridges' rate adjust: between t=470 s and 502 s the difference went from -530 to -911 frames (-12 frames/s)
+  while the bridges' rate adjust differed by about 260 ppm (0.99973 vs 1.00002, 44100 * 0.00026 = 11.5 frames/s). At t=503 s the difference snapped
+  to -7: the underrun (08:21:33) re-synchronised both legs. So the rate shift set on the bridge's capture side moves the cable's PLAYBACK side
+  too, `multi` has to keep the slaves in lockstep, and the leg that drains faster runs dry. Larger chunk / target level only delay it.
+- Even with every rate shift at 100000 (verified with `amixer`) two legs drift against each other by 1-2 frames/s (stdin variant below:
+  l0 44096.8 vs l1 44095.4 frames/s per 2 min window): independent cables of one card are not locked, so ANY multi of two cables underruns
+  eventually.
+- Not the cause: chunk size / target level / queue (not needed once the legs share one cable), `multi` itself (a 2-slave multi over ONE cable
+  would be fine, the problem is the cables), `timer_source` (not tried: it disables the rate shift, so the extras would need the resampler anyway).
+
+### 11.2 Candidates (15 min each, noise -50 dBFS, main muted/-40 dB, rate shifts reset before every window)
+
+| variant | main underruns | notes |
+|---|---|---|
+| fabric as deployed (multi of 2 cables, rate shift) | 3 in 15 min | legs diverge, see 11.1 |
+| multi of 2 cables, bridges via `arecord | camilladsp` stdin + AsyncSinc Balanced (rate shift unused) | 1 in 15 min (08:51:02) | legs still drift 1-2 frames/s; bridges 3.4 % CPU each |
+| ONE 4-channel cable (no multi), bridges read it through `dsnoop` + `route` + arecord, AsyncSinc Balanced | 0 in 15 min | bridges 3.5 % / 3.1 % of a core, main 2.2 % |
+| dsnoop capture straight into CamillaDSP's ALSA capture | not usable | CamillaDSP still finds `PCM Rate Shift` through the PCM info (it takes the card from `pcm.info()`), still shifts, and gets short reads |
+
+Why stdin: CamillaDSP v3 uses the ALSA rate shift whenever the capture PCM reports a card with that control, and only falls back to driving an
+async resampler when it has none (source `alsadevice.rs`); a pipe has none. CamillaDSP exits 0 at the end of stdin, the unit's shell exits 1 so
+systemd restarts it.
+
+Not tried: `timer_source` slaving (primary card as clock master, bit-exact primary leg). It needs a module reload per primary card and the
+extras still need the async resampler path above, so it is a refinement for later, not part of this fix. Main-side rate adjust on the playback
+side does not exist in CamillaDSP (capture side only).
+
+### 11.3 The fix (commits 4a95c64, c38f4e7, 860efd1, b36f38b)
+
+`camilla_gen.multi_asound`: the main plays ONE loopback subdevice (`hw:Loopback2,1,0`, P + 2K channels, alias `amber_multi_<P>_<K>`); bridges
+read `hw:Loopback2,0,0` through a `dsnoop` and a `route` PCM per leg (`amber_multi_leg_<P>_<K>_<leg>_<rate>_<fmt>`; a dsnoop slave is fixed, hence
+one set per audio.sample_rate and S16/S32). Bridge config: `Stdin` capture, `AsyncSinc` `Balanced` resampler always on with `enable_rate_adjust`;
+unit `ExecStart` = `arecord ... | camilladsp`. The loopback rate shift is never used. The module options are unchanged (no reload). Two follow-ups
+found while deploying: the manager parsed the port from the whole .env (now by key), and a unit already running when the manager first syncs
+(the installer restarts units with the previous files) is now restarted instead of started. Third, see 11.4.
+
+The primary (mains) leg IS resampled (AsyncSinc Balanced, ratio about 0.9999 to 1.0002) in its bridge while extras run, not only the extra cards;
+without extras the main still plays straight to the primary, bit exact, byte-identical `active.yml`. Quality/CPU of the other profiles was not
+measured (Balanced costs about 3.5 % of one core per bridge).
+
+### 11.4 Soak on the deployed units (rear = CODEC, main -40 dB, noise -50 dBFS, nothing audible)
+
+- 09:37 to 10:53 (two soaks of 32 min and 34 min, a bridge restart between them): 0 main underruns in 76 min (`journalctl -u camilladsp`).
+  Before: 3 in 15 min (6 in 23 min in section 10).
+- Main buffer level 1022 (890-1220), main rate adjust 0.99986-1.00003, load 1.35 %; main CPU 2.2 % of a core.
+- Bridges: HDMI (primary) level 1034 (566-1989), rate adjust 0.9995-1.00024, 3.5 % CPU; CODEC level 1046 (759-1551), rate adjust 0.99974-1.00012,
+  3.2 % CPU; arecord 0.4 % each. Leg fill in the loopback 1596 frames.
+- NOT clean: the HDMI bridge underran 27+ times in the first soak starting at about 19 min (09:57): its resampler ratio ran away to 0.9989
+  and never came back until the unit was restarted (the CODEC bridge and the main were fine). It did not recur in the second soak (34 min, only 2
+  underruns during the first 3 min after the restart). Cause unknown (one-off disturbance, possibly the parallel test run on the Pi). Mitigation
+  (b36f38b): the bridge manager restarts a bridge that underruns 3 times within 60 s. A longer soak with the real panel/AVR would be wise.
+- Latency: CODEC playback delay 2209 frames vs HDMI 1549 (mean), lag 660 frames = 15 ms, so `outputs.bridge_latency_ms` stays 15. Added latency
+  against playing to the card directly: leg fill 1596 + bridge capture side (dsnoop/arecord/pipe, not measured separately, assumed about the 690 of
+  section 9) + one chunk 1024 + resampler (about 100) + card 1549, against about 1200 direct: roughly 80 ms, the same as section 9.2's 78 ms
+  (an estimate, not a new end-to-end measurement).
+- `outputs.remove_extra rear`: direct HDMI output again, both bridge units stopped, `active.yml` md5 `db7310ec1e4d0a52cc7c8f4202f819eb`.
