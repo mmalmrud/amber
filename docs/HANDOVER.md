@@ -57,12 +57,14 @@ connection, else NetworkManager drops the address after each 45 s DHCP timeout.
 
 ## Open items, in rough priority
 
-1. **Reboot the Pi** (pending from the GPIO change; an automated reboot was refused, so the user runs
-   `sudo systemctl reboot`), then verify: new boot time; `/boot/firmware/config.txt` amber block has encoder 5/6,
-   push 17, headphone detect 16 and no pwm overlay; snd-aloop `index=10,11 pcm_substreams=1,5`; services active
-   (camilladsp, amber-backend, pipewire, wireplumber, pipewire-pulse, mpd, amber-soloist, bluetooth, the
-   chromium shell); installer state has no reboot pending; journal clean; `data/generated/active.yml` md5
-   `db7310ec1e4d0a52cc7c8f4202f819eb`; no `amber-bridge@` units; one full test run green.
+1. ~~Reboot the Pi~~ Done 2026-12-10, verified after deploying c83a417: config.txt amber block has encoder 5/6, push 17,
+   headphone detect 16 and no pwm overlay; snd-aloop `index=10,11 pcm_substreams=1,5`; services active (mpd, pipewire,
+   wireplumber, pipewire-pulse and amber-soloist are user units); chromium shell running; no reboot pending; no
+   `amber-bridge@` units; journal has only RTKit/UPower and Wi-Fi driver noise; full test run on the Pi green
+   (737 passed, 1 skipped). `active.yml` md5 is now `9bd2824a507d91e6ca840db459bb4dfe`, not `db7310ec…`, because
+   **the Behringer UCA is not on the USB bus** this boot (unplugged or a cable/port fault): check it before bridge work.
+   The test venv lives in `/tmp` (tmpfs) and is gone after every reboot; rebuild it with
+   `python3 -m venv /tmp/amber-test-venv && /tmp/amber-test-venv/bin/pip install -r deps/requirements-dev.txt playwright`.
 2. **Bridges, follow-ups:**
    - The primary (HDMI) bridge's async resampler ran away once (about 19 min into a soak; 27 underruns until a
      restart). Cause unknown; mitigated by restarting a bridge after 3 underruns in 60 s (not yet exercised live).
