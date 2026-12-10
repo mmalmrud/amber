@@ -376,6 +376,11 @@ class RoomCorrection:
         if not self.can_run:
             raise RcError("NUMPY MISSING: RUN ./INSTALL.SH")
 
+    def _invalidate(self) -> None:
+        """Every writer calls this: the directory mtime has a coarse tick, so the stat key alone can miss a change made in the same tick
+        (it stays as the backstop for changes made from outside)."""
+        self._scan_cache = self._cal_cache = None
+
     def _stamp(self) -> tuple:
         try:
             st = paths.ROOM_CORRECTION.stat()
@@ -748,6 +753,7 @@ class RoomCorrection:
                 "preamp_db": pre, "uncalibrated": r["uncalibrated"], "mode": mode, "level_match_db": r["level_match_db"]}
         data = {"mains": r["filters"], "sub": [], "meta": meta}
         await asyncio.to_thread(self._save, mode, data, prev, bool(rc.get("enabled")))
+        self._invalidate()
         await self.host.set_setting("room_correction.enabled", True)
         await self.host.set_override(None)
         self.step, self.preview = "applied", "on"
@@ -769,6 +775,7 @@ class RoomCorrection:
         if not isinstance(slot, dict) or "prev" not in slot:
             raise RcError("NOTHING TO UNDO")
         await asyncio.to_thread(self._restore, mode, slot["prev"])
+        self._invalidate()
         await self.host.set_setting("room_correction.enabled", bool(slot.get("prev_enabled")) and slot["prev"] is not None)
         await self.host.set_override(None)
         self.step = "idle"
@@ -861,6 +868,7 @@ class RoomCorrection:
             raise RcError(f"SERIAL {p['serial']} IS NOT THE CONNECTED MIC ({p['mic_serial']}): CONFIRM")
         name = cal_name(p["serial"], orientation)
         await asyncio.to_thread(atomic_write_bytes, paths.ROOM_CORRECTION / name, p["data"])     # saved unchanged
+        self._invalidate()
         await self.host.set_setting("room_correction.cal_file", name)
         self._cal_pending = None
         return {"name": name}
@@ -877,6 +885,7 @@ class RoomCorrection:
         if name not in {f["name"] for f in list_cal_files()}:
             raise RcError("NO SUCH CALIBRATION FILE")
         await asyncio.to_thread((paths.ROOM_CORRECTION / name).unlink, True)
+        self._invalidate()
         if self._rc().get("cal_file") == name:
             await self.host.set_setting("room_correction.cal_file", "")
 

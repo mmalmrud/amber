@@ -46,7 +46,7 @@ async def cmd(c, _name, **a):
     return await c.handle_cmd(None, _name, a)
 
 
-async def until(c, step, timeout=180.0):
+async def until(c, step, timeout=60.0):
     async def wait():
         while c.roomcorr.step != step or (c.roomcorr._task and not c.roomcorr._task.done() and step in ("measure",)):
             await asyncio.sleep(0.01)
@@ -150,6 +150,7 @@ async def test_undo_restores_the_previous_correction(ctrl):
     await run_to_result(c)
     await cmd(c, "rc.apply")
     assert rc.read_active("sub_off") != old
+    assert c.snapshot()["roomcorr"]["can_undo"]
     await cmd(c, "rc.undo")
     assert rc.read_active("sub_off") == old and c.snapshot()["roomcorr"]["step"] == "idle" and not c.snapshot()["roomcorr"]["can_undo"]
     await run_to_result(c)                                                      # first-ever correction: undo removes it again
@@ -643,3 +644,16 @@ async def test_a_profile_of_another_mode_is_listed_but_not_applied(ctrl):
     s = c.snapshot()["roomcorr"]["active"]
     assert s["has"] is False and s["others"] == ["sub_off"]               # the shell offers to re-measure
     assert rc_filters(c)[0] == []
+
+
+async def test_writers_invalidate_the_scan_cache_even_if_the_directory_stamp_does_not_move(ctrl, monkeypatch):
+    c = ctrl
+    monkeypatch.setattr(c.roomcorr, "_stamp", lambda: ("fixed", 1, 1))        # a coarse timestamp tick: the stat key never changes
+    assert not c.snapshot()["roomcorr"]["can_undo"]
+    await run_to_result(c)
+    await cmd(c, "rc.apply")
+    s = c.snapshot()["roomcorr"]
+    assert s["can_undo"] and s["active"]["has"]
+    await cmd(c, "rc.undo")
+    s = c.snapshot()["roomcorr"]
+    assert not s["can_undo"] and not s["active"]["has"]
