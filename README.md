@@ -86,7 +86,7 @@ then UP NEXT grouped as QUEUED BY YOU (tracks added with PLAY NEXT / ADD TO QUEU
 this is Spotify's own Connect queue, so it matches what your phone shows. Tap a row for its action sheet; on Spotify the only action is
 JUMP HERE, for tracks of the playing album/playlist (Spotify cannot jump to, remove or reorder user-queued tracks, nor clear the queue; use
 the Spotify app). The encoder rotates a highlight, push opens the sheet, a long-press closes the sheet / goes back. After PLAY NEXT or ADD TO
-QUEUE in the browser a toast offers VIEW QUEUE (from any tab; BACK returns to the browser). The NAS queue (MPD, with remove/move/clear) arrives with the NAS milestone; The queue screen shows an
+QUEUE in the browser a short note in the top bar says so (open the queue from NOW). The NAS queue (MPD, with remove/move/clear) arrives with the NAS milestone; The queue screen shows an
 empty stub for NAS until then. In `?mock=1`, add `&source=spotify` for a fake Spotify queue (`&queue=empty` for the empty state).
 
 ### Spotify browsing: Web API sign-in (S2)
@@ -115,7 +115,7 @@ Screenshot for debugging: `ssh pi bash ~/amber/tools/screenshot.sh`, then `scp p
 | Soloist not running / not paired | NOW and SRC: "SPOTIFY ENGINE OFFLINE" or "PAIR: CHOOSE 'AMBER' IN A SPOTIFY APP ONCE" |
 | no network | browse: "NETWORK DOWN" with a retry row; covers show the placeholder pattern |
 | CamillaDSP down | header: "DSP OFFLINE" (instead of the output and volume) |
-| Soloist build close to expiry or update check failed | SRC > SPOTIFY > EDIT: version, days left, last update check; a warning toast with DISMISS when fewer than 14 days are left or the last check failed (comes back the next day) |
+| Soloist build close to expiry or update check failed | SRC > SPOTIFY > EDIT: version, days left, last update check; an `ENGINE ...` chip in the top bar while fewer than 14 days are left or the last check failed |
 
 ## Hardware: GPIO map
 

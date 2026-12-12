@@ -10,7 +10,7 @@ pw = pytest.importorskip("playwright.sync_api")
 from browser_helper import launch_chromium  # noqa: E402
 
 SHELL = Path(__file__).resolve().parents[2] / "shell"
-TITLES = {"NAS": "SRC / NAS SETTINGS", "SPOTIFY": "SRC / SPOTIFY SETTINGS", "BLUETOOTH": "SRC / BLUETOOTH SETTINGS"}
+TITLES = {"NAS": "SRC / NAS SERVERS", "SPOTIFY": "SRC / SPOTIFY SETTINGS", "BLUETOOTH": "SRC / BLUETOOTH SETTINGS", "YOUTUBE": "SRC / YOUTUBE SETTINGS"}
 
 
 @pytest.fixture(scope="module")
@@ -51,11 +51,10 @@ def srow(pg, name):
     return pg.locator(".srow", has_text=name)
 
 
-def test_edit_on_nas_spotify_bluetooth_not_youtube(page):
+def test_edit_on_every_source(page):
     for name in TITLES:
         assert srow(page, name).locator(".edit").inner_text() == "EDIT", name
-    assert srow(page, "YOUTUBE").locator(".edit").count() == 0
-    assert page.locator(".srow").count() == 4 and page.locator(".edit").count() == 3
+    assert page.locator(".srow").count() == 4 and page.locator(".edit").count() == 4
 
 
 def test_edit_opens_settings_and_back_returns(page):
@@ -68,14 +67,13 @@ def test_edit_opens_settings_and_back_returns(page):
     assert page.errors == []
 
 
-def test_nas_settings_is_a_placeholder(page):
+def test_nas_edit_lists_servers_and_the_unconfigured_row_only_notes(page):
     srow(page, "NAS").locator(".edit").click()
     text = page.inner_text("#view")
-    for needle in ("SMB · NFS · DLNA", "NOT SET", "NOT SCANNED", "NAS BROWSING IS NOT BUILT YET"):
-        assert needle in text
+    assert "NO NAS SERVERS YET" in text and "+ ADD NAS" in text
     page.click(".subhead .btn")
-    srow(page, "NAS").locator(".row").click()                              # the NAS row itself only toasts
-    assert "NAS NOT CONFIGURED" in page.inner_text("#toast")
+    srow(page, "NAS").locator(".row").click()                              # not configured: the row only notes it
+    assert "NAS NOT CONFIGURED" in page.inner_text("#note")
     assert page.locator(".srow").count() == 4
 
 
@@ -137,12 +135,13 @@ def test_active_row_has_black_edit(page):
 def test_row_and_edit_are_separate_focus_items_in_order(page):
     seen = []
     page.keyboard.press("ArrowRight")                                       # first turn only reveals the cursor
-    for _ in range(7):
+    for _ in range(8):
         seen.append(page.evaluate("""() => { const f = document.querySelector('.focus'); if (!f) return null;
             const r = f.closest('.srow'); return [r.innerText.split('\\n')[0].trim().replace('> ', ''), f.classList.contains('edit') ? 'EDIT' : 'ROW']; }"""))
         page.keyboard.press("ArrowRight")
     assert seen == [["NAS LIBRARY", "ROW"], ["NAS LIBRARY", "EDIT"], ["SPOTIFY", "ROW"], ["SPOTIFY", "EDIT"],
-                    ["BLUETOOTH", "ROW"], ["BLUETOOTH", "EDIT"], ["YOUTUBE", "ROW"]]
+                    ["BLUETOOTH", "ROW"], ["BLUETOOTH", "EDIT"], ["YOUTUBE", "ROW"], ["YOUTUBE", "EDIT"]]
+    page.keyboard.press("ArrowLeft")
     page.keyboard.press("ArrowLeft")
     page.keyboard.press("Enter")                                            # BLUETOOTH EDIT
     page.wait_for_function("document.querySelector('.subhead .title')?.textContent === 'SRC / BLUETOOTH SETTINGS'")
@@ -152,6 +151,6 @@ def test_sys_menu_no_longer_lists_spotify_or_bluetooth(page):
     page.click("[data-tab=sys]")
     page.wait_for_selector("#view .row")
     names = page.locator("#view .row > span:first-child").all_inner_texts()
-    assert [n.replace("> ", "") for n in names] == ["ROOM CORRECTION", "OUTPUT MODE", "OUTPUTS", "AUDIO SETTINGS", "DISPLAY & IDLE", "NETWORK", "POWER DOWN"]
-    assert "WI-FI" in page.inner_text("#view") and "NAS" not in page.inner_text("#view")
+    assert [n.replace("> ", "") for n in names] == ["ROOM CORRECTION", "OUTPUT MODE", "OUTPUTS", "AUDIO SETTINGS", "DISPLAY & IDLE", "NETWORK", "UPDATE", "POWER DOWN"]
+    assert "MOCK HOME" in page.inner_text("#view") and "NAS" not in page.inner_text("#view")
     assert "SPOTIFY" not in page.inner_text("#view") and "BLUETOOTH" not in page.inner_text("#view")

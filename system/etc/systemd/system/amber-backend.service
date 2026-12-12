@@ -8,7 +8,8 @@ User={{AMBER_USER}}
 WorkingDirectory={{AMBER_ROOT}}
 Environment=PYTHONPATH={{AMBER_ROOT}}/src AMBER_ROOT={{AMBER_ROOT}} XDG_RUNTIME_DIR=/run/user/{{AMBER_UID}}
 ExecStart={{AMBER_ROOT}}/.venv/bin/python -m amber.backend
-Restart=on-failure
+# always (not on-failure): a clean exit (system.restart, SIGTERM) must bring the backend back too
+Restart=always
 RestartSec=2
 SupplementaryGroups=audio input bluetooth
 

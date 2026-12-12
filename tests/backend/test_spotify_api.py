@@ -501,12 +501,20 @@ async def test_commands(fake, env, env_file):
         with pytest.raises(CommandError, match="not signed in"):
             await ctrl.handle_cmd(None, "browse.open", {"path": "spotify:playlists"})
         await ctrl.handle_cmd(None, "spotify.login", {})
-        assert ctrl.desktop.calls == [("close_login",), ("open_login",)]
+        assert [c for c in ctrl.desktop.calls if c[0] != "display"] == [("close_login",), ("open_login",)]
         await sign_in(ctrl.spotify_web, fake)
         st = await ctrl.handle_cmd(None, "spotify.auth_status", {})
         assert st["signed_in"] and st["display_name"] == "Wizzler" and "user-library-read" in st["scopes"]
-        out = await ctrl.handle_cmd(None, "browse.open", {"path": "spotify:playlists", "offset": 0})
+        out = await ctrl.handle_cmd(None, "browse.open", {"path": "spotify:playlists_all", "offset": 0})
         assert out["items"][0]["name"] == "Evening Jazz" and "unavailable" not in out
+        out = await ctrl.handle_cmd(None, "browse.open", {"path": "spotify:playlists"})              # favourites only: none yet
+        assert out["items"] == [] and out["view"] == "tiles"
+        uri = "spotify:playlist:abc"
+        assert await ctrl.handle_cmd(None, "browse.favourite", {"uri": uri, "name": "Abc"}) == {"favourite": True, "count": 1}
+        assert [i["name"] for i in (await ctrl.handle_cmd(None, "browse.open", {"path": "spotify:playlists"}))["items"]] == ["Abc"]
+        assert await ctrl.handle_cmd(None, "browse.favourite", {"uri": uri, "on": False}) == {"favourite": False, "count": 0}
+        with pytest.raises(CommandError):
+            await ctrl.handle_cmd(None, "browse.favourite", {"uri": "spotify:album:abc", "on": True})
         out = await ctrl.handle_cmd(None, "browse.search", {"q": "x", "source": "spotify", "types": "album,artist"})
         assert [s["title"] for s in out["sections"]] == ["ALBUMS", "ARTISTS"]
         for bad in ({"path": "spotify:bogus"}, {}, {"path": "x"}, {"path": "zzz:home"}):
@@ -533,14 +541,14 @@ async def test_commands_over_websocket_and_logging_hygiene(fake, env, env_file, 
         await sign_in(ctrl.spotify_web, fake)
         async with client.ws_connect("/ws", headers={"Origin": "http://127.0.0.1:8080"}) as ws:
             await ws.receive_json(); await ws.receive_json()
-            await ws.send_json({"type": "cmd", "id": 1, "cmd": "browse.open", "args": {"path": "spotify:playlists"}})
+            await ws.send_json({"type": "cmd", "id": 1, "cmd": "browse.open", "args": {"path": "spotify:playlists_all"}})
             while True:
                 m = await ws.receive_json()
                 if m.get("type") == "reply":
                     break
             assert m["ok"] and m["result"]["items"]
         # there is no HTTP command endpoint any more (it only existed for the removed Chromium extension)
-        r = await client.post("/api/cmd", data=json.dumps({"cmd": "browse.open", "args": {"path": "spotify:playlists"}}))
+        r = await client.post("/api/cmd", data=json.dumps({"cmd": "browse.open", "args": {"path": "spotify:playlists_all"}}))
         assert r.status in (404, 405)
         text = caplog.text
         assert "AT1" not in text and "RT1" not in text and "CODE" not in text
@@ -591,11 +599,11 @@ async def test_desktop_open_and_close_login(monkeypatch):
 # ------------------------------------------------------------------ shared browse layer
 @pytest.mark.asyncio
 async def test_spotify_provider_pages(fake, env, env_file):
-    from amber.backend.browse import BrowseError, BrowseHub, NasProvider, SpotifyProvider
+    from amber.backend.browse import BrowseError, BrowseHub, SpotifyProvider
     w = make_web(fake, env)
     try:
         await sign_in(w, fake)
-        hub = BrowseHub({"spotify": SpotifyProvider(w), "nas": NasProvider()})
+        hub = BrowseHub({"spotify": SpotifyProvider(w)})
         home = await hub.open("spotify:home")
         assert home["items"] == [] and [s["title"] for s in home["sections"]] == ["RECENTLY PLAYED", "YOUR PLAYLISTS", "SAVED ALBUMS", "LIBRARY"]
         assert [s.get("path") for s in home["sections"]] == ["spotify:recent", "spotify:playlists", "spotify:saved_albums", None]
@@ -619,9 +627,6 @@ async def test_spotify_provider_pages(fake, env, env_file):
         assert s1["title"] == "SEARCH: MILES" and s1["items"][0]["name"] == "So What" and s1["next_offset"] == 10
         s2 = await hub.open("spotify:search?q=miles&types=album,artist")
         assert [s["title"] for s in s2["sections"]] == ["ALBUMS", "ARTISTS"]
-        nas = await hub.open("nas:artists")
-        assert nas["items"] == [] and nas["sections"] == [{"title": "NAS NOT CONFIGURED", "items": []}]
-        assert (await hub.search("x", "nas"))["items"] == []
         for bad in ("spotify:album", "spotify:wat"):
             with pytest.raises((BrowseError, sa.SpotifyApiError)):
                 await hub.open(bad)

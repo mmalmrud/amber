@@ -15,6 +15,9 @@ from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+from amber import rcmath  # noqa: E402
+
 FS = 48000
 F1, F2 = 20.0, 20000.0
 SWEEP_DB = -12.0
@@ -28,29 +31,13 @@ def db(x: float) -> float:
     return 10 ** (x / 20)
 
 
+# One implementation of the sweep and its inverse filter: the room-correction wizard analyses with the same code (src/amber/rcmath.py).
 def sweep(length_s: float, fs: int = FS, f1: float = F1, f2: float = F2, level_db: float = SWEEP_DB) -> np.ndarray:
-    """Farina exponential sweep with short raised-cosine fades (peak amplitude 10**(level_db/20))."""
-    n = int(round(length_s * fs))
-    t = np.arange(n) / fs
-    T = n / fs
-    k = np.log(f2 / f1)
-    x = np.sin(2 * np.pi * f1 * T / k * (np.exp(t * k / T) - 1))
-    nf = int(FADE_S * fs)
-    w = 0.5 - 0.5 * np.cos(np.pi * np.arange(nf) / nf)
-    x[:nf] *= w
-    x[-nf:] *= w[::-1]
-    return x * db(level_db)
+    return rcmath.sweep(length_s, fs, f1, f2, level_db)
 
 
 def inverse_filter(length_s: float, fs: int = FS, f1: float = F1, f2: float = F2) -> np.ndarray:
-    """Time-reversed sweep with a -6 dB/octave envelope (so that sweep (*) inverse is a band-limited impulse)."""
-    n = int(round(length_s * fs))
-    t = np.arange(n) / fs
-    T = n / fs
-    k = np.log(f2 / f1)
-    x = np.sin(2 * np.pi * f1 * T / k * (np.exp(t * k / T) - 1))
-    env = np.exp(-t * k / T)
-    return x[::-1] * env
+    return rcmath.inverse_filter(length_s, fs, f1, f2)
 
 
 def build(sweep_s: float = 5.0, gap_s: float = 1.5, fs: int = FS) -> tuple[np.ndarray, dict]:

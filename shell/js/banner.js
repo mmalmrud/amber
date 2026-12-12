@@ -18,7 +18,7 @@ export const netDown = msg => /unreachable|timed? ?out|no link/i.test(String(msg
 export function authBanner(ctx, items, skip = []) {
   const st = authState();
   if (st === 'ok' || skip.includes(st)) return null;
-  const go = () => ctx.cmd('spotify.login').catch(e => ctx.toast('ERR ' + String(e.message || e).toUpperCase().slice(0, 50)));
+  const go = () => ctx.cmd('spotify.login').catch(e => ctx.note('ERR ' + String(e.message || e).toUpperCase().slice(0, 50)));
   const b = h('button', { class: 'btn big abtn', onclick: go }, 'SIGN IN');
   items.push({ el: b, kind: 'press', activate: go });
   return h('div', { class: 'abanner', 'data-auth': st }, h('span', { class: 'atx' }, AUTH_TEXT[st] || 'SPOTIFY ACCOUNT PROBLEM'), b);

@@ -21,6 +21,8 @@
 .title{font-size:52px;line-height:1.05;margin-top:8px;min-height:55px}
 .artist{font-size:34px;margin-top:4px}
 .album{font-size:26px;color:var(--d);margin-top:4px}
+.errline{font-size:26px;margin-top:8px;border:2px solid var(--a);padding:0 10px;align-self:flex-start;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.errline[hidden]{display:none}
 .cursor{display:inline-block;width:.45em;height:.8em;background:var(--a);margin-left:3px;vertical-align:-.05em;animation:blink 1s steps(1) infinite}
 .cursor.off{display:none}
 .spacer{flex:1}
@@ -31,6 +33,7 @@
 .transport .sp{flex:1;min-width:0}
 .transport .tb{min-width:88px;padding:0}                                              /* prev / play / next: 88 x 64 */
 .transport .qbtn{min-width:152px}
+.now .vidbtn{min-height:64px;min-width:64px;align-self:flex-start;margin-top:8px}
 .transport .vb{min-width:72px}
 .volbox{min-width:104px;text-align:center;font-size:28px;white-space:nowrap}
 
@@ -225,3 +228,114 @@
 .note.bad,.smsg.bad{color:var(--a)}
 .sbtn.dis{opacity:.45}
 .outs .subhead .rm{margin-left:auto}
+/* SYS > OUTPUTS device list: one tappable row per device (name, short status, chevron) */
+.dvrow{display:flex;align-items:center;gap:12px;width:100%;min-height:76px;border:2px solid var(--b);padding:0 16px;background:transparent;color:inherit;text-align:left;font:inherit}
+.dvrow .oinfo{flex:1;min-width:0}
+.dvrow .oinfo .nm{font-size:32px;line-height:36px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dvrow .oinfo .sub{font-size:22px;line-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dvrow .st{flex:none;font-size:24px;color:var(--d)}
+.dvrow .st.on{color:var(--a)}
+.dvrow .chev{flex:none;font-size:32px;width:28px;text-align:center}
+.dvrow.missing{border-style:dashed;color:var(--d)}
+.osub .sec{margin-top:6px}
+.osub .row.bad{color:var(--a)}
+.outs .row.pad{min-height:64px}
+.outs .row.ro .val{padding-right:16px}
+
+/* NAS: server list rows (RESCAN / REMOVE buttons like EDIT) and the add flow fields */
+.nasv .nasrow{height:84px}
+.nasv .orow .nb{width:118px;margin-right:8px;font-size:22px}
+.nasv .orow .nb:last-child{margin-right:14px}
+.nasv .orow .bdg{align-self:center}
+.nasv .ntype,.nasv .nsrv,.nasv .nopt{height:68px}
+.nasv .ntype span.d,.nasv .nsrv span.d,.nasv .nopt span.d{font-size:20px;max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nasv .nrow .sfield.withpick{width:330px}
+.nasv .nrow .nfpick{width:84px;height:52px;margin-left:6px;padding:0;font-size:24px;flex:none}
+.qsrc .qmode{height:64px;min-width:0;padding:0 12px;font-size:22px;flex:none}
+.applybar{position:absolute;left:0;right:0;bottom:0;z-index:15;display:flex;align-items:center;justify-content:space-between;background:#000;border-top:2px solid var(--a);padding:8px 8px 8px 20px}
+.applybar .tbtn{min-width:0;padding:0 20px;font-size:28px}
+/* SYS > NETWORK */
+.netscreen{display:flex;flex-direction:column;height:100%}
+.nettabs{flex:none;padding:6px 12px 0}
+.nettabs .btn{height:52px;font-size:28px}
+.netgrid{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:0 16px;padding:4px 12px;border-bottom:2px solid var(--b)}
+.netcell{min-width:0;display:flex;align-items:baseline;gap:10px;height:34px;font-size:26px}
+.netcell .lab{flex:none;width:112px;font-size:20px;color:var(--d);margin:0}
+.netcell .v{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.netbar{flex:none;display:flex;gap:10px;padding:8px 12px}
+.netbar .btn{flex:1;min-width:0;height:56px;font-size:28px;padding:0}
+.netlist{position:relative;flex:1;min-height:0;padding:0 12px}
+.netrow{display:flex;align-items:center;gap:14px;width:100%;height:60px;margin-top:6px;padding:0 16px;font-size:30px;text-align:left}
+.netrow .sg{flex:none;letter-spacing:1px}
+.netrow .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.netrow .lk{flex:none;font-size:20px;opacity:.7}
+.netrow .rt{flex:none;min-width:150px;text-align:right;font-size:22px}
+.netoff{height:300px}
+.netpw .pwrow{display:flex;gap:10px}
+.netpw .pwrow .btn{flex:none;width:150px;height:64px;font-size:28px;padding:0}
+.netip .iprow{display:flex;gap:10px;margin-top:6px}
+.netip .sfield{height:56px;font-size:28px;margin:0;flex:1}
+.netip .sfield.ipp{flex:none;width:110px}
+.netip .sfield.dis{opacity:.45}
+
+/* ROOM CORRECTION wizard */
+.rcsteps{display:flex;gap:16px;font-size:24px;margin:0 0 10px}
+.rcsteps span{padding:0 8px}
+.rcbig{font-size:36px;margin:4px 0}
+.rcg{border:2px solid var(--a);width:600px;box-sizing:content-box}
+.rcg svg{display:block}
+.rcres .rcbtns{flex:0 0 280px}
+.rcres .rcbtns .btn{width:100%;height:64px;font-size:30px}
+.rcmap{display:flex;gap:24px;margin:16px 0}
+.rcpos{border:2px solid var(--d);padding:8px 20px;text-align:center;font-size:30px}
+.rcpos.next{border-color:var(--a);color:var(--a)}
+.rcurl{font-size:34px;color:var(--a)}
+.rcfile{display:flex;gap:8px}
+.rcfile .row{flex:1}
+.note.bad{color:var(--a)}
+
+/* SCROLL BAR (shell/js/scrollbar.js): 28 px touch strip at the list's right edge, 10 px amber track, thumb >= 56 px; the list keeps the strip free */
+.hasbar{position:relative}
+#view>.hasbar{position:absolute}
+.blist{padding-right:28px}
+.sbar{position:absolute;width:28px;z-index:3;touch-action:none;cursor:pointer}
+.sbar.thin{width:24px}      /* screens with 24 px side padding (SYS, DSP, ...): the strip fits inside it */
+.sbar[hidden]{display:none}
+.sbtrack{position:absolute;right:9px;top:4px;bottom:4px;width:2px;background:var(--b)}
+.sbthumb{position:absolute;right:4px;top:0;width:12px;background:#000;border:2px solid var(--d);box-sizing:border-box;margin-top:0}
+.sbar.drag .sbthumb{background:var(--a);border-color:var(--a)}
+.sbbub{position:absolute;right:36px;top:0;width:64px;height:64px;line-height:60px;text-align:center;font-size:40px;background:#000;border:2px solid var(--a);box-sizing:border-box;display:none;pointer-events:none}
+.sbar.drag .sbbub{display:block}
+.sbbub[hidden]{display:none!important}
+
+/* LONG LISTS: REVERSE toggle in the browse header */
+.bhead .brev{min-width:0;width:152px;height:64px;font-size:26px;padding:0;flex:none}
+.bhead .brev[hidden]{display:none}
+.rcscreen{height:100%;box-sizing:border-box;overflow-y:auto;touch-action:pan-y;padding-bottom:100px;scroll-padding-bottom:100px}   /* room for the pinned action row (about 94 px): the last row scrolls clear of it, also for the encoder's scrollIntoView */
+.rcscreen .seg.act{position:sticky;bottom:0;background:#000;padding:10px 0 4px;margin-top:8px;z-index:2}
+.rcscreen .row .rl{flex:none;white-space:nowrap;margin-right:12px}
+.rcscreen .row .rv{flex:1;min-width:0;text-align:right;padding-right:16px}
+.rcscreen .row.auto{height:auto;min-height:52px;padding-top:4px;padding-bottom:4px;font-size:24px}
+.rcscreen .row .lbl{overflow:visible;text-overflow:clip}
+.rcscreen .row .v{min-width:90px}
+.rcscreen .row .arr{width:48px}
+.rcidle>div:nth-child(2){flex:0 0 400px}
+.rcidle .stack{gap:6px}
+
+/* PLAYLIST TILES (library PLAYLISTS = the favourites, 4 per row; the picker's rows carry a check box) */
+.tgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:10px 12px 12px}
+.tile{display:flex;flex-direction:column;align-items:center;gap:6px;padding:6px 4px 8px;border:2px solid transparent;cursor:pointer;touch-action:pan-y;-webkit-touch-callout:none;min-width:0}
+.tile:active{border-color:var(--a)}
+.tile .cv{width:144px;height:144px;display:block;border:1px solid var(--b);image-rendering:pixelated;background:#000}
+.tile .tplus{width:144px;height:144px;box-sizing:border-box;border:2px dashed var(--d);display:flex;align-items:center;justify-content:center;font-size:84px;line-height:84px;color:var(--d)}
+.tile .tn{width:100%;text-align:center;font-size:24px;line-height:26px;height:52px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
+.tile.add .tn{color:var(--d)}
+.tile.focus{border-color:var(--a)}
+.tile.focus .tn,.tile.focus .tplus{color:var(--a)}
+.tile.focus .tplus{border-color:var(--a)}
+.tile.focus .cv{border-color:var(--a)}
+.chk{display:block;flex:none;margin-left:auto;width:40px;height:40px;box-sizing:border-box;border:2px solid var(--d);position:relative}
+.chk.on{background:var(--a)!important;border-color:var(--a)!important}
+.chk.on::after{content:"";position:absolute;left:12px;top:3px;width:11px;height:21px;border:solid #000;border-width:0 5px 5px 0;transform:rotate(45deg)}
+.brow.pick .rt{min-width:0}
+.bdetail .dbtn .favb{flex:1.4}
