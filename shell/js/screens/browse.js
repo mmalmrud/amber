@@ -155,9 +155,9 @@ export function createBrowse(ctx) {
     const f = cur; if (!f || f.kind !== 'search') return;
     q = (q || '').trim(); const my = ++searchToken;
     f.error = null; f.signin = false;
-    if (!q) { f.groups = null; f.loading = false; renderBody(); return; }
-    if (f.source === 'spotify' && signedIn() === false) { f.signin = true; f.groups = null; renderBody(); return; }
-    f.loading = true; renderBody();
+    if (!q) { f.groups = null; f.loading = false; renderBody(false, true); return; }
+    if (f.source === 'spotify' && signedIn() === false) { f.signin = true; f.groups = null; renderBody(false, true); return; }
+    f.loading = true; renderBody(false, true);
     ctx.cmd('browse.search', { q, source: f.source, offset: 0 }).then(p => {
       if (my !== searchToken || f !== cur) return;
       f.groups = (p.sections || []).map(s => ({ title: s.title, type: s.title.slice(0, -1).toLowerCase(), items: s.items, offset: SEARCH_PAGE, more: s.items.length >= SEARCH_PAGE, loading: false }));
@@ -256,9 +256,9 @@ export function createBrowse(ctx) {
     return out;
   }
 
-  function renderBody(initial) {
+  function renderBody(initial, top) {
     if (!cur || !list || (!initial && !list.isConnected)) return;          // a late response for a screen we have left
-    const f = cur, keep = list.scrollTop, keepIdx = focus.index();
+    const f = cur, keep = top ? 0 : list.scrollTop, keepIdx = top ? 0 : focus.index();       // `top`: new content (a new search) starts at the top
     obs?.disconnect(); more?.disconnect();
     obs = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { obs.unobserve(e.target); paintCover(e.target); } }), { root: list, rootMargin: '240px' });
     more = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && f === cur && !f.loading && f.next != null && !f.error) load(f, true); }, { root: list, rootMargin: '320px' });

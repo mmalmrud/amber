@@ -323,3 +323,25 @@ def test_cursor_is_not_reset_by_a_late_frame_after_drilling_in(page):
     }""")
     assert page.locator(".bdetail .focus").inner_text() == "SHUFFLE"
     assert page.errors == []
+
+
+def test_new_folder_and_new_search_start_at_the_top(page):
+    enter_spotify(page)
+    page.locator(".blist").evaluate("e => e.scrollTop = e.scrollHeight")
+    page.get_by_text("SEE ALL PLAYLISTS").click()                          # a new folder: top, whatever the list above was scrolled to
+    page.wait_for_selector(".brow")
+    page.wait_for_timeout(150)
+    assert page.evaluate("document.querySelector('.blist').scrollTop") == 0
+    page.click(".bk")
+    page.wait_for_selector(".crumb")
+    page.click("text=SEARCH")
+    page.wait_for_selector(".sfield")
+    page.click(".sfield")
+    page.keyboard.type("miles", delay=30)
+    page.wait_for_selector(".bsec")
+    page.locator(".blist").evaluate("e => e.scrollTop = e.scrollHeight")
+    page.fill(".sfield", "davis")                                          # a new search replaces the results: top again
+    page.wait_for_function("window.amberMock.dev.searches.at(-1)?.q === 'davis'")
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.querySelector('.blist').scrollTop") == 0
+    assert page.errors == []

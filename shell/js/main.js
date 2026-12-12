@@ -31,8 +31,8 @@ const ctx = {
   back: () => (views[route.tab]?.sheetOpen?.() && (route.tab === 'dsp' || route.tab === 'sys') ? views[route.tab].back() : route.tab === 'browse' ? views.browse.back(false) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : route.sub ? go(route.tab, views[route.tab]?.parent?.(route.sub) ?? null) : go('now')),     // BACK: one level up (SYS > OUTPUTS > editor), else the tab's top
   longpress: () => (views[route.tab]?.onLong?.() ? null : views[route.tab]?.sheetOpen?.() && (route.tab === 'dsp' || route.tab === 'sys') ? views[route.tab].back() : route.tab === 'browse' ? views.browse.back(true) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : route.tab === 'src' && route.sub ? go('src') : go('now')),   // encoder long-press: back inside browse/queue/SRC settings, else home
   // note(text): a short message in the top bar's status area (3.5 s), for events no screen shows by itself. Errors that belong to
-  // a screen go inline there. `toast` is the old name, kept until outputs.js (another pair's file) is switched over.
-  note: text => showNote(text), toast: text => showNote(text),
+  // a screen go inline there.
+  note: text => showNote(text),
   openQueue: () => go('que'),                     // the queue screen: a sub-screen of NOW (from NOW's QUEUE button)
   queueFrom: { tab: 'now', sub: null },          // where the queue was opened from (its BACK / encoder long-press returns there)
 };
@@ -48,16 +48,22 @@ link.onopen = () => input.resend();
 store.onEvent((name, d) => { if (name === 'notice') ctx.note(String(d.text || '')); else if (name === 'volume') showVolume(); });
 
 const views = { now: createNow(ctx), src: createSrc(ctx, route), dsp: createDsp(ctx, route, ui), sys: createSys(ctx, route), browse: createBrowse(ctx), que: createQueue(ctx), bt: createBluetooth(ctx) };
-let lastSig = null;
+let lastSig = null, lastKey = null;
 
 function render(force) {
   if (!store.state) return;
   const v = views[route.tab], sig = route.tab + '/' + route.sub + '/' + v.sig();
   if (!force && sig === lastSig) { v.update?.(); return; }
   if (ui.busy) { ui.afterBusy = () => render(); return; }
-  lastSig = sig;
-  const items = [], el = v.build(items), view = $('view');
-  if (view.firstChild !== el) view.replaceChildren(el);
+  // Opt-in (`keepScroll()` on the view): a rebuild of the same screen (a state push changed something shown) keeps the scroll position. A view whose
+  // content changes under the same tab/sub (wizard steps, search results ...) does not opt in and always starts at the top.
+  const key = route.tab + '/' + route.sub, view = $('view'), keep = key === lastKey && v.keepScroll?.() ? view.querySelector('.scroll')?.scrollTop || 0 : 0;
+  lastSig = sig; lastKey = key;
+  const items = [], el = v.build(items);
+  if (view.firstChild !== el) {
+    view.replaceChildren(el);
+    if (keep) { const sc = view.querySelector('.scroll'); if (sc) sc.scrollTop = keep; }
+  }
   attachBars(el);
   v.update?.();
   focus.set(items); input.sync();

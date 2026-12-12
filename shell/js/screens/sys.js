@@ -63,12 +63,13 @@ function poweroff(ctx, items) {
   return h('div', { class: 'confirm' }, h('div', { class: 'box' }, h('div', {}, 'POWER DOWN?'), h('div', { class: 'd', style: 'font-size:26px' }, 'AUDIO STOPS AND THE STREAMER SHUTS DOWN'), h('div', { class: 'seg' }, b1, b2)));
 }
 
-const isOut = sub => sub === 'outputs' || (sub || '').startsWith('out:');
+const isOut = sub => sub === 'outputs' || (sub || '').startsWith('out:') || (sub || '').startsWith('dev:');
 export function createSys(ctx, route) {
   const outs = createOutputs(ctx, route), upd = createUpdate(ctx, route), net = createNetwork(ctx, route), room = createRoom(ctx, route);
   const isNet = () => route.sub === 'network';
   return {
     sig: () => store.state ? (isNet() ? net.sig() : isRoom(route.sub) ? room.sig() : isOut(route.sub) ? outs.sig() : isUpdate(route.sub) ? upd.sig() : JSON.stringify([route.sub, store.state.output, store.settings.values, Object.keys(store.settings.schema).length, route.sub ? 0 : [outputsSummary(), store.state.update?.status, networkSummary()]])) : '',
+    keepScroll: () => isOut(route.sub) || route.sub === 'audio' || route.sub === 'display',      // plain list pages: a push keeps the scroll (wizards and scans start at the top)
     sheetOpen: () => outs.sheetOpen() || net.sheetOpen(), back: () => (net.sheetOpen() ? net.back() : outs.back()), leave: () => { outs.leave(); net.leave(); room.leave(); },
     onLong: () => isRoom(route.sub) && room.onLong(),            // encoder long-press: the wizard asks before it cancels a run
     parent: sub => (isRoom(sub) ? room.parent(sub) : isOut(sub) ? outs.parent(sub) : sub?.startsWith('update:') ? 'update' : null),          // BACK from OUTPUTS sub-screens goes one level up

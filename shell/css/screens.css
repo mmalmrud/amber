@@ -228,6 +228,19 @@
 .note.bad,.smsg.bad{color:var(--a)}
 .sbtn.dis{opacity:.45}
 .outs .subhead .rm{margin-left:auto}
+/* SYS > OUTPUTS device list: one tappable row per device (name, short status, chevron) */
+.dvrow{display:flex;align-items:center;gap:12px;width:100%;min-height:76px;border:2px solid var(--b);padding:0 16px;background:transparent;color:inherit;text-align:left;font:inherit}
+.dvrow .oinfo{flex:1;min-width:0}
+.dvrow .oinfo .nm{font-size:32px;line-height:36px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dvrow .oinfo .sub{font-size:22px;line-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dvrow .st{flex:none;font-size:24px;color:var(--d)}
+.dvrow .st.on{color:var(--a)}
+.dvrow .chev{flex:none;font-size:32px;width:28px;text-align:center}
+.dvrow.missing{border-style:dashed;color:var(--d)}
+.osub .sec{margin-top:6px}
+.osub .row.bad{color:var(--a)}
+.outs .row.pad{min-height:64px}
+.outs .row.ro .val{padding-right:16px}
 
 /* NAS: server list rows (RESCAN / REMOVE buttons like EDIT) and the add flow fields */
 .nasv .nasrow{height:84px}

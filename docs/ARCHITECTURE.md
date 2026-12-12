@@ -415,24 +415,29 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
 
 ### SYS > OUTPUTS (`shell/js/screens/outputs.js`)
 
-SYS has an OUTPUTS row (subtitle `3 DEVICES · 1 EXTRA`) that opens `SYS / OUTPUTS`. Routes under tab `sys`: `outputs` (list), `out:<name>` (editor),
-`out:+` (add an extra output). `sys.js` hands them to `createOutputs`; BACK (and the encoder's back) goes one level up (`views.sys.parent`), a sheet is closed first.
-Everything is derived from `state.devices` and `settings.values.outputs`, so other clients' changes and hot-plug re-render the screen (the sig of an
-open sheet or of the add form is frozen/narrowed so typing is not lost).
-- **DEVICES**: one read-only row per entry of `state.devices` except Loopback cards: name, `PRIMARY | EXTRA | HDMI` (`NEW` = present but not registered),
-  channels and rates (`8CH · 44.1-192K`), `BRIDGE RUNNING | STOPPED | ERROR | STARTING` (+ the reason, e.g. `DISCONNECTED`) when `device.bridge` is set.
-  A card that is registered but unplugged is dimmed, dashed and marked `MISSING`; the output rows on it say `MISSING` too.
-- **OUTPUTS**: MAINS, SUB, HEADPHONES, VU, then each extra (sorted). Row = name, `<DEVICE> · <channels>` (extras: `<DEVICE> · MAINS COPY`, the channels only when not `1-2`) and badges for non-neutral trim, delay and mute, plus an
-  EDIT button (96x64, as in SRC). VU is `ui: false` in the schema: shown with `FIXED`, no EDIT. `outputs.bridge_latency_ms` is also `ui: false`: shown read-only
-  as `MAINS DELAY WHEN EXTRAS ARE ON`. A note says extras share EQ and volume, add about 80 ms of latency and turn on a bridge per card.
-- **Editor**: fixed outputs show DEVICE (`DAC8X`) and CHANNELS (`1-2`) as static locked rows plus a note that they are labelled on the enclosure; extras have
-  SIGNAL (`MAINS COPY | SUB COPY | HEADPHONES COPY`), DEVICE and CHANNELS as cycle rows; both have TRIM (-40..12 dB, 0.5 steps), DELAY (0..500 ms: 0.5 ms steps up to 20 ms,
-  5 ms above), MUTE. Devices offered to extras: the registered, connected non-primary cards (only their first two channels are bridged; the current one always stays
-  selectable). Channel lists never clash with another output on the same device: extras `1-2`, `1`, `2`. Fixed outputs
-  write the whole object with `settings.set outputs.<name>`; extras use `outputs.set_extra {name, <changed fields>}` (an error note rolls the optimistic
-  value back). Extras have a REMOVE button in the header (confirm sheet, then `outputs.remove_extra`).
-- **ADD EXTRA OUTPUT**: name field (on-screen keyboard like SAVE AS in DSP; stored lowercase to match `EXTRA_NAME_RE`, shown uppercase, spaces become `_`), device,
-  SIGNAL (default MAINS COPY), channels, SAVE -> `outputs.set_extra {name, source, device, channels}`. Refused with a top-bar note when there are 4 extras or no free card/channel.
+SYS has an OUTPUTS row (subtitle `3 DEVICES · 1 EXTRA`) that opens `SYS / OUTPUTS`. Routes under tab `sys`: `outputs` (device list), `dev:<device id>` (device page),
+`out:+` (add another output on the card in `addDev`). `sys.js` hands them to `createOutputs`; BACK (and the encoder's back) goes one level up (`views.sys.parent`), a sheet is closed first.
+BACK from a device page returns to the list at the scroll position and focus it was left at. Everything is derived from `state.devices` and `settings.values.outputs`,
+so other clients' changes and hot-plug re-render the screen (the sig of an open sheet or of the add form is frozen/narrowed so typing is not lost).
+**Scroll:** `main.js render()` used to replace the page on every sig change, which reset the scroll to the top (the "jump every few seconds" on OUTPUTS). A view can now opt in with
+`keepScroll()`: a rebuild of the same tab/sub then keeps the `.scroll` element's scrollTop. Only SYS plain list pages opt in (OUTPUTS and its pages, AUDIO SETTINGS, DISPLAY & IDLE); screens whose content
+changes under the same route (browse folders and searches, wizards, scans) do not, and start at the top. The OUTPUTS sig covers only what is shown (not `last_seen`, bridge rate, now-playing ...).
+- **List (DEVICES)**: one tappable row per entry of `state.devices` except Loopback cards: name, a short line (`PRIMARY | EXTRA | HDMI | NEW`, channels, the outputs on it,
+  `BRIDGE ERROR` when the bridge failed), a status `ACTIVE` (primary, or a card with an output) / `OFF` (present, no output) / `NOT CONNECTED` (registered, unplugged: dimmed,
+  dashed) and a chevron. **FOR ALL OUTPUTS**: `OUTPUT MODE` (opens the SYS output-mode page) and the read-only `MAINS DELAY WHEN EXTRAS ARE ON` (`outputs.bridge_latency_ms`, `ui: false`).
+- **Device page**: read-only STATUS, CARD (channels, rates, role) and BRIDGE rows. Extra-role cards have `ENABLED`: on = at least one extra output exists; turning it on
+  creates `outputs.set_extra {name, source: mains, device, channels}` (name from the card name, first free channels); turning it off asks (sheet) and runs `outputs.remove_extra`
+  for the card's outputs. Refusals (`CARD NOT CONNECTED`, `NO FREE CHANNEL ON THIS CARD`, `4 EXTRA OUTPUTS ALREADY`) and errors (`ERR ...`) show as an inline status line under
+  ENABLED, cleared by the next action; this screen uses no toasts. Then one section per output on the card (primary: MAINS, SUB, HEADPHONES, VU; a card: each extra):
+  fixed outputs show CHANNELS locked (`1-2 · FIXED`; VU shows nothing else), extras have SIGNAL (`MAINS COPY | SUB COPY | HEADPHONES COPY`) and CHANNELS cycle rows (never clashing
+  with another output on the device: `1-2`, `1`, `2`); all (not VU) have TRIM (-40..12 dB, 0.5 steps), DELAY (0..500 ms: 0.5 ms steps up to 20 ms, 5 ms above), MUTE. Fixed
+  outputs write the whole object with `settings.set outputs.<name>`; extras use `outputs.set_extra {name, <changed fields>}` (an error rolls the optimistic value back).
+  With two outputs on one card each has `REMOVE THIS OUTPUT`. `+ ADD ANOTHER OUTPUT` (a connected card that still has a free channel and fewer than 4 extras exist) opens the add form
+  with the card fixed. HDMI and unregistered cards say they cannot be used as an output.
+  **Decision:** in the device-centric layout an output belongs to its card, so there is no DEVICE picker on an extra output any more (the old editor had one); to move an output
+  to another card, remove it and enable the other card. The backend still accepts `device` in `outputs.set_extra`.
+- **ADD OUTPUT**: name field (on-screen keyboard like SAVE AS in DSP; stored lowercase to match `EXTRA_NAME_RE`, shown uppercase, spaces become `_`), device (the card), SIGNAL
+  (default MAINS COPY), channels, SAVE -> `outputs.set_extra {name, source, device, channels}`; SAVE and CANCEL return to the card's page.
 - Mock: `?mock=1` has the DAC8x (primary), `Behringer CODEC` (extra, unmapped) and HDMI; `&outputs=extra` maps the CODEC as the extra output `rear`
   (bridges running), `&outputs=missing` the same with the card unplugged. The mock implements `outputs.set_extra` / `outputs.remove_extra` with the backend's
   rules and refuses `settings.set` for `ui: false` outputs keys and for device/channel changes of the fixed outputs. Tests: `tests/shell/test_shell_outputs.py`.
@@ -894,7 +899,7 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   **No toasts.** `ctx.note(text)` puts a short global message in the top bar's status area (`#note`, 3.5 s, replaces the status items meanwhile); the backend's
   `notice` event does the same (device connected/disconnected, DSP config rejected, phone has no player...). Errors of one screen go inline in its layout (NOW:
   `STREAM STALLED` / a refused command in `.errline` under the title; the text-edit sheet's message line). Pure confirmations (SAVED, ADDED, REMOVED...) are gone: the
-  changed screen is the confirmation. (`ctx.toast` is kept as an alias of `note` only until `outputs.js` is switched over.) **Top bar** (`#status`, right of the tabs): `NO LINK`,
+  changed screen is the confirmation. **Top bar** (`#status`, right of the tabs): `NO LINK`,
   `CLIP`, `DSP OFFLINE`, `MUTE`, a Soloist chip (`ENGINE 9D` / `ENGINE EXPIRED` / `ENGINE CHECK FAILED`, while the condition holds), then network (`WIFI 72%`, `ETH`, `OFFLINE`
   from `state.network`), `BT <DEVICE>` (the connected Bluetooth device; ellipsis when long) and `[>]` / `[||]` (play state of `now`, hidden without a source). The output
   label and the volume dB are no longer in the bar; volume shows in the overlay (encoder / `volume` event) and on NOW. Queue payloads carry `rev` (taken when the backend started computing them); `store.setQueue`
