@@ -131,7 +131,7 @@ class Controller:
         self.queue_delay_s = 0.15
         self._yt_sig: tuple | None = None
         self._queue_rev = 0                       # stamped on every queue payload when its computation starts (the shell drops older ones)
-        self._display_on = True                   # sway output power as last applied (the session starts with the outputs on)
+        self._display_on: bool | None = None    # sway output power as last applied; None = unknown (a restart may find them off), the first apply always calls sway
         self._engine_probe = engine_probe or engine_mod.read_engine       # blocking (files, `soloist --version`): run in a thread
         self.engine_info: dict = {"installed": False, "version": None, "build_date": None, "expires": None, "checked": None,
                                   "check_ok": None, "restart_pending": False}
@@ -244,6 +244,8 @@ class Controller:
         for t in self._tasks:
             t.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        if self._display_on is False and await self._desktop("display", True):      # never leave the panel dark behind a stopped backend
+            self._display_on = True
         if self.updates is not None:
             await self.updates.stop()
         if self.roomcorr is not None:
@@ -796,6 +798,7 @@ class Controller:
 
     async def activity(self) -> None:
         await self.dispatch_idle(self.idle.activity())
+        await self._apply_display()                 # a restart that found the outputs off: the first touch powers them on
 
     async def tick(self) -> None:
         await self.dispatch_idle(self.idle.tick())

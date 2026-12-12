@@ -8,8 +8,10 @@ from amber.backend.controller import Controller
 from amber.backend.mpd import MockMpd
 
 
-def make():
-    return Controller(MockCamilla(), MockMpd(), throttle_s=0.01, state_delay_s=0.01, version="t")
+def make(known_on=True):
+    c = Controller(MockCamilla(), MockMpd(), throttle_s=0.01, state_delay_s=0.01, version="t")
+    c._display_on = True if known_on else None
+    return c
 
 
 async def set_mode(ctrl, mode):
@@ -92,3 +94,22 @@ async def test_idle_timer_blanks_through_tick(env):
     t["now"] += 11 * 60
     await ctrl.tick()
     assert ctrl.idle.power == "off" and ctrl.desktop.calls == [("display", False)]
+
+
+@pytest.mark.asyncio
+async def test_a_fresh_backend_powers_the_outputs_on_at_the_first_tick_or_touch(env):
+    ctrl = make(known_on=False)
+    await ctrl.tick()                                   # unknown state at start: sway is told once (a restart may find them off)
+    assert ctrl.desktop.calls == [("display", True)]
+    ctrl = make(known_on=False)
+    await ctrl.handle_cmd(None, "display.wake", {})
+    assert ctrl.desktop.calls == [("display", True)]
+
+
+@pytest.mark.asyncio
+async def test_stop_powers_the_outputs_on(env):
+    ctrl = make()
+    await ctrl.dispatch_idle(ctrl.idle.sleep())
+    assert ctrl.desktop.calls == [("display", False)]
+    await ctrl.stop()
+    assert ctrl.desktop.calls == [("display", False), ("display", True)]
