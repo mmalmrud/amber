@@ -108,3 +108,42 @@ def test_configure_applies_live():
     c.advance(3)
     assert m.configure(IdleConfig(5, 10, 30)) == [] and m.power == "on"
     assert m.configure(IdleConfig(1, 10, 30)) == ["dim"]
+
+
+def test_activity_while_awake_restarts_dim_and_sleep_timers():
+    m, c = make()
+    c.advance(1.9); assert m.activity() == []
+    c.advance(1.9); assert m.tick() == [] and m.power == "on"       # 3.8 min after start, 1.9 after the touch
+    c.advance(0.2); assert m.tick() == ["dim"]
+    m.activity()
+    c.advance(9.9); m.tick(); assert m.power == "dim"               # the sleep timer restarted at the touch
+    c.advance(0.2); assert m.tick() == ["sleep"]
+
+
+def test_activity_while_dimmed_undims_and_restarts_the_whole_chain():
+    m, c = make()
+    c.advance(2.1); m.tick(); assert m.power == "dim"
+    c.advance(7)                                # 9.1 min: sleep is near
+    assert m.activity() == ["undim"] and m.power == "on"
+    c.advance(1.9); assert m.tick() == [] and m.power == "on"       # dim timer restarted
+    c.advance(0.2); assert m.tick() == ["dim"]
+    c.advance(7.7); assert m.tick() == [] and m.power == "dim"      # sleep timer restarted too (not 10 min after the start)
+    c.advance(0.6); assert m.tick() == ["sleep"]
+
+
+def test_activity_while_asleep_wakes_and_restarts_the_chain():
+    m, c = make()
+    c.advance(10.1); m.tick(); assert m.power == "off"
+    assert m.activity() == ["wake"] and m.power == "on"
+    c.advance(2.1); assert m.tick() == ["dim"]
+    c.advance(7.8); assert m.tick() == [] and m.power == "dim"
+    c.advance(0.5); assert m.tick() == ["sleep"]
+
+
+def test_activity_while_playing_keeps_dimming_on_the_last_touch_only():
+    m, c = make()
+    m.set_playing(True)
+    c.advance(1.5); m.activity()
+    c.advance(1.5); assert m.tick() == []                           # 3 min after the start, 1.5 after the touch
+    c.advance(0.6); assert m.tick() == ["dim"]
+    c.advance(600); assert m.tick() == [] and m.power == "dim" and not m.standby

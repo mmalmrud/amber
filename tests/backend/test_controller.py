@@ -354,6 +354,22 @@ async def test_mpd_poll_updates_now_and_throttled_broadcast(ctrl):
     assert states and states[-1]["data"]["now"]["playing"] is True
 
 
+async def test_display_wake_command_restarts_the_dim_timer(ctrl):
+    """The shell sends display.wake on every touch/scroll/key (throttled); a screen that is on must not dim 2 min after the start."""
+    clock = ctrl.test_clock
+    await ctrl.poll_camilla()
+    clock.t += 90
+    await ctrl.handle_cmd(None, "display.wake", {})
+    clock.t += 90
+    await ctrl.tick()
+    assert ctrl.snapshot()["display"]["power"] == "on"
+    clock.t += 40
+    await ctrl.tick()
+    assert ctrl.snapshot()["display"]["power"] == "dim"
+    await ctrl.handle_cmd(None, "display.wake", {})
+    assert ctrl.snapshot()["display"]["power"] == "on" and await events(ctrl, "undim")
+
+
 async def test_no_toast_method_or_event_is_left(ctrl):
     assert not hasattr(ctrl, "toast")
     ctrl.notice("X")
