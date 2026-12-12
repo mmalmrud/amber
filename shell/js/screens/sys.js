@@ -59,7 +59,7 @@ function poweroff(ctx, items) {
   return h('div', { class: 'confirm' }, h('div', { class: 'box' }, h('div', {}, 'POWER DOWN?'), h('div', { class: 'd', style: 'font-size:26px' }, 'AUDIO STOPS AND THE STREAMER SHUTS DOWN'), h('div', { class: 'seg' }, b1, b2)));
 }
 
-const isOut = sub => sub === 'outputs' || (sub || '').startsWith('out:');
+const isOut = sub => sub === 'outputs' || (sub || '').startsWith('out:') || (sub || '').startsWith('dev:');
 export function createSys(ctx, route) {
   const outs = createOutputs(ctx, route);
   return {

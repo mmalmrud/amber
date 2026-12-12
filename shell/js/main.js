@@ -58,16 +58,21 @@ link.onopen = () => input.resend();
 store.onEvent((name, d) => { if (name === 'toast') ctx.toast(String(d.text || '')); else if (name === 'volume') showVolume(); });
 
 const views = { now: createNow(ctx), src: createSrc(ctx, route), dsp: createDsp(ctx, route, ui), sys: createSys(ctx, route), browse: createBrowse(ctx), que: createQueue(ctx), bt: createBluetooth(ctx) };
-let lastSig = null;
+let lastSig = null, lastKey = null;
 
 function render(force) {
   if (!store.state) return;
   const v = views[route.tab], sig = route.tab + '/' + route.sub + '/' + v.sig();
   if (!force && sig === lastSig) { v.update?.(); return; }
   if (ui.busy) { ui.afterBusy = () => render(); return; }
-  lastSig = sig;
-  const items = [], el = v.build(items), view = $('view');
-  if (view.firstChild !== el) view.replaceChildren(el);
+  // A rebuild of the same screen (a state push changed something shown) keeps the scroll position; a new screen starts at the top.
+  const key = route.tab + '/' + route.sub, view = $('view'), keep = key === lastKey ? view.querySelector('.scroll')?.scrollTop || 0 : 0;
+  lastSig = sig; lastKey = key;
+  const items = [], el = v.build(items);
+  if (view.firstChild !== el) {
+    view.replaceChildren(el);
+    if (keep) { const sc = view.querySelector('.scroll'); if (sc) sc.scrollTop = keep; }
+  }
   v.update?.();
   focus.set(items); input.sync();
 }
