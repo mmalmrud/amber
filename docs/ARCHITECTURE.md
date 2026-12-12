@@ -200,7 +200,8 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `nas.rescan` | `{id?}` | `update nas-<id>` for one or all servers (DLNA: re-check); result `{started}` |
 | `browse.play` (youtube) | `{uri: youtube:video:<id>, action?: now\|next\|queue, audio?: bool}` | YouTube, see "YouTube (yt-dlp + mpv)"; `audio` omitted = setting `youtube.default_mode`; result `{action, added, audio}` |
 | `youtube.stop` / `youtube.video` | | quit mpv (queue and window gone) / bring the video back after HOME turned it off |
-| `source.select` | `{source}` | `nas` / `spotify` / `bluetooth` / `youtube`; leaving `spotify` pauses Soloist, leaving `bluetooth` pauses the phone over AVRCP (see "Bluetooth source") |
+| `usb.play` / `usb.set_input` | `{device}` / `{device, trim_db?, auto_switch?}` | USB inputs, see "USB inputs" |
+| `source.select` | `{source, device?}` | `nas` / `spotify` / `bluetooth` / `youtube` / `usb` (`device`: the registry id of the input); leaving `spotify` pauses Soloist, leaving `bluetooth` pauses the phone over AVRCP (see "Bluetooth source") |
 | `bt.pair_start` | `{seconds?}` (5..600, default `bluetooth.pair_window_s`) | open the pairing window (Discoverable + Pairable); result `{until}` (epoch s); again = restart the window |
 | `bt.pair_cancel` | | close the window |
 | `bt.forget` / `bt.connect` / `bt.disconnect` | `{addr}` (MAC) | unpair / connect / disconnect a paired device; error `COULD NOT <ACTION>` when BlueZ refuses or the device is unknown |
@@ -261,6 +262,8 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
   "nas": {"servers":[{"id":"fileserver","name":"Fileserver","type":"smb","host":"nas.lan","detail":"Music","status":"ok"}],
           "scanning":false,"discovering":false,"discovered":[]},
   "youtube": {"available":true,"running":false,"video":false,"video_hidden":false,"error":null},
+  "usb": {"available":true,"state":"idle","error":null,"device":null,"name":null,"level_db":null,
+          "inputs":[{"id":"usb:08bb:2902@usb1/1-2","name":"USB Audio CODEC","state":"available","trim_db":0.0,"auto_switch":false}]},
   "update": {"status":"idle","current":"a44826f","current_date":"2026-12-09","available":null,"behind":0,
              "last_checked":null,"error":null},
   "network": {"available":true,
@@ -563,6 +566,62 @@ Source `youtube` (`backend/youtube.py`, shell `screens/youtube_settings.js`, the
   pinned `yt-dlp-ejs` solver scripts. A failing search says `YT-DLP FAILED: UPDATE IT`.
 - Tests: `tests/backend/test_youtube.py` (fake yt-dlp JSON, fake mpv IPC socket), `tests/shell/test_shell_youtube.py`. Mock: `MockYoutube` for `--mock-hw`.
   Not covered by tests, check on the device: decode performance, window focus, audio routing.
+
+## USB inputs (SRC > USB, `backend/usbin.py`)
+
+The analog input of a USB capture card (a line-in dongle such as the Behringer UCA/CODEC, an audio interface) as a source `usb`. Spike notes:
+`docs/spikes/outputs-spike.md` section 3. USB drives with music files are not part of this.
+
+```
+ USB capture card --(WirePlumber 53-amber-usbin.conf)--> PipeWire Audio/Source alsa_input.usb-*
+     --> pw-loopback (child process of the backend, node names amber_usb_in/amber_usb_out) --> sink "Amber" (aloop) --> CamillaDSP --> outputs
+     \--> pw-cat (meter: s16 stereo on stdout, peak per 100 ms) --> state.usb.level_db
+```
+
+- **Model**: one input per capture card of the device registry (`hardware.Card.capture`), keyed by the registry id (`usb:<vid>:<pid>@<port>`). A card with
+  several capture devices or channel pairs would still be one row (the CODEC has one stereo capture stream; nothing else was seen); only one input plays
+  at a time (it is a source). `UsbIn` (service) decides nothing about other sources: the controller does (below).
+- **WirePlumber** (`system/home/.config/wireplumber/wireplumber.conf.d/53-amber-usbin.conf`, after rule 51 that disables every card): `alsa_card.usb-*` is
+  enabled again, `alsa_output.usb-*` nodes are `node.disabled` (a USB card never becomes a PipeWire output or the default sink; extra outputs on it stay
+  CamillaDSP bridges, and the card is full duplex), input nodes suspend after 1 s so the card is free again for room correction. HDMI and the DAC8x
+  (platform cards) stay disabled. The installer restarts WirePlumber when the file changes. Narrow the match to one card name to limit exposure.
+- **Start** (`UsbIn.start(id)`): resolve the card, find its capture node in `pw-dump` (match: `alsa.card` = the card index of the scan, else the card
+  name, else `api.alsa.path`; up to 6 s while WirePlumber creates it), spawn `pw-loopback -n amber_usb -l <usb.latency_ms>` with capture
+  `target.object=<node>` and playback `target.object=amber_loopback`, both `node.dont-fallback=true node.dont-reconnect=true` (a vanished card must not
+  record something else), start the meter, apply the trim with `pw-cli set-param <node> Props { volume: <linear> }` on the playback stream (retried
+  until the stream node exists). Errors keep the source `usb` and show the reason: `state.usb.error` (`NO USB AUDIO INPUTS`, `INPUT NOT AVAILABLE`,
+  `INPUT NOT READY: <card>`, `PW-LOOPBACK MISSING`, `ROOM CORRECTION HAS THE INPUT: LEAVE IT FIRST`, `INPUT STOPPED UNEXPECTEDLY`, `<CARD> UNPLUGGED`).
+- **Supervision**: a task awaits pw-loopback; if it ends by itself the input stops (state `error`, meter and process cleaned up), no restart loop. Stop =
+  terminate, kill after 2 s. The backend shutdown stops the child too.
+- **Hot-unplug**: `Controller.on_devices` hands the removed ids to `UsbIn.card_removed`; the input in use stops with `<CARD NAME> UNPLUGGED`, the source stays
+  `usb`, `now.playing` false, NOW shows the reason inline (no notice/toast). SRC greys the USB row when no capture card is left. It does not restart on replug.
+- **Mutual exclusion**: `_select_source` stops the input when another source is picked and pauses MPD when `usb` is picked; the other sources already
+  go through `_select_source` (Spotify, Bluetooth, YouTube, NAS), so the last started wins. An MPD that is started while `usb` is the source takes over
+  (as for Bluetooth). `usb` is never resumed at boot (the persisted source falls back to `nas`).
+- **Room correction**: `_rc_blocker` says `A USB INPUT IS PLAYING: SELECT ANOTHER SOURCE FIRST` (shown in the wizard, refuses `rc.next`/`rc.measure`), `rc.start`
+  is refused with the same text, and playing an input whose card the wizard's SETUP meter or a sweep has open (`_rc_has_card`: step setup/measure and the wizard's
+  mic device is that card id) is refused with `ROOM CORRECTION HAS THE INPUT: LEAVE IT FIRST`; the input row then reads `IN USE BY ROOM CORRECTION`.
+- **Auto-switch on signal** (per input, `usb.inputs.<id>.auto_switch`, off by default): while the input is not playing and nothing else is, a pw-cat
+  meter listens on it; a peak of the raw input (before the input's trim; trim is a playback gain) above `usb.auto_threshold_db` (default -45 dBFS) for `usb.auto_hold_s` (3 s) while `is_playing()` is false selects the input.
+  The listening holds the card open, hence off by default; room correction taking the card (`_rc_changed` -> `sync_monitor`, and the meter loop re-checks every 100 ms) ends the listening at once. One meter per enabled input.
+- **State** `usb`: `{available, state: idle|starting|running|error, error, device, name, level_db, inputs: [{id, name, state: playing|available|busy, trim_db, auto_switch}]}`.
+  `level_db` is the peak of the last 100 ms after trim (null when not running, published at most 5 times a second and only when the 0.1 dB value moves).
+  `now` for the source: `{source: "usb", title: "USB · <CARD NAME>", device, playing: state == running}`, no artist, album, queue or position.
+- **Commands**: `source.select {source: "usb", device?}` (`NO USB AUDIO INPUTS` without a capture card), `usb.play {device}` (a card that is not present:
+  `NO SUCH USB INPUT` / `INPUT NOT AVAILABLE`; a different input while one plays rebuilds the stream), `usb.set_input {device, trim_db?, auto_switch?}`
+  (stores `usb.inputs`, trim -12..12 dB applies live, `NO SUCH USB INPUT` for an id that is neither present nor stored). Settings: `usb.inputs` (object, `ui: false`,
+  check `usb_inputs`), `usb.auto_threshold_db`, `usb.auto_hold_s` (UI), `usb.latency_ms` (loopback latency, 20, `ui: false`; changing it restarts a running input).
+- **Shell** (`screens/usb.js`): SRC has a `USB` row (subtitle `N INPUT(S)`, `PLAYING: <CARD>`, or `NO USB AUDIO INPUTS` greyed, a tap only notes); a tap opens
+  `SRC / USB`, one row per input with `PLAYING | AVAILABLE | IN USE BY ROOM CORRECTION`, tapping plays it and goes to NOW; the row's EDIT opens
+  `SRC / USB SETTINGS` (per input TRIM stepper and SWITCH TO IT ON SIGNAL, then threshold and hold time). NOW with source `usb`: title `USB · <CARD>`, the
+  progress bar is the input level (-60..0 dBFS) with `LEVEL` / `-12.3 dBFS` in the time line, prev/play/next and QUEUE are hidden (volume stays), a start/unplug
+  error shows in the inline error line under the title. Per-row live levels are not shown (it would need a meter on every idle card).
+- Tests: `tests/backend/test_usbin.py` (fake PipeWire and processes: start/stop, trim, level, process death, unplug, exclusion with every source and room
+  correction, auto-switch, per-input settings), `tests/shell/test_shell_usb.py` (mock: `?usb=none|one|two|busy`, `amberMock.usbUnplug()`, `dev.usbCalls`).
+  `MockUsbIn` for `--mock-hw` (a pretend card and a wandering level).
+- **Not verified on the Pi** (needs a cable and the lead's deploy): the node match against real `pw-dump` props, `pw-cli set-param ... Props { volume }` as the trim,
+  `pw-cat --record --target <node> -` on stdout, latency (`pw-top`), whether ACP probing of the enabled USB cards disturbs a running CamillaDSP bridge on the
+  same card, whether the idle source releases the card within 1 s, audio content.
 
 ## Network (SYS > NETWORK)
 

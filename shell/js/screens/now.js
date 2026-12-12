@@ -26,7 +26,7 @@ export function createNow(ctx) {
   const errLine = h('div', { class: 'errline', hidden: true }); let cmdErr = '', errT = 0;
   function showErr(t) { cmdErr = t; clearTimeout(errT); errT = setTimeout(() => { cmdErr = ''; paintErr(); }, 5000); paintErr(); }
   let lastState = null;
-  function paintErr() { const t = cmdErr || lastState?.youtube?.error || ''; errLine.textContent = t; errLine.hidden = !t; }
+  function paintErr() { const t = cmdErr || (lastState?.now?.source === 'usb' ? lastState?.usb?.error : '') || lastState?.youtube?.error || ''; errLine.textContent = t; errLine.hidden = !t; }
   // YouTube: HOME (encoder long-press) turned the video off but the sound goes on; this brings the video back
   const vidBtn = h('button', { class: 'btn big vidbtn', style: 'display:none', onclick: () => ctx.cmd('youtube.video').catch(e => showErr('ERR ' + String(e.message || e).toUpperCase().slice(0, 50))) }, 'SHOW VIDEO');
   const el = h('div', { class: 'now' },
@@ -79,6 +79,12 @@ export function createNow(ctx) {
   function tick() {
     if (!store.state) return;
     const p = position(), c = mmss(p) + '|' + duration;
+    if (store.state.now.source === 'usb') {                       // a USB input: the progress bar is the input level (peak dBFS, -60..0)
+      const db = store.state.usb?.level_db, lc = 'usb|' + db;
+      fill.style.clipPath = `inset(0 ${100 - (db == null ? 0 : pct(db, -60, 0))}% 0 0)`;
+      if (lc !== lastClock) { lastClock = lc; tl.textContent = 'LEVEL'; td.textContent = db == null ? '-- dBFS' : db.toFixed(1) + ' dBFS'; }
+      return;
+    }
     fill.style.clipPath = `inset(0 ${100 - (duration ? pct(p, 0, duration) : 0)}% 0 0)`;
     if (c !== lastClock) { lastClock = c; tl.textContent = mmss(p); td.textContent = duration ? mmss(duration) : '--:--'; }
   }
@@ -109,7 +115,7 @@ export function createNow(ctx) {
       coverUrl = undefined;                       // force a cover redraw for the new track
     }
     if (n.cover_url !== coverUrl) { coverUrl = n.cover_url; showCover(canvas, coverUrl, animate, bt ? 'phone' : undefined); }
-    el.classList.toggle('bt', bt); el.classList.toggle('nodur', !duration);        // Bluetooth: no queue, no cover, a progress bar only when AVRCP gave a duration
+    el.classList.toggle('usb', n.source === 'usb'); el.classList.toggle('bt', bt); el.classList.toggle('nodur', !duration);        // Bluetooth: no queue, no cover, a progress bar only when AVRCP gave a duration
     srcLab.textContent = (n.source || '--').toUpperCase();
     glyph.textContent = n.playing ? '[>]' : '[||]';
     glyph.className = 'glyph ' + (n.playing ? 'pulse' : 'paused');

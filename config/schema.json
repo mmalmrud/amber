@@ -700,6 +700,10 @@
       "unit": "p",
       "label": "YouTube max resolution"
     },
+    "usb.inputs": {"type": "object", "check": "usb_inputs", "ui": false, "apply": "live", "label": "USB inputs: trim and auto-switch per input (registry id)"},
+    "usb.auto_threshold_db": {"type": "number", "ui": true, "apply": "live", "min": -70, "max": -10, "step": 1, "unit": "dBFS", "label": "USB input signal threshold"},
+    "usb.auto_hold_s": {"type": "number", "ui": true, "apply": "live", "min": 1, "max": 30, "step": 1, "unit": "s", "label": "USB input signal hold time"},
+    "usb.latency_ms": {"type": "int", "ui": false, "apply": "live", "min": 5, "max": 200, "step": 5, "unit": "ms", "label": "USB input loopback latency"},
     "system.auto_update": {
       "type": "bool",
       "ui": true,

@@ -35,6 +35,7 @@ from amber.backend.favourites import FavouritesStore
 from amber.backend.browse import BrowseError, BrowseHub, SpotifyProvider, play_uri
 from amber.backend import nas as nas_mod
 from amber.backend import youtube as youtube_mod
+from amber.backend import usbin as usbin_mod
 from amber.backend.nas_browse import NasProvider
 from amber.backend.nas_queue import NasPlayer, NasQueue
 from amber.backend.spotify_api import NeedsReauth, SpotifyApiError, SpotifyWeb
@@ -43,7 +44,7 @@ from amber.backend.wm import MockDesktop
 
 log = logging.getLogger("amber.controller")
 
-SOURCES = ("nas", "spotify", "bluetooth", "youtube")
+SOURCES = ("nas", "spotify", "bluetooth", "youtube", "usb")
 AUDIO_ACTIVE_DB = -70.0       # capture RMS above this counts as "something is playing"
 AUDIO_HOLD_S = 5.0
 CLIP_HOLD_S = 3.0
@@ -172,11 +173,14 @@ class Controller:
         self.idle.standby = bool(saved["standby"])
         if self.idle.standby:
             self.idle.power = "off"
-        self.now = empty_now(saved["source"] if saved["source"] in SOURCES else "nas")
+        # A USB input is never resumed at boot (nothing is running, and the card may be gone): it comes back as the NAS source
+        self.now = empty_now(saved["source"] if saved["source"] in SOURCES and saved["source"] != "usb" else "nas")
         self.recent_queries: list[str] = [q for q in (saved.get("recent_queries") or []) if isinstance(q, str)][:RECENT_QUERIES]
         cp = saved.get("context_played")
         self.context_played: dict[str, float] = {u: float(t) for u, t in cp.items() if isinstance(u, str) and isinstance(t, (int, float))} if isinstance(cp, dict) else {}
         self.bluetooth: Any = None               # BluetoothService / MockBluetooth (set by build(), or None: Bluetooth off)
+        self.usb: Any = usbin_mod.UsbIn(lambda: self.cfg, lambda: self._cards, self._usb_changed, rc_busy=self._rc_has_card,
+                                             source=lambda: self.now["source"], playing=self.is_playing, trigger=self._usb_auto)
         self.roomcorr: Any = None                # roomcorr.RoomCorrection (set by build(); None: the rc.* commands say not available)
         self._rc_flat = False                    # the wizard is measuring: render without EQ and without correction (never persisted)
         self._rc_override: dict | None = None    # wizard preview: {"room": filters} | {"off": True}
@@ -271,6 +275,7 @@ class Controller:
             self._display_on = True
         if self.updates is not None:
             await self.updates.stop()
+        await self.usb.close()
         if self.roomcorr is not None:
             await self.roomcorr.stop()
         await self.youtube.close()
@@ -399,6 +404,7 @@ class Controller:
             "bluetooth": self._bt_state(),
             "nas": self.nas.state(),
             "youtube": self.youtube.state(),
+            "usb": self.usb.state(),
             "update": self.updates.state() if self.updates is not None else updates_mod.empty_state(),
             "network": self.network.snapshot() if self.network is not None else network_mod.empty_state(False),
             "roomcorr": self.roomcorr.state() if self.roomcorr is not None else rc_mod.empty_state(),
@@ -442,6 +448,8 @@ class Controller:
         that carries outputs (or the primary) goes away. Never touches outputs, the primary entry's card or channels,
         or the running DSP chain: a missing extra only shows up as connected=false (its bridge is the later step)."""
         self._cards = list(cards)
+        await self.usb.card_removed({c.id for c in removed})       # hot-unplug of the USB input card: stop cleanly, NOW says why
+        self.usb.sync_monitor()
         first = not self._devices_seen
         self._devices_seen = True
         reg = copy.deepcopy(self.cfg["devices"])
@@ -631,6 +639,8 @@ class Controller:
         await self.apply_dsp()
 
     def _rc_blocker(self) -> str | None:
+        if self.usb.active:
+            return "A USB INPUT IS PLAYING: SELECT ANOTHER SOURCE FIRST"
         if self.idle.standby:
             return "STREAMER IS IN STANDBY"
         if not self.camilla.connected:
@@ -654,7 +664,7 @@ class Controller:
 
     def attach_roomcorr(self, audio: Any, **kw) -> rc_mod.RoomCorrection:
         host = rc_mod.Host(cfg=lambda: self.cfg, mode=lambda: self.cfg["output"]["mode"], blocker=self._rc_blocker, playing=self.is_playing,
-                           set_flat=self._rc_set_flat, set_override=self._rc_set_override, set_setting=self.set_setting, changed=self.changed,
+                           set_flat=self._rc_set_flat, set_override=self._rc_set_override, set_setting=self.set_setting, changed=self._rc_changed,
                            lan_ips=self._lan_ips, mdns_name=rc_mod.default_mdns_name)
         self.roomcorr = rc_mod.RoomCorrection(host, audio, **kw)
         return self.roomcorr
@@ -900,7 +910,7 @@ class Controller:
 
     async def _on_mpd(self, frag: dict) -> None:
         was, self._mpd_playing = self._mpd_playing, bool(frag.get("playing"))
-        if self.now["source"] == "bluetooth" and frag.get("playing") and not was and self.clock() >= self._mpd_quiet_until:
+        if self.now["source"] in ("bluetooth", "usb") and frag.get("playing") and not was and self.clock() >= self._mpd_quiet_until:
             await self._select_source("nas")         # MPD was started (not just seen playing): last started wins, the phone is paused
         if self.now["source"] != "nas":
             return
@@ -973,10 +983,14 @@ class Controller:
 
     # ------------------------------------------------------------ commands
     # ---- Spotify (Soloist)
-    async def _select_source(self, source: str) -> None:
-        """Switch source. Leaving Spotify pauses Soloist (it keeps its own session and would keep playing)."""
+    async def _select_source(self, source: str, device: str | None = None) -> None:
+        """Switch source (`device`: the USB input to play, registry id). Leaving Spotify pauses Soloist (it keeps its own session and would keep playing)."""
         prev = self.now["source"]
         if prev == source:
+            if source == "usb" and device and not (self.usb.active and self.usb.card is not None and self.usb.card.id == device):
+                await self.usb.stop()                      # another input of the USB entry: the stream is rebuilt on its card
+                await self._usb_start(device)
+                self.changed()
             return
         if prev == "spotify" and self.spotify is not None and self.now["playing"]:
             await self.spotify.send("pause")
@@ -984,7 +998,9 @@ class Controller:
             await self._bt_leave()
         if prev == "youtube":
             await self.youtube.stop()
-        if source in ("bluetooth", "youtube") and prev == "nas" and self.now["playing"]:
+        if prev == "usb":
+            await self.usb.stop()
+        if source in ("bluetooth", "youtube", "usb") and prev == "nas" and self.now["playing"]:
             await self._pause_mpd()
         if source == "spotify":
             mine = self.spotify.now if self.spotify is not None and self._spotify_here() else {}
@@ -993,11 +1009,89 @@ class Controller:
             self.now = self._bt_now()
         elif source == "youtube":
             self.now = {**empty_now("youtube"), **(self.youtube.now() or {}), "source": "youtube"}
+        elif source == "usb":
+            self.now = self._usb_now()
         else:
             self.now = empty_now(source) if source != "nas" or prev in ("spotify", "bluetooth") else {**self.now, "source": "nas"}
         self.save_state()
+        if source == "usb":
+            await self._usb_start(device)
         self.changed()
         self.queue_changed(source)
+        self.usb.sync_monitor()
+
+    # ---- USB inputs (backend/usb.py)
+    async def _usb_start(self, device: str | None) -> None:
+        try:
+            await self.usb.start(device)
+        except usbin_mod.UsbInError as e:                  # stays the source, NOW shows the reason (state.usb.error)
+            log.warning("USB input did not start: %s", e)
+        self._usb_changed()
+
+    def _usb_now(self) -> dict:
+        """`now` for source usb: the card in use as the artist line (the level and the error come from state.usb)."""
+        st = self.usb.state()
+        return {**empty_now("usb"), "title": ("USB · " + st["name"]).upper() if st["name"] else "USB", "artist": "", "device": st["name"],
+                "playing": st["state"] == "running"}
+
+    def _usb_changed(self) -> None:
+        """UsbIn's on-change (sync): keep `now` in step while a USB input is the source, push the new state."""
+        if self.now["source"] == "usb":
+            was = self.now["playing"]
+            self.now = self._usb_now()
+            if self.now["playing"] != was:
+                try:
+                    self._spawn(self._update_playing())
+                except RuntimeError:
+                    pass
+        self.changed()
+
+    async def _usb_auto(self, device: str) -> None:
+        """Auto-switch: a signal appeared on this input while nothing else plays."""
+        if self.now["source"] != "usb" and not self.is_playing():
+            log.info("USB input %s: signal on the input, switching", device)
+            await self._select_source("usb", device)
+
+    async def _usb_cmd(self, cmd: str, a: dict) -> Any:
+        """usb.play {device} | usb.set_input {device, trim_db?, auto_switch?}."""
+        did = a.get("device")
+        if not isinstance(did, str) or did not in {c["id"] for c in self.usb.state()["inputs"]} | set(self.cfg["usb"]["inputs"]):
+            raise CommandError("NO SUCH USB INPUT")
+        if cmd == "usb.play":
+            if not any(c["id"] == did for c in self.usb.state()["inputs"]):
+                raise CommandError("INPUT NOT AVAILABLE")
+            await self.activity()
+            await self._select_source("usb", did)
+            return None
+        cur = {**self.usb.input_cfg(did)}
+        for k in ("trim_db", "auto_switch"):
+            if k in a:
+                cur[k] = a[k]
+        if isinstance(cur["trim_db"], int) and not isinstance(cur["trim_db"], bool):
+            cur["trim_db"] = float(cur["trim_db"])
+        inputs = {**self.cfg["usb"]["inputs"], did: cur}
+        try:
+            settings.stage_value(self._user, "usb.inputs", inputs, origin="cli")
+        except settings.SettingsError as e:
+            raise CommandError(str(e)) from e
+        await self.after_setting("usb.inputs")
+        return {"device": did, **cur}
+
+    def _rc_changed(self) -> None:
+        """Room correction changed (its step too): a USB input's auto-switch meter must not hold a card the wizard now needs."""
+        try:
+            self.usb.sync_monitor()
+        except RuntimeError:                                  # no running loop (sync callers in tests)
+            pass
+        self.changed()
+
+    def _rc_has_card(self, card) -> bool:
+        """Room correction has this capture card open (its SETUP meter or a sweep records from it)."""
+        rc = self.roomcorr
+        if rc is None or rc.step not in ("setup", "measure"):
+            return False
+        dev = rc._device()
+        return dev is not None and dev["id"] == card.card_id
 
     # ---- YouTube (yt-dlp + mpv, backend/youtube.py)
     def _youtube_changed(self) -> None:
@@ -1502,9 +1596,16 @@ class Controller:
             return await self._bluetooth_cmd(cmd, a)
         if cmd in ("net.scan", "net.connect", "net.forget", "net.disconnect", "net.wifi_enabled", "net.ipconfig"):
             return await self._network_cmd(cmd, a)
+        if cmd in ("usb.play", "usb.set_input"):
+            return await self._usb_cmd(cmd, a)
         if cmd == "source.select":
             if a["source"] not in SOURCES:
                 raise CommandError(f"unknown source {a['source']!r}")
+            if a["source"] == "usb":
+                if not self.usb.state()["available"]:
+                    raise CommandError("NO USB AUDIO INPUTS")
+                await self._select_source("usb", a.get("device"))
+                return None
             await self._select_source(a["source"])
             return None
         if cmd == "settings.set":
@@ -1547,6 +1648,8 @@ class Controller:
             if self.roomcorr is None:
                 raise CommandError("ROOM CORRECTION NOT AVAILABLE")
             await self.activity()
+            if cmd == "rc.start" and self.usb.active:
+                raise CommandError("A USB INPUT IS PLAYING: SELECT ANOTHER SOURCE FIRST")
             try:
                 return await self.roomcorr.command(cmd[3:], a)
             except rc_mod.RcError as e:
@@ -2042,6 +2145,10 @@ class Controller:
         self._refresh_cfg()
         if key in ("dsp.bands", "dsp.bass_db", "dsp.treble_db"):
             self._sync_preset_name()
+        if key == "usb.inputs":
+            await self.usb.inputs_changed()
+        elif key.startswith("usb."):
+            await self.usb.settings_changed(key)
         if key == "bluetooth.device_name" and self.bluetooth is not None:
             await self.bluetooth.apply_settings()                  # the adapter alias changes live
         if key.startswith("display."):

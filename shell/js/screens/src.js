@@ -5,10 +5,11 @@ import { btConnected, bluetoothSettings } from './bluetooth.js';
 import { spotifySettings } from './spotify_settings.js';
 import { youtubeSettings } from './youtube_settings.js';
 import { createNas, nasSummary, nasServers } from './nas.js';
+import { usbList, usbSettings, usbSummary, usbSig, usbInputs, NO_INPUTS } from './usb.js';
 
 const SOURCES = [
   ['nas', 'NAS LIBRARY', 'MPD'], ['spotify', 'SPOTIFY', 'CONNECT'],
-  ['bluetooth', 'BLUETOOTH', 'A2DP SINK'], ['youtube', 'YOUTUBE', 'MPV · COLOR VIDEO'],
+  ['bluetooth', 'BLUETOOTH', 'A2DP SINK'], ['youtube', 'YOUTUBE', 'MPV · COLOR VIDEO'], ['usb', 'USB', 'CAPTURE CARDS'],
 ];
 // What is wrong with the Spotify engine (Soloist), if anything: shown instead of "CONNECT" on the SPOTIFY row.
 export function spotifyHint(s) {
@@ -17,8 +18,9 @@ export function spotifyHint(s) {
   if (s?.services?.spotify_paired === false) return `PAIR: CHOOSE '${String(name).toUpperCase()}' IN A SPOTIFY APP ONCE`;
   return null;
 }
-const EDIT = { nas: 'NAS', spotify: 'SPOTIFY', bluetooth: 'BLUETOOTH', youtube: 'YOUTUBE' };     // sources with their own settings: an EDIT button in the row opens SRC / <name> SETTINGS
-const SETTINGS = { spotify: spotifySettings, bluetooth: bluetoothSettings, youtube: youtubeSettings };
+const EDIT = { nas: 'NAS', spotify: 'SPOTIFY', bluetooth: 'BLUETOOTH', youtube: 'YOUTUBE', usb: 'USB' };     // sources with their own settings: an EDIT button in the row opens SRC / <name> SETTINGS
+const SETTINGS = { spotify: spotifySettings, bluetooth: bluetoothSettings, youtube: youtubeSettings, usb: usbList, 'usb:edit': usbSettings };
+const EDIT_SUB = { usb: 'usb:edit' };               // the USB row opens the input list; its EDIT button the per-input settings
 export function createSrc(ctx, route) {
   const nasScreen = createNas(ctx, route);
   const isNas = () => route.sub === 'nas' || route.sub === 'nas:+';
@@ -28,31 +30,34 @@ export function createSrc(ctx, route) {
     sheetOpen: () => nasScreen.sheetOpen(),
     // the settings sub-screens re-render live: they depend on the settings values, the Spotify account/engine, the services and Bluetooth
     sig: () => JSON.stringify([route.sub, store.state?.now.source, spotifyHint(store.state), store.state?.bluetooth?.available, store.state?.youtube?.available, store.state?.bluetooth?.pairing?.active, btConnected(store.state)?.name,
-      route.sub && !isNas() ? [store.settings?.values, store.state?.spotify, store.state?.services, store.state?.bluetooth, store.state?.youtube] : null, store.state?.nas?.servers?.length, isNas() ? nasScreen.sig() : null, nasSummary(store.state)]),
+      route.sub && !isNas() ? [store.settings?.values, store.state?.spotify, store.state?.services, store.state?.bluetooth, store.state?.youtube] : null, store.state?.nas?.servers?.length, isNas() ? nasScreen.sig() : null, nasSummary(store.state), route.sub && route.sub.startsWith('usb') ? store.settings?.values?.usb : null, usbSig(store.state)]),
     build(items) {
       if (isNas()) return nasScreen.build(items);
       if (SETTINGS[route.sub]) return SETTINGS[route.sub](ctx, items);
       const cur = store.state?.now.source, hint = spotifyHint(store.state);
       return h('div', { class: 'src stack' }, SOURCES.map(([id, name, sub0]) => {
         const nas = id === 'nas', nasOff = nas && !nasServers(store.state).length;      // NAS: enabled once a server is configured (EDIT adds one)
+        const usb = id === 'usb', usbOff = usb && !usbInputs(store.state).length;        // USB: greyed while no capture card is connected
         const bt = store.state?.bluetooth;
-        const sub = id === 'youtube' && store.state?.youtube?.available === false ? 'YT-DLP / MPV MISSING' : id === 'spotify' && hint ? hint : id === 'bluetooth' ? (!bt?.available ? 'NOT AVAILABLE' : btConnected(store.state) ? 'CONNECTED: ' + String(btConnected(store.state).name).toUpperCase() : bt.pairing?.active ? 'PAIRING...' : sub0) : sub0;
+        const sub = usb ? usbSummary(store.state) : id === 'youtube' && store.state?.youtube?.available === false ? 'YT-DLP / MPV MISSING' : id === 'spotify' && hint ? hint : id === 'bluetooth' ? (!bt?.available ? 'NOT AVAILABLE' : btConnected(store.state) ? 'CONNECTED: ' + String(btConnected(store.state).name).toUpperCase() : bt.pairing?.active ? 'PAIRING...' : sub0) : sub0;
         const pick = () => {
           if (nasOff) return ctx.note('NAS NOT CONFIGURED · TAP EDIT TO ADD A SERVER');
+          if (usbOff) return ctx.note(NO_INPUTS);
+          if (usb) return ctx.go('src', 'usb');                       // USB: pick the input in the list (it selects the source when played)
           ctx.cmd('source.select', { source: id }).catch(() => {});
           if (id === 'spotify') ctx.browse.openRoot('spotify');       // SPOTIFY: select the source and browse the library
           if (id === 'nas') ctx.browse.openRoot('nas');               // NAS: select the source and browse the servers
           if (id === 'youtube') ctx.browse.openRoot('youtube');       // YOUTUBE: select the source and open the search
           if (id === 'bluetooth') ctx.go('bt');                       // BLUETOOTH: select the source, then pair / manage phones
         };
-        const active = id === cur && !nasOff;
+        const active = id === cur && !nasOff && !usbOff;
         // .srow carries the row border (and the amber fill when active); the source button fills it, EDIT sits at its right edge
-        const row = h('button', { class: 'row' + (nasOff ? ' d nas' : '') + (id === 'spotify' && hint ? ' warn' : ''), onclick: pick },
+        const row = h('button', { class: 'row' + (nasOff || usbOff ? ' d nas' : '') + (id === 'spotify' && hint ? ' warn' : ''), onclick: pick },
           h('span', {}, (active ? '> ' : '  ') + name), h('small', {}, nas ? nasSummary(store.state) : sub));
         items.push({ el: row, kind: 'press', activate: pick });
         const box = h('div', { class: 'srow' + (active ? ' on' : '') }, row);
         if (EDIT[id]) {
-          const edit = () => ctx.go('src', id);
+          const edit = () => ctx.go('src', EDIT_SUB[id] || id);
           const eb = h('button', { class: 'edit', onclick: edit, 'aria-label': EDIT[id] + ' SETTINGS' }, 'EDIT');
           items.push({ el: eb, kind: 'press', activate: edit });
           box.append(eb);

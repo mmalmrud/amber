@@ -48,6 +48,7 @@ const SCHEMA = {
   'room_correction.mic_device': { type: 'string', label: 'Measurement microphone', ui: true, apply: 'live' },
   'room_correction.cal_file': { type: 'string', label: 'Microphone calibration file', ui: true, apply: 'live' },
   'youtube.default_mode': E(['video', 'audio'], 'YouTube default mode'), 'youtube.max_height': E([480, 540, 720], 'YouTube max resolution', { unit: 'p' }),
+  'usb.auto_threshold_db': N(-70, -10, 1, 'dBFS', 'USB input signal threshold'), 'usb.auto_hold_s': N(1, 30, 1, 's', 'USB input signal hold time'),
   'system.auto_update': { type: 'bool', label: 'Automatic updates', ui: true, apply: 'live' },
   // outputs (schema 3): objects {device, channels, trim_db, delay_ms, mute}; vu, extra_enabled, bridge_latency_ms, multi_device and the registry are not editable (ui:false)
   devices: { type: 'object', check: 'devices', ui: false, apply: 'live', label: 'Audio device registry' },
@@ -94,6 +95,7 @@ const VALUES = {
   hardware: { dac_present: false },
   bluetooth: { enabled: true, device_name: 'Amber', pair_window_s: 120, auto_source: true, absolute_volume: true },
   youtube: { default_mode: 'video', max_height: 720 },
+  usb: { inputs: {}, auto_threshold_db: -45, auto_hold_s: 3 },
   system: { auto_update: false },
   room_correction: { enabled: true, target: 'flat', max_boost_db: 3, min_hz: 25, max_hz: 300, positions: 3, sweep_db: -20, mic_device: '', cal_file: '' },
   outputs: { mains: outObj(PRIMARY, [0, 1]), vu: outObj(PRIMARY, [2, 3]), sub: outObj(PRIMARY, [4, 5]), headphones: outObj(PRIMARY, [6, 7]),
@@ -279,6 +281,7 @@ export function createMock(store) {
     bluetooth: { available: true, pairing: { active: false, until: null }, connected: false, playing: false,
       devices: [{ addr: 'AA:BB:CC:00:11:22', name: 'Mock Phone', paired: true, connected: false, trusted: true }, { addr: 'AA:BB:CC:33:44:55', name: 'Kitchen Tablet With A Rather Long Name', paired: true, connected: false, trusted: true }] },
     nas: { servers: [], scanning: false, discovering: false, discovered: [] }, youtube: { available: true, running: false, video: false, video_hidden: false },
+    usb: { available: false, state: 'idle', error: null, device: null, name: null, level_db: null, inputs: [] },
     update: { status: 'idle', current: 'a44826f', current_date: '2026-12-09', available: null, behind: 0, last_checked: null, error: null },
     // ?net=off: no NetworkManager, ?net=eth: Ethernet only, ?net=none: nothing connected
     network: null,
@@ -315,7 +318,7 @@ export function createMock(store) {
   }
   function pos() { return st.now.position + (st.now.playing ? nowS() - st.now.updated_at : 0); }
   function sync(pushOnly) { if (!pushOnly) { st.now.position = Math.min(pos(), st.now.duration); } st.now.updated_at = nowS(); push(); }
-  const push = () => store.setState(structuredClone(st));
+  const push = () => { if (st.now.source !== 'usb' && st.usb.state === 'running') Object.assign(st.usb, { state: 'idle', level_db: null }); store.setState(structuredClone(st)); };
   const pushSettings = () => store.setSettings(structuredClone(settings));
   const vol = () => store.event('volume', { db: st.volume.db });
   const setPath = (key, v) => { let o = settings.values; const p = key.split('.'); for (const k of p.slice(0, -1)) o = o[k] ??= {}; o[p.at(-1)] = v; };
@@ -323,6 +326,24 @@ export function createMock(store) {
   const params = new URLSearchParams(location.search);
   if (params.get('source') === 'spotify') st.now.source = 'spotify';
   // ?source=bluetooth: a phone is connected and playing (AVRCP metadata, no cover). &bt=none: nothing paired is connected, &bt=off: no adapter.
+  // USB inputs (backend/usbin.py): ?usb=none (no capture card), ?usb=two (a second card), ?usb=busy (the second is held by room correction).
+  // window.amberMock.dev.usbCalls records the commands; usbUnplug() removes the playing card as a hot-unplug does.
+  const usbMode = params.get('usb'), USB_ID = 'usb:08bb:2902@usb1/1-2', USB_ID2 = 'usb:0d8c:0014@usb1/1-3';
+  const usbIn = (id, name, state) => ({ id, name, state, trim_db: 0, auto_switch: false });
+  const usbRefresh = () => { const u = st.usb; u.available = u.inputs.length > 0; const p = u.inputs.find(i => i.state === 'playing'); Object.assign(u, { device: p?.id || null, name: p?.name || null }); };
+  if (usbMode !== 'none') st.usb.inputs = [usbIn(USB_ID, 'USB Audio CODEC', 'available'), ...(usbMode === 'two' || usbMode === 'busy' ? [usbIn(USB_ID2, 'USB PnP Sound Device', usbMode === 'busy' ? 'busy' : 'available')] : [])];
+  usbRefresh();
+  let usbTimer = 0;
+  const usbPlay = id => {
+    const i = st.usb.inputs.find(x => x.id === id) || st.usb.inputs.find(x => x.state !== 'busy');
+    if (!i || i.state === 'busy') throw new Error('INPUT NOT AVAILABLE');
+    st.usb.inputs.forEach(x => { if (x.state === 'playing') x.state = 'available'; });
+    i.state = 'playing'; Object.assign(st.usb, { state: 'running', error: null }); usbRefresh();
+    Object.assign(st.now, { source: 'usb', title: 'USB · ' + i.name.toUpperCase(), artist: '', album: '', duration: 0, position: 0, playing: true, cover_url: null, device: i.name });
+    clearInterval(usbTimer); let t = 0;
+    usbTimer = setInterval(() => { if (st.usb.state !== 'running') return clearInterval(usbTimer); t += 0.4; st.usb.level_db = Math.round((-24 + 14 * Math.sin(t) + i.trim_db) * 10) / 10; push(); }, 400);
+    st.usb.level_db = -24 + i.trim_db;
+  };
   const btMode = params.get('bt');
   const btSync = () => { const b = st.bluetooth; b.connected = b.devices.some(d => d.connected); st.services.bluetooth = b.available; if (!b.connected) b.playing = false; };
   function btNow() {
@@ -360,7 +381,7 @@ export function createMock(store) {
     return { source: 'spotify', current: cur, previous: [], upcoming: up, capabilities: CAPS.spotify, context: { uri: q.contextUri, name: q.contextName } };
   }
   const pushQueue = src => store.setQueue(queuePayload(src));
-  const dev = { favs: favLoad(), favCalls: [], netCalls: [], unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [], rcCalls: [] };
+  const dev = { usbCalls: [], favs: favLoad(), favCalls: [], netCalls: [], unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [], rcCalls: [] };
   let btTimer = 0;
   const NETS = { 'Mock Home': [82, 'WPA2', 'mockpassword'], 'Neighbour': [45, 'WPA2', 'neighbourpw'], 'Cafe Guest': [30, '', ''], 'Far Away': [12, 'WPA1 WPA2', 'farawaypw'] };
   const netIp = { wifi: { method: 'dhcp', ip: '192.168.1.50', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] }, ethernet: { method: 'dhcp', ip: '192.168.1.60', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] } };
@@ -588,7 +609,7 @@ export function createMock(store) {
     'transport.play': () => { st.now.playing = true; sync(); }, 'transport.pause': () => { st.now.playing = false; sync(); },
     'transport.next': () => { if (st.now.source === 'bluetooth') return; loadTrack(ti + 1); st.now.playing = true; sync(true); },
     'transport.prev': () => { if (st.now.source === 'bluetooth') return; loadTrack(ti - 1); st.now.playing = true; sync(true); },
-    'source.select': a => { if (a.source === 'bluetooth') btNow(); else { if (st.now.source === 'bluetooth') Object.assign(st.now, { device: undefined, title: '', artist: '', album: '', duration: 0, playing: false }); st.now.source = a.source; } push(); pushQueue(a.source); },
+    'source.select': a => { if (a.source === 'usb') { if (!st.usb.available) throw new Error('NO USB AUDIO INPUTS'); dev.usbCalls.push({ cmd: 'select', ...a }); usbPlay(a.device); } else if (a.source === 'bluetooth') btNow(); else { if (st.now.source === 'bluetooth' || st.now.source === 'usb') Object.assign(st.now, { device: undefined, title: '', artist: '', album: '', duration: 0, playing: false }); st.now.source = a.source; } push(); pushQueue(a.source); },
     'bt.pair_start': a => {
       if (!st.bluetooth.available) throw new Error('BLUETOOTH NOT AVAILABLE');
       dev.btCalls.push({ cmd: 'pair_start', ...a });
@@ -597,6 +618,14 @@ export function createMock(store) {
       st.bluetooth.pairing = { active: true, until: nowS() + secs }; push(); return { until: st.bluetooth.pairing.until };
     },
     'bt.pair_cancel': () => { dev.btCalls.push({ cmd: 'pair_cancel' }); btPairEnd(); },
+    'usb.play': a => { dev.usbCalls.push({ cmd: 'play', ...a }); if (!st.usb.inputs.some(i => i.id === a.device)) throw new Error('NO SUCH USB INPUT'); usbPlay(a.device); push(); },
+    'usb.set_input': a => {
+      dev.usbCalls.push({ cmd: 'set_input', ...a }); const i = st.usb.inputs.find(x => x.id === a.device); if (!i) throw new Error('NO SUCH USB INPUT');
+      if ('trim_db' in a) { if (!(a.trim_db >= -12 && a.trim_db <= 12)) throw new Error('trim_db must be a number in -12..12'); i.trim_db = +a.trim_db; }
+      if ('auto_switch' in a) i.auto_switch = !!a.auto_switch;
+      setPath('usb.inputs', Object.fromEntries(st.usb.inputs.filter(x => x.trim_db || x.auto_switch).map(x => [x.id, { trim_db: x.trim_db, auto_switch: x.auto_switch }]))); pushSettings(); push();
+      return { device: i.id, trim_db: i.trim_db, auto_switch: i.auto_switch };
+    },
     'bt.forget': a => { dev.btCalls.push({ cmd: 'forget', ...a }); const b = st.bluetooth; b.devices = b.devices.filter(d => d.addr !== a.addr); btSync(); if (st.now.source === 'bluetooth') btNow(); push(); },
     'bt.connect': a => { dev.btCalls.push({ cmd: 'connect', ...a }); const d = st.bluetooth.devices.find(x => x.addr === a.addr); if (!d) throw new Error('COULD NOT CONNECT'); d.connected = true; btSync(); if (st.now.source === 'bluetooth') btNow(); push(); },
     'bt.disconnect': a => { dev.btCalls.push({ cmd: 'disconnect', ...a }); const d = st.bluetooth.devices.find(x => x.addr === a.addr); if (!d) throw new Error('COULD NOT DISCONNECT'); d.connected = false; btSync(); if (st.now.source === 'bluetooth') btNow(); push(); },
@@ -781,14 +810,19 @@ export function createMock(store) {
     else if (e.key === 'w') { st.display.power = 'on'; push(); }
   });
 
-  window.amberMock = { handlers, queue: mq, pushQueue, event: (n, d) => store.event(n, d), dev, state: st, settings, push, pushSettings, setHeadphones, loadTrack: i => { loadTrack(i); sync(true); }, grabbed: () => grabbed };
+  const usbUnplug = () => {
+    const p = st.usb.inputs.find(i => i.state === 'playing'); st.usb.inputs = [];
+    if (p) { Object.assign(st.usb, { state: 'error', error: p.name.toUpperCase() + ' UNPLUGGED', level_db: null }); st.now.playing = false; st.now.device = null; }
+    usbRefresh(); push();
+  };
+  window.amberMock = { usbUnplug, handlers, queue: mq, pushQueue, event: (n, d) => store.event(n, d), dev, state: st, settings, push, pushSettings, setHeadphones, loadTrack: i => { loadTrack(i); sync(true); }, grabbed: () => grabbed };
   return {
     onopen: null,
     start() {
       rcState(); loadTrack(0); st.now.position = 100; st.now.updated_at = nowS();
       if (params.get('source') === 'bluetooth') { btNow(); st.now.position = 42; }
       store.setConnected(true); pushSettings(); push();
-      timer = setInterval(() => { if (st.now.source !== 'bluetooth' && st.now.playing && pos() >= st.now.duration) { loadTrack(ti + 1); sync(true); } }, 500);
+      timer = setInterval(() => { if (st.now.source !== 'bluetooth' && st.now.source !== 'usb' && st.now.playing && pos() >= st.now.duration) { loadTrack(ti + 1); sync(true); } }, 500);
     },
     cmd(name, args = {}) {
       const f = handlers[name]; if (!f) return Promise.reject(new Error('unknown cmd ' + name));
