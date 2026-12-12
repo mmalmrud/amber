@@ -20,9 +20,9 @@ export function createQueue(ctx) {
   const api = { build, update, sig: () => 'que', back, sheetOpen: () => !!sheet };
 
   const source = () => store.state?.now?.source || 'nas';
-  const toast = t => ctx.toast(t);
+  const say = t => ctx.note(t);
 
-  const mode = (cmd, args) => ctx.cmd(cmd, args).catch(e => toast('ERR ' + String(e.message || e).toUpperCase().slice(0, 50)));
+  const mode = (cmd, args) => ctx.cmd(cmd, args).catch(e => say('ERR ' + String(e.message || e).toUpperCase().slice(0, 50)));
 
   function back() {
     if (sheet) return closeSheet();
@@ -162,13 +162,13 @@ export function createQueue(ctx) {
     closeSheet();
     try {
       await ctx.cmd(act.cmd, { source: source(), ...act.args });
-      if (act.go) { toast('PLAYING'); ctx.go('now'); }
-    } catch (e) { toast('ERR ' + String(e.message || e).toUpperCase().slice(0, 50)); }
+      if (act.go) ctx.go('now');
+    } catch (e) { say('ERR ' + String(e.message || e).toUpperCase().slice(0, 50)); }
   }
   function openSheet(it, q) {
     if (sheet) return;
     const acts = actionsFor(it, q);
-    if (!acts.length) return toast(HINT[source()] || 'NO ACTIONS FOR THIS TRACK');
+    if (!acts.length) return say(HINT[source()] || 'NO ACTIONS FOR THIS TRACK');
     showSheet(it.name, acts);
   }
   function confirmClear() { if (!sheet) showSheet('CLEAR THE WHOLE QUEUE?', [{ label: 'CLEAR QUEUE', cmd: 'queue.clear', args: {} }]); }

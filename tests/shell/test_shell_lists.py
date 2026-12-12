@@ -129,11 +129,11 @@ def test_track_tap_then_drag_keeps_thumb_under_the_finger(page):
     page.mouse.up()
 
 
-def test_reverse_cap_toasts_and_clears_the_preference(page):
+def test_reverse_cap_notes_and_clears_the_preference(page):
     page.evaluate("window.amberMock.dev.huge = true")
     open_saved_tracks(page)
     page.click(".brev")
-    page.wait_for_function("document.querySelector('#toast').textContent.includes('TOO LONG')")
+    page.wait_for_function("document.querySelector('#note').textContent.includes('TOO LONG')")
     assert page.evaluate("localStorage.getItem('amber.reverse')") in ("{}", None)
     assert page.locator(".brev.on").count() == 0
     assert page.locator(".blist .brow.br-t .nm").first.inner_text() == names(page)[0]

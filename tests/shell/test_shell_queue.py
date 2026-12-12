@@ -89,23 +89,21 @@ def test_four_tabs_at_128_px_and_the_status_line_fits(page):
     assert page.evaluate(fits)                                              # headphones + volume + CLIP
     page.evaluate("async () => (await import('/js/store.js')).store.setConnected(false)")
     page.wait_for_selector("#st-link:not([hidden])")
-    assert page.evaluate(fits) and page.locator("#st-out").is_hidden()      # NO LINK hides the (stale) output text
+    assert page.evaluate(fits) and page.locator("#st-out").is_hidden()      # NO LINK hides the (stale) status text
     page.evaluate("() => { const m = window.amberMock; m.state.services.camilladsp = false; m.push(); }")
     page.wait_for_selector("#st-dsp:not([hidden])")
     assert page.evaluate(fits) and page.locator("#st-dsp").is_visible()     # all three at once: NO LINK, CLIP, DSP OFFLINE
     shot(page, "tabs-4")
     page.evaluate("async () => (await import('/js/store.js')).store.setConnected(true)")
-    page.evaluate("""() => { const m = window.amberMock; m.state.services.camilladsp = true; m.setHeadphones(false);
-      m.state.output.label = 'STEREO + LIVING ROOM USB + KITCHEN'; m.state.volume.db = -42.5;
-      m.state.dsp.clipped = true; m.push(); }""")
-    page.wait_for_function("() => document.getElementById('st-vol').textContent === ' · VOL -42.5 dB' && !document.getElementById('st-clip').hidden")
-    assert page.evaluate(fits)                                              # a long output label + CLIP: nothing spills
-    lab, vol, clip, st = box("#st-label"), box("#st-vol"), box("#st-clip"), box("#status")
-    assert page.evaluate("() => { const e = document.getElementById('st-vol'); return e.scrollWidth <= e.clientWidth; }")
-    assert vol["x"] + vol["width"] <= st["x"] + st["width"] + 0.5           # the volume is whole and inside the status area
+    page.evaluate("""() => { const m = window.amberMock; m.state.services.camilladsp = true; m.state.dsp.clipped = true;
+      m.state.bluetooth.devices = [{ addr: 'AA', name: 'Living Room Bluetooth Speaker With A Long Name', connected: true }]; m.push(); }""")
+    page.wait_for_function("() => !document.getElementById('st-bt').hidden && !document.getElementById('st-clip').hidden")
+    assert page.evaluate(fits)                                              # a long device name + CLIP: nothing spills
+    bt, play, clip, st = box("#st-bt"), box("#st-play"), box("#st-clip"), box("#status")
+    assert play["x"] + play["width"] <= st["x"] + st["width"] + 0.5         # the play state is whole and inside the status area
     assert clip["x"] + clip["width"] <= st["x"] + st["width"] + 0.5
-    assert page.evaluate("() => { const e = document.getElementById('st-label'); return e.scrollWidth > e.clientWidth; }")  # the label gave way
-    shot(page, "tabs-long-label")
+    assert page.evaluate("() => { const e = document.getElementById('st-bt'); return e.scrollWidth > e.clientWidth; }")  # the device name gave way
+    shot(page, "tabs-long-device")
     page.click("[data-tab=sys]")
     page.wait_for_function("() => Math.abs(document.getElementById('tabhl').getBoundingClientRect().x - document.querySelector('[data-tab=sys]').getBoundingClientRect().x) < 2")
     hl = page.locator("#tabhl").bounding_box()
@@ -170,7 +168,7 @@ def test_tap_context_row_offers_only_jump_and_queued_row_offers_nothing(page):
     open_queue(page)
     page.locator(".qrow[data-origin=queue]").first.click()
     page.wait_for_timeout(150)
-    assert page.locator(".sheet").count() == 0 and "SPOTIFY APP" in page.inner_text("#toast")
+    assert page.locator(".sheet").count() == 0 and "SPOTIFY APP" in page.inner_text("#note")
     page.locator(".qrow[data-origin=autoplay]").first.click()
     assert page.locator(".sheet").count() == 0
     row = page.locator(".qrow[data-origin=context]").nth(1)
@@ -239,7 +237,7 @@ def test_youtube_queue_empty_state(page):
     assert "QUEUE IS EMPTY" in page.locator(".qempty").inner_text()
 
 
-def test_view_queue_toast_after_browse_action(page):
+def test_queue_note_after_browse_action_and_queue_via_now(page):
     page.click("[data-tab=src]")
     page.get_by_text("SPOTIFY").first.click()
     page.wait_for_selector(".brow")
@@ -249,22 +247,22 @@ def test_view_queue_toast_after_browse_action(page):
     page.wait_for_selector(".bdetail")
     page.locator(".brow.br-t").nth(2).click()
     page.get_by_text("PLAY NEXT").click()
-    page.wait_for_selector("#toast.show")
-    assert page.inner_text("#toast").startswith("PLAYING NEXT")
-    assert page.locator("#toast .tbtn").evaluate("b => b.offsetHeight") >= 64
-    shot(page, "toast-view-queue")
-    page.get_by_text("VIEW QUEUE").click()
+    page.wait_for_selector("#note:not([hidden])")
+    assert page.inner_text("#note").startswith("PLAYING NEXT") and page.locator("#note button").count() == 0
+    shot(page, "note-after-browse")
+    page.locator(".brow.br-t").nth(3).click()
+    page.get_by_text("ADD TO QUEUE").click()
+    assert "ADDED TO QUEUE" in page.inner_text("#note")
+    page.click("[data-tab=now]")
+    page.get_by_text("QUEUE", exact=True).click()
     page.wait_for_selector(".qcur")
     page.wait_for_timeout(350)
     assert page.locator(".tab.active").all_inner_texts() == ["NOW"]       # the queue belongs to NOW, from any tab
-    assert page.locator(".qrow[data-origin=queue]").count() == 4            # the new track is under QUEUED BY YOU
+    assert page.locator(".qrow[data-origin=queue]").count() == 5            # the new tracks is under QUEUED BY YOU
     page.locator(".qrow[data-origin=queue]").last.locator(".nm").inner_text()
-    page.locator(".qback").click()                                         # BACK returns to the browser where we came from
-    page.wait_for_selector(".bdetail")
-    assert page.locator(".tab.active").all_inner_texts() == ["SRC"]
-    page.locator(".brow.br-t").nth(3).click()
-    page.get_by_text("ADD TO QUEUE").click()
-    assert "ADDED TO QUEUE" in page.inner_text("#toast") and page.locator("#toast .tbtn").inner_text() == "VIEW QUEUE"
+    page.locator(".qback").click()                                         # opened from NOW: BACK returns to NOW
+    page.wait_for_selector(".now")
+    assert page.locator(".tab.active").all_inner_texts() == ["NOW"]
     assert page.errors == []
 
 

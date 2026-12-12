@@ -28,7 +28,7 @@ export function statusText(u) {
 }
 
 export function createUpdate(ctx, route) {
-  const fail = e => ctx.toast('ERR ' + String(e.message || e).toUpperCase().slice(0, 50));
+  const fail = e => ctx.note('ERR ' + String(e.message || e).toUpperCase().slice(0, 50));
   const sig = () => JSON.stringify([route.sub, U(), store.settings.values?.system]);
 
   function button(items, label, act, { disabled = false, cls = '', id } = {}) {
@@ -50,13 +50,13 @@ export function createUpdate(ctx, route) {
     switch (route.sub) {
       case 'update:now':
         return confirmPage(items, 'UPDATE NOW?', 'PLAYBACK STOPS WHILE IT INSTALLS AND THE PANEL RELOADS', 'UPDATE',
-          () => ctx.cmd('update.apply', {}).then(() => ctx.toast('UPDATING...')).catch(fail));
+          () => ctx.cmd('update.apply', {}).catch(fail));
       case 'update:reboot':
         return confirmPage(items, 'REBOOT?', 'AUDIO STOPS AND THE STREAMER RESTARTS (ABOUT A MINUTE)', 'REBOOT',
-          () => { ctx.cmd('system.reboot', {}).catch(() => {}); ctx.toast('REBOOTING...'); });
+          () => { ctx.cmd('system.reboot', {}).catch(() => {}); });
       case 'update:restart':
         return confirmPage(items, 'RESTART BACKEND?', 'PLAYBACK STOPS BRIEFLY AND THE PANEL RECONNECTS', 'RESTART',
-          () => { ctx.cmd('system.restart', {}).catch(() => {}); ctx.toast('RESTARTING BACKEND...'); });
+          () => { ctx.cmd('system.restart', {}).catch(() => {}); });
       default: break;
     }
     const row = (a, b) => h('div', { class: 'row' }, h('span', {}, a), h('span', { class: 'd', style: 'padding-right:16px' }, b));

@@ -130,8 +130,8 @@ async def test_rejected_config_is_reported_once_and_keeps_connection(ctrl):
     await ctrl.apply_dsp()
     await ctrl.apply_dsp()
     assert cam.connected and cam.config is old
-    toasts = [m for m in ctrl.client.ws.sent if m["type"] == "event" and m["name"] == "toast"]
-    assert len([t for t in toasts if "REJECTED" in t["data"]["text"]]) == 1
+    notices = [m for m in ctrl.client.ws.sent if m["type"] == "event" and m["name"] == "notice"]
+    assert len([t for t in notices if "REJECTED" in t["data"]["text"]]) == 1
     cam.reject_configs = False                                # a good config later is applied normally
     await ctrl.apply_dsp()
     assert cam.config is not old

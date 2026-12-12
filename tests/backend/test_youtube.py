@@ -742,15 +742,13 @@ async def test_youtube_stop_command_and_crash_focus_the_shell(ctrl, rig):
 async def stall_rig(rig):
     t = [100.0]
     rig.clock = lambda: t[0]
-    toasts = []
-    rig.on_error = toasts.append
     await rig.play(f"youtube:video:{A}", "now", audio=True)
     await rig.play(f"youtube:video:{B}", "queue", audio=True)
     rig.fake.emit("pause", False)
     rig.fake.emit("time-pos", 10.0)
     await settle()
     rig.fake.cmds.clear()
-    return t, toasts
+    return t, []
 
 
 def reloads(rig):
@@ -758,7 +756,7 @@ def reloads(rig):
 
 
 async def test_frozen_time_pos_reloads_the_entry_at_the_saved_position(rig):
-    t, toasts = await stall_rig(rig)
+    t, _ = await stall_rig(rig)
     t[0] = 105
     await rig._check_stall()
     assert reloads(rig) == []                                           # not long enough yet
@@ -770,32 +768,32 @@ async def test_frozen_time_pos_reloads_the_entry_at_the_saved_position(rig):
     assert len(rig.fake.playlist) == 2                                  # the queue is untouched
 
 
-async def test_two_reloads_then_stream_stalled_state_and_toast(rig):
-    t, toasts = await stall_rig(rig)
+async def test_two_reloads_then_stream_stalled_in_state(rig):
+    t, _ = await stall_rig(rig)
     for step in (109, 118):
         t[0] = step
         await rig._check_stall()
         await settle()
-    assert len(reloads(rig)) == 2 and toasts == [] and rig.state()["error"] is None
+    assert len(reloads(rig)) == 2 and rig.state()["error"] is None
     t[0] = 127
     await rig._check_stall()
-    assert len(reloads(rig)) == 2 and toasts == ["STREAM STALLED"] and rig.state()["error"] == "STREAM STALLED"
+    assert len(reloads(rig)) == 2 and rig.state()["error"] == "STREAM STALLED"
     assert rig.now()["playing"] is False
     t[0] = 200
     await rig._check_stall()
-    assert toasts == ["STREAM STALLED"] and len(reloads(rig)) == 2        # no loop, no second toast
+    assert len(reloads(rig)) == 2        # no loop
     rig.fake.emit("time-pos", 15.0)                                     # real progress past where it stalled (10 s): the error clears
     await settle()
     assert rig.state()["error"] is None
 
 
 async def test_a_paused_stream_is_not_a_stall(rig):
-    t, toasts = await stall_rig(rig)
+    t, _ = await stall_rig(rig)
     rig.fake.emit("pause", True)
     await settle()
     t[0] = 400
     await rig._check_stall()
-    assert reloads(rig) == [] and toasts == []
+    assert reloads(rig) == []
 
 
 async def test_progress_resets_the_stall_clock(rig):
@@ -824,7 +822,7 @@ async def test_long_pause_reloads_on_resume_short_pause_does_not(rig):
 
 
 async def test_new_play_forgets_earlier_stalls(rig):
-    t, toasts = await stall_rig(rig)
+    t, _ = await stall_rig(rig)
     for step in (109, 118, 127):
         t[0] = step
         await rig._check_stall()
@@ -834,16 +832,16 @@ async def test_new_play_forgets_earlier_stalls(rig):
     assert rig.state()["error"] is None and rig._retries == {}
 
 
-async def test_stall_toast_reaches_the_controller_toast(ctrl, rig):
+async def test_stall_is_reported_in_the_state_not_as_an_event(ctrl, rig):
     t, _ = await stall_rig(rig)
-    rig.on_error = ctrl.toast
+    assert not hasattr(rig, "on_error")
     sent = []
     ctrl.event = lambda name, data=None: sent.append((name, data))
     for step in (109, 118, 127):
         t[0] = step
         await rig._check_stall()
         await settle()
-    assert any("STREAM STALLED" in str(x) for x in sent)
+    assert rig.state()["error"] == "STREAM STALLED" and sent == []
 
 
 def watch_url_of(v):
@@ -851,7 +849,7 @@ def watch_url_of(v):
 
 
 async def test_second_reload_keeps_the_saved_position_when_time_pos_is_unavailable(rig):
-    t, toasts = await stall_rig(rig)
+    t, _ = await stall_rig(rig)
     rig.fake.emit("time-pos", 4000.0)
     await settle()
     rig.fake.cmds.clear()
@@ -870,8 +868,8 @@ async def test_second_reload_keeps_the_saved_position_when_time_pos_is_unavailab
     assert reloads(rig) == [["playlist-play-index", 0]]
 
 
-async def test_stream_stalled_error_and_toast_survive_late_reload_events(rig):
-    t, toasts = await stall_rig(rig)
+async def test_stream_stalled_error_survives_late_reload_events(rig):
+    t, _ = await stall_rig(rig)
     rig.fake.emit("time-pos", 4000.0)
     await settle()
     for _ in range(2):
@@ -880,7 +878,7 @@ async def test_stream_stalled_error_and_toast_survive_late_reload_events(rig):
         await settle()
     t[0] += 9
     await rig._check_stall()                                          # give up
-    assert toasts == ["STREAM STALLED"] and rig.state()["error"] == "STREAM STALLED"
+    assert rig.state()["error"] == "STREAM STALLED"
     rig.fake.emit("time-pos", 0.0)                                    # late first frames of the second reload
     rig.fake.emit("time-pos", 1.0)
     rig.fake.emit("path", None)

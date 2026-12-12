@@ -21,6 +21,8 @@
 .title{font-size:52px;line-height:1.05;margin-top:8px;min-height:55px}
 .artist{font-size:34px;margin-top:4px}
 .album{font-size:26px;color:var(--d);margin-top:4px}
+.errline{font-size:26px;margin-top:8px;border:2px solid var(--a);padding:0 10px;align-self:flex-start;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.errline[hidden]{display:none}
 .cursor{display:inline-block;width:.45em;height:.8em;background:var(--a);margin-left:3px;vertical-align:-.05em;animation:blink 1s steps(1) infinite}
 .cursor.off{display:none}
 .spacer{flex:1}

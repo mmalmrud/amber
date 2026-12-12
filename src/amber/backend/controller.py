@@ -116,7 +116,6 @@ class Controller:
         self.desktop = desktop or MockDesktop()
         self.youtube = youtube or youtube_mod.YoutubeService(lambda: self.cfg, on_change=self._youtube_changed, desktop=self.desktop)
         self.youtube.on_change = self._youtube_changed
-        self.youtube.on_error = self.toast
         self.youtube.on_home, self.youtube.on_stop, self.youtube.on_gone = self.app_home, self.youtube.stop, self._youtube_window_gone
         self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web), "nas": self._nas_provider,
                                  "youtube": youtube_mod.YoutubeProvider(self.youtube)})
@@ -140,14 +139,14 @@ class Controller:
         self._cards: list = []                   # the cards of its last scan
         self.bridges: Any = None                 # bridges.BridgeManager (None: no bridges)
         self._active: set[str] = set()           # extra devices whose output block the main config renders (see _compute_active)
-        self._devices_seen = False               # the first scan only fills the registry, it does not toast
+        self._devices_seen = False               # the first scan only fills the registry, it does not notify
         self.clock = clock
         self.ramp_s, self.throttle_s, self.dsp_min_interval_s = ramp_s, throttle_s, dsp_min_interval_s
         self.persist_delay_s, self.poweroff_step_timeout_s = persist_delay_s, poweroff_step_timeout_s
         self._poweroff = poweroff or self._systemctl_poweroff
         self._reboot = reboot or self._systemctl_reboot
         self._restart = restart or self._signal_restart
-        self.restart_delay_s = 0.5                # the reply and the toast go out before the backend stops
+        self.restart_delay_s = 0.5                # the reply goes out before the backend stops
         self.updates: Any = None                  # updates.UpdateService (set by build(), or None: no updates)
         self.version = version or _git_rev()
         # settings live in memory; settings.json and the generated YAML are written debounced (flush_settings)
@@ -417,7 +416,7 @@ class Controller:
         return self.bridges.status(device) if self.bridges is not None else None
 
     async def on_devices(self, cards: list, added: list, removed: list) -> None:
-        """DeviceWatcher callback. Registers new USB cards as unassigned extras, stamps last_seen, toasts when a device
+        """DeviceWatcher callback. Registers new USB cards as unassigned extras, stamps last_seen, notifies when a device
         that carries outputs (or the primary) goes away. Never touches outputs, the primary entry's card or channels,
         or the running DSP chain: a missing extra only shows up as connected=false (its bridge is the later step)."""
         self._cards = list(cards)
@@ -443,11 +442,11 @@ class Controller:
             if c.id in reg:
                 reg[c.id]["last_seen"] = stamp
                 if c.id in used or reg[c.id]["role"] == "primary":
-                    self.toast(f"{reg[c.id]['name'].upper()} DISCONNECTED")
+                    self.notice(f"{reg[c.id]['name'].upper()} DISCONNECTED")
         if not first:
             for c in added:
                 if c.id in used:
-                    self.toast(f"{reg.get(c.id, {}).get('name', c.name).upper()} CONNECTED")
+                    self.notice(f"{reg.get(c.id, {}).get('name', c.name).upper()} CONNECTED")
         if reg != self.cfg["devices"]:
             try:
                 settings.stage_value(self._user, "devices", reg, origin="cli")
@@ -501,8 +500,10 @@ class Controller:
     def event(self, name: str, data: dict | None = None) -> None:
         self._spawn(self._send_all({"type": "event", "name": name, "data": data or {}}))
 
-    def toast(self, text: str) -> None:
-        self.event("toast", {"text": text})
+    def notice(self, text: str) -> None:
+        """A short global message for the top bar's status area (the shell shows it for a few seconds). Errors that belong to a
+        screen travel in state or in a command reply instead."""
+        self.event("notice", {"text": text})
 
     def _persisted(self) -> dict:
         return {"speakers_db": self.volume.speakers_db, "headphones_db": self.volume.headphones_db,
@@ -565,7 +566,7 @@ class Controller:
                     self._rejected = rendered
                     log.error("CamillaDSP rejected the new config (%s); keeping the previous one",
                               self.camilla.config_error)
-                    self.toast("DSP CONFIG REJECTED")
+                    self.notice("DSP CONFIG REJECTED")
             if ok and (force or restart):
                 await self._sync_bridges(restart=restart)  # the legs were reopened: every bridge restarts behind them, still muted
             if force or restart:
@@ -755,7 +756,7 @@ class Controller:
                 await self.camilla.set_main_volume(v.db)
                 await self._set_vu_comp()
                 await self.camilla.set_fader(AUX1, mute=self.idle.standby)
-        self.toast("HEADPHONES" if plugged else "SPEAKERS")
+        self.notice("HEADPHONES" if plugged else "SPEAKERS")
         self.save_state()
         self.changed()
 
@@ -1068,17 +1069,17 @@ class Controller:
     async def _bt_check_paused(self) -> None:
         await asyncio.sleep(self.bt_pause_check_s)
         if self.bluetooth is not None and self.now["source"] != "bluetooth" and self.bluetooth.snapshot()["playing"]:
-            self.toast("PHONE STILL PLAYING - PAUSE IT ON THE PHONE")
+            self.notice("PHONE STILL PLAYING - PAUSE IT ON THE PHONE")
 
     async def _bluetooth_transport(self, action: str) -> None:
         bt = self.bluetooth
         if bt is None or not bt.snapshot()["connected"]:
-            self.toast("NO PHONE CONNECTED")
+            self.notice("NO PHONE CONNECTED")
             return
         if action == "toggle":
             action = "pause" if self.now["playing"] else "play"
         if not await getattr(bt, action)():
-            self.toast("PHONE HAS NO PLAYER CONTROL")
+            self.notice("PHONE HAS NO PLAYER CONTROL")
 
     async def _bluetooth_cmd(self, cmd: str, a: dict) -> Any:
         bt = self.bluetooth
@@ -1208,7 +1209,7 @@ class Controller:
     async def _spotify_transport(self, action: str) -> None:
         sp = self.spotify
         if sp is None or not sp.connected:
-            self.toast("SPOTIFY NOT CONNECTED")
+            self.notice("SPOTIFY NOT CONNECTED")
             return
         if action == "toggle":
             action = "pause" if self.now["playing"] else "play"
@@ -1240,7 +1241,7 @@ class Controller:
             try:
                 await self.youtube.transport(action)
             except youtube_mod.YoutubeError as e:
-                self.toast(str(e))
+                self.notice(str(e))
             return
         if self.now["source"] != "nas":
             log.info("transport %s for source %s: MPRIS control not implemented yet", action, self.now["source"])
@@ -1261,7 +1262,7 @@ class Controller:
         await self._desktop("home")
 
     async def _desktop(self, what: str, *args: str) -> bool:
-        """Desktop actions (sway, keyboard) are best effort: log and toast, never raise."""
+        """Desktop actions (sway, keyboard) are best effort: log, never raise."""
         try:
             ok = await getattr(self.desktop, what)(*args)
         except Exception as e:
@@ -1410,7 +1411,6 @@ class Controller:
                 if cmd == "update.check":
                     return await self.updates.check()
                 await self.updates.apply()
-                self.toast("UPDATING...")
             except updates_mod.UpdateError as e:
                 raise CommandError(str(e))
             return None
@@ -1690,11 +1690,10 @@ class Controller:
             await self.activity()
             await self._desktop("close_login")      # a stale sign-in window would only be focused, not reloaded
             if not await self._desktop("open_login"):
-                self.toast("SIGN-IN WINDOW DID NOT OPEN")
+                self.notice("SIGN-IN WINDOW DID NOT OPEN")
             return None
         if cmd == "spotify.logout":
             web.logout()
-            self.toast("SPOTIFY SIGNED OUT")
             return None
         raise CommandError(f"unknown command {cmd}")
 
@@ -1708,7 +1707,8 @@ class Controller:
         except SpotifyApiError as e:
             log.warning("spotify sign-in failed: %s", e)
             ok, msg = False, str(e)
-        self.toast("SPOTIFY SIGNED IN" if ok else "SPOTIFY SIGN-IN FAILED")
+        if not ok:
+            self.notice("SPOTIFY SIGN-IN FAILED")
         self._spawn(self._after_login(ok))
         return ok, msg
 
@@ -1727,7 +1727,6 @@ class Controller:
     async def restart_backend(self) -> None:
         """Reply first, then stop the process after a short delay; systemd brings it back (the shell reconnects)."""
         log.warning("backend restart requested")
-        self.toast("RESTARTING BACKEND")
 
         async def later():
             await asyncio.sleep(self.restart_delay_s)
@@ -1741,7 +1740,6 @@ class Controller:
             await self._bounded("pause", self.mpd.command("pause"))
             await self._bounded("save state", self.writer.flush(self._persisted()))
             await self._bounded("save settings", self.flush_settings())
-            self.toast("REBOOTING" if reboot else "POWERING OFF")
         finally:
             await (self._reboot() if reboot else self._poweroff())
 

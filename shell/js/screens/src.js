@@ -38,7 +38,7 @@ export function createSrc(ctx, route) {
         const bt = store.state?.bluetooth;
         const sub = id === 'youtube' && store.state?.youtube?.available === false ? 'YT-DLP / MPV MISSING' : id === 'spotify' && hint ? hint : id === 'bluetooth' ? (!bt?.available ? 'NOT AVAILABLE' : btConnected(store.state) ? 'CONNECTED: ' + String(btConnected(store.state).name).toUpperCase() : bt.pairing?.active ? 'PAIRING...' : sub0) : sub0;
         const pick = () => {
-          if (nasOff) return ctx.toast('NAS NOT CONFIGURED · TAP EDIT TO ADD A SERVER');
+          if (nasOff) return ctx.note('NAS NOT CONFIGURED · TAP EDIT TO ADD A SERVER');
           ctx.cmd('source.select', { source: id }).catch(() => {});
           if (id === 'spotify') ctx.browse.openRoot('spotify');       // SPOTIFY: select the source and browse the library
           if (id === 'nas') ctx.browse.openRoot('nas');               // NAS: select the source and browse the servers
