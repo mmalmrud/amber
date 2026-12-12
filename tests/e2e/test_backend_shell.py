@@ -165,8 +165,9 @@ def test_dsp_edits_round_trip(page, backend):
     base, data = backend
     tab(page, "dsp")
     page.wait_for_timeout(700)                               # the screen re-renders once after the page grabs the input
-    act_until(lambda: page.get_by_text("PRESET:").locator("..").locator("button").last.click(),
-              lambda: http(base, "/api/state")["dsp"]["preset"] == "warm", "preset warm")
+    preset = lambda: http(base, "/api/state")["dsp"]["preset"]
+    act_until(lambda: None if preset() == "warm" else page.get_by_text("PRESET:").locator("..").locator("button").last.click(),
+              lambda: preset() == "warm", "preset warm", each=3.0)
     wait_for(lambda: saved(data).get("dsp", {}).get("preset") == "warm" and saved(data)["dsp"]["bass_db"] == 3,
              "preset saved (settings.json is written ~1 s after the last change)")
     act_until(lambda: row(page, "dsp.bass_db").locator("button.arr").last.click(),
@@ -178,11 +179,12 @@ def test_dsp_edits_round_trip(page, backend):
               lambda: saved(data)["dsp"]["bands"][0]["gain_db"] == 6, "band 60 Hz +6")
     assert saved(data)["dsp"]["bands"][0]["freq"] == 60
     shot(page, "dsp-edited")
-    page.get_by_text("DSP ON").click()
-    wait_for(lambda: http(base, "/api/state")["dsp"]["bypass"], "bypass on")
+    bypass = lambda: http(base, "/api/state")["dsp"]["bypass"]
+    act_until(lambda: None if bypass() else page.get_by_text("DSP ON").click(), bypass, "bypass on", each=3.0)   # click only while it is still off
+    page.wait_for_timeout(1500)
+    assert bypass(), "bypass flipped back on its own"
     wait_for(lambda: saved(data).get("dsp", {}).get("bypass") is True, "bypass saved")
-    page.get_by_text("BYPASS", exact=True).click()
-    wait_for(lambda: not http(base, "/api/state")["dsp"]["bypass"], "bypass off")
+    act_until(lambda: page.get_by_text("BYPASS", exact=True).click() if bypass() else None, lambda: not bypass(), "bypass off", each=3.0)
 
 
 def test_settings_edits_round_trip(page, backend):
@@ -207,13 +209,15 @@ def test_settings_edits_round_trip(page, backend):
     shot(page, "sys-audio")
     page.get_by_text("BACK").click()
     page.get_by_text("AUDIO SETTINGS").click()
-    row(page, "audio.sample_rate").locator("button.arr").first.click()   # back to the 44100 default for the following tests
-    wait_for(lambda: "sample_rate" not in saved(data).get("audio", {}), "sample rate back to the default (override dropped)")
+    page.wait_for_timeout(500)
+    act_until(lambda: row(page, "audio.sample_rate").locator("button.arr").first.click(),   # back to the 44100 default for the following tests
+              lambda: "sample_rate" not in saved(data).get("audio", {}), "sample rate back to the default (override dropped)", each=4.0)
     page.evaluate("document.querySelector('.applybar')?.remove()")   # the banner stays until RESTART NOW is pressed (by design) and would cover the lower rows of later tests
 
 
 def test_output_mode_switches_dsp_config(page, backend):
     base, data = backend
+    page.evaluate("document.querySelector('.applybar')?.remove()")   # a RESTART NEEDED banner left by an earlier test must not cover the rows below
     tab(page, "sys")
     page.get_by_text("OUTPUT MODE").click()
     page.wait_for_timeout(500)
