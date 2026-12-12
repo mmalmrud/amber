@@ -33,7 +33,7 @@ SYSTEMCTL_TIMEOUT_S = 15.0
 XRUN_RESTART = (3, 60.0)         # this many underruns within this many seconds: the rate adjust has run away, restart the bridge (it settles again)
 XRUN_GRACE_S = 30.0              # underruns this soon after a (re)start are the start-up's own and never count towards a restart
 XRUN_BACKOFF_S = 60.0            # the n-th restart in a row for underruns waits XRUN_BACKOFF_S * 2**(n-1) since the last one (a restart itself underruns)
-XRUN_BACKOFF_MAX_S = 900.0
+XRUN_BACKOFF_MAX_S = 480.0              # below XRUN_QUIET_S, which counts from the last restart
 XRUN_QUIET_S = 600.0             # this long without an underrun-restart and the backoff starts over
 XRUN_WORDS = ("underrun", "xrun", "overrun", "Capture device is stalled")
 

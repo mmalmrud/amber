@@ -72,8 +72,8 @@ connection, else NetworkManager drops the address after each 45 s DHCP timeout.
      arecord 512/4096, bridge buffer level 800-1500 frames) and bridges and main ran as SCHED_OTHER (nice -10 only;
      `LimitRTPRIO` alone sets nothing). The old restart rule (3 underruns/60 s) then restarted a bridge, which itself underruns
      while starting: a restart cascade (4 restarts in 12 min). Fix: bridge unit `CPUSchedulingPolicy=fifo` priority 40
-     (tested with `chrt -f` on the live processes: 2 underruns in 10 min, 1 of them from the switch, then none in 9 min),
-     and underrun-restarts back off (60 s doubling to 15 min, reset after 10 quiet minutes; none in the first 30 s after a
+     (no added latency or buffering; tested with `chrt -f 40` on the live processes, not yet as the deployed unit: 18:44:30-18:53:54, SCHED_OTHER, 6 underruns; 18:54:10-19:04:10, FIFO, 2, one of them from the switch itself, none after 18:55:21; the kernel RT throttle is 950000/1000000 us, so a FIFO bridge cannot starve the system),
+     and underrun-restarts back off (60 s doubling to 8 min, reset after 10 quiet minutes; none in the first 30 s after a
      start). Still open: the main CamillaDSP is SCHED_OTHER too and reports a processing load of 0.8-1.2 at idle (not
      tried as FIFO); the old "async resampler ran away" case (27 underruns) needs a long soak (hours) with extras mapped.
    - While extras are on, the MAINS leg is resampled too (AsyncSinc Balanced) and gains about 80 ms (estimate, not

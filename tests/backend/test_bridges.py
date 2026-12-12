@@ -284,3 +284,11 @@ async def test_underruns_in_the_start_up_grace_never_restart(cfg, mgr):
     mgr.systemd.xrun_count = 5
     await mgr.poll()
     assert not any(c[0] == "restart" for c in mgr.systemd.calls)
+
+
+async def test_underrun_restart_wait_is_capped_below_the_quiet_reset(cfg, mgr):
+    from amber.backend.bridges import XRUN_BACKOFF_MAX_S, XRUN_QUIET_S
+    assert XRUN_BACKOFF_MAX_S < XRUN_QUIET_S             # else the cap could never be reached: the quiet spell would reset first
+    mgr.wall = lambda: 1000.0
+    mgr._xr_restarts[CODEC] = (1000.0, 8)                # the 8th restart in a row: 60 * 2**7 would be 7680 s
+    assert mgr.xrun_restart_wait(CODEC) == XRUN_BACKOFF_MAX_S
