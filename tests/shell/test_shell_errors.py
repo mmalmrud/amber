@@ -343,3 +343,11 @@ def test_top_bar_fits_960x544_with_a_32_char_device_name(page):
     assert out["x"] + out["width"] <= kbd["x"] and out["x"] + out["width"] <= st["x"] + st["width"] + 0.5
     mock(page, "s.network.wifi.state = 'disconnected'; s.now.playing = false")
     page.wait_for_function("document.getElementById('st-net').textContent === 'OFFLINE' && document.getElementById('st-play').textContent === '[||]'")
+
+
+def test_top_bar_play_indicator_hidden_when_no_track_is_loaded(page):
+    """Spotify blanked because another Connect device plays: source stays spotify but now is empty, so no [>]/[||]."""
+    mock(page, "s.now.source = 'spotify'; s.now.title = ''; s.now.playing = false")
+    page.wait_for_selector("#st-play", state="hidden")
+    mock(page, "s.now.title = 'A Song'; s.now.playing = true")
+    page.wait_for_function("document.getElementById('st-play').textContent === '[>]'")
