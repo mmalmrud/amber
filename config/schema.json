@@ -295,7 +295,7 @@
         "en": "ENGLISH",
         "sv": "SVENSKA"
       },
-      "label": "Language"
+      "label": "Language / Språk"
     },
     "display.brightness": {
       "type": "int",

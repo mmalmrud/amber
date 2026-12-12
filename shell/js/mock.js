@@ -27,7 +27,7 @@ const SCHEMA = {
   'audio.max_volume_db': N(-60, 0, 1, 'dB', 'Max volume', { apply: 'restart' }), 'audio.startup_volume_db': N(-80, 0, 1, 'dB', 'Start volume', { apply: 'restart' }),
   'audio.volume_step_db': N(0.25, 3, 0.25, 'dB', 'Encoder step'),
   'headphones.volume_cap_db': N(-60, 0, 1, 'dB', 'Headphone volume cap'), 'headphones.start_db': N(-80, 0, 1, 'dB', 'Headphone start level'),
-  'display.language': E(['en', 'sv'], 'Language', { value_labels: { en: 'ENGLISH', sv: 'SVENSKA' } }),
+  'display.language': E(['en', 'sv'], 'Language / Språk', { value_labels: { en: 'ENGLISH', sv: 'SVENSKA' } }),
   'display.brightness': { type: 'int', min: 10, max: 100, step: 5, unit: '%', label: 'Brightness', ui: true, apply: 'live' },
   'display.glow': E(['off', 'low', 'medium', 'high'], 'Glow'), 'display.scanlines': E(['off', 'low', 'medium', 'high'], 'Scanlines'),
   'display.motion': E(['full', 'reduced', 'off'], 'Motion'),

@@ -16,7 +16,7 @@ export const SV = {
   'TEST': 'TESTA', 'PICK': 'VÄLJ', 'SHOW': 'VISA', 'HIDE': 'DÖLJ', 'MORE': 'FLER', 'OK': 'OK', 'FAILED': 'MISSLYCKADES',
   'LOADING...': 'LADDAR...', 'WORKING...': 'ARBETAR...', 'TESTING...': 'TESTAR...', 'SAVING...': 'SPARAR...', 'LISTING...': 'LISTAR...',
   'SEARCHING...': 'SÖKER...', 'SCANNING...': 'SÖKER...', 'CHECKING...': 'KONTROLLERAR...', 'CONNECTING...': 'ANSLUTER...',
-  'PAIRING...': 'PARAR...', 'ANALYSING...': 'ANALYSERAR...', 'CONNECT...': 'ANSLUT...',
+  'PAIRING...': 'PARKOPPLAR...', 'ANALYSING...': 'ANALYSERAR...', 'CONNECT...': 'ANSLUT...',
   'AND': 'OCH', 'NAME': 'NAMN', 'DEVICE': 'ENHET', 'STATUS': 'STATUS', 'TODAY': 'IDAG', 'S': 'S', 'M': 'MIN', 'H': 'T',
   '{t} AGO': '{t} SEDAN', 'UNKNOWN': 'OKÄND', 'READY': 'REDO', 'MODE': 'LÄGE', 'SUB': 'SUB',
   'NOT AVAILABLE': 'EJ TILLGÄNGLIG', 'AVAILABLE': 'TILLGÄNGLIG', 'ACTIVE': 'AKTIV', 'RUNNING': 'KÖR', 'CONNECTED': 'ANSLUTEN', 'DISCONNECTED': 'FRÅNKOPPLAD',
@@ -72,7 +72,7 @@ export const SV = {
   'ALREADY ADDING THESE TRACKS': 'DE HÄR LÅTARNA LÄGGS REDAN TILL', 'QUEUED {done} OF {total}': '{done} AV {total} LAGDA I KÖN',
   'QUEUED {done} OF {total} - SPOTIFY RATE LIMIT': '{done} AV {total} LAGDA I KÖN - SPOTIFY-GRÄNS NÅDD', 'QUEUED {done} OF {total} - SPOTIFY NOT CONNECTED': '{done} AV {total} LAGDA I KÖN - SPOTIFY ÄR INTE ANSLUTET',
   'QUEUED {done} OF {total} - SPOTIFY REFUSED': '{done} AV {total} LAGDA I KÖN - SPOTIFY NEKADE', 'SPOTIFY IS BUSY: TRY AGAIN IN A MOMENT': 'SPOTIFY ÄR UPPTAGET: FÖRSÖK IGEN OM ETT TAG',
-  'PLAYING NEXT': 'SPELAS NÄST', 'ADDED TO QUEUE': 'LADES I KÖN', 'PLAYING THE TRACK ALONE': 'SPELAR BARA DEN HÄR LÅTEN',
+  'PLAYING NEXT': 'SPELAS NÄSTA', 'ADDED TO QUEUE': 'LADES I KÖN', 'PLAYING THE TRACK ALONE': 'SPELAR BARA DEN HÄR LÅTEN',
 
   // ---- DSP
   'PRESET: {name}': 'FÖRVAL: {name}', 'CLIPPING': 'KLIPPNING', 'CLIP: NONE': 'CLIP: INGEN', 'CLIP: {n} · LAST {ago}': 'CLIP: {n} · SENAST {ago}',
@@ -105,7 +105,7 @@ export const SV = {
     'LÖSENORDET SPARAS BARA PÅ DEN HÄR ENHETEN (EN FIL SOM BARA DEN HÄR ANVÄNDAREN KAN LÄSA) · ETT EGET SKRIVSKYDDAT KONTO ÄR BÄST',
   'THE SERVER MUST EXPORT THE FOLDER TO THIS DEVICE · IT IS MOUNTED READ ONLY': 'SERVERN MÅSTE EXPORTERA MAPPEN TILL DEN HÄR ENHETEN · DEN MONTERAS SKRIVSKYDDAD',
   'THE DEVICE DESCRIPTION URL OF THE MEDIA SERVER (SEE ITS ADMIN PAGE)': 'MEDIASERVERNS ENHETSBESKRIVNINGS-URL (SE DESS ADMINSIDA)',
-  'ENTER THE HOST FIRST': 'ANGE VÄRDEN FÖRST', 'SHARES': 'DELNINGAR', 'EXPORTS': 'EXPORTER',
+  'ENTER THE HOST FIRST': 'ANGE VÄRDNAMNET FÖRST', 'SHARES': 'DELNINGAR', 'EXPORTS': 'EXPORTER',
   'NO SHARES LISTED · CHECK THE LOGIN OR TYPE THE SHARE NAME': 'INGA DELNINGAR LISTADE · KONTROLLERA INLOGGNINGEN ELLER SKRIV DELNINGENS NAMN',
   'NO EXPORTS LISTED · TYPE THE EXPORT PATH': 'INGA EXPORTER LISTADE · SKRIV EXPORTSÖKVÄGEN',
   'REMOVE {name}?': 'TA BORT {name}?', 'THE MUSIC STAYS ON THE SERVER · ITS SAVED PASSWORD IS DELETED': 'MUSIKEN FINNS KVAR PÅ SERVERN · DESS SPARADE LÖSENORD RADERAS',
@@ -131,11 +131,11 @@ export const SV = {
   'SYSTEM': 'SYSTEM', 'CONNECTING': 'ANSLUTER', 'UNMANAGED': 'EJ HANTERAD', 'DHCP': 'DHCP', 'ERROR': 'FEL', 'STARTING': 'STARTAR', 'STOPPED': 'STOPPAD',
 
   // ---- Bluetooth
-  'PAIRING — VISIBLE AS {name} {time}': 'PARAR — SYNLIG SOM {name} {time}', 'NO PHONE CONNECTED': 'INGEN TELEFON ANSLUTEN',
+  'PAIRING — VISIBLE AS {name} {time}': 'PARKOPPLAR — SYNLIG SOM {name} {time}', 'NO PHONE CONNECTED': 'INGEN TELEFON ANSLUTEN',
   'BLUETOOTH NOT AVAILABLE': 'BLUETOOTH ÄR INTE TILLGÄNGLIGT', 'SOURCE › BLUETOOTH': 'KÄLLA › BLUETOOTH',
   'CONNECTED · TAP TO DISCONNECT': 'ANSLUTEN · TRYCK FÖR ATT KOPPLA FRÅN', 'TAP TO CONNECT': 'TRYCK FÖR ATT ANSLUTA',
   'NO PAIRED PHONES': 'INGA PARADE TELEFONER', "TAP PAIR, THEN CHOOSE {name} IN THE PHONE'S BLUETOOTH SETTINGS": 'TRYCK PARA OCH VÄLJ SEDAN {name} I TELEFONENS BLUETOOTH-INSTÄLLNINGAR',
-  'CANCEL {time}': 'AVBRYT {time}', 'PAIR': 'PARA', 'SRC / BLUETOOTH SETTINGS': 'KÄLLA / BLUETOOTH-INSTÄLLNINGAR',
+  'CANCEL {time}': 'AVBRYT {time}', 'PAIR': 'PARKOPPLA', 'SRC / BLUETOOTH SETTINGS': 'KÄLLA / BLUETOOTH-INSTÄLLNINGAR',
   'ON/OFF NEEDS A BACKEND RESTART · AUTO SOURCE: A PHONE THAT STARTS PLAYING TAKES OVER (LAST STARTED WINS) · PAIR IN SRC > BLUETOOTH':
     'PÅ/AV KRÄVER ATT BACKEND STARTAS OM · AUTOKÄLLA: EN TELEFON SOM BÖRJAR SPELA TAR ÖVER (SENAST STARTADE VINNER) · PARA UNDER KÄLLA > BLUETOOTH',
 
@@ -233,7 +233,7 @@ export const SV = {
   'PRE': 'FÖRE', 'POST': 'EFTER', 'Sample rate': 'Samplingsfrekvens', 'Resampler (only if rates differ)': 'Omsamplare (vid behov)', 'FAST': 'SNABB', 'BALANCED': 'BALANSERAD',
   'HIGH': 'HÖG', 'Dither': 'Dither', 'TPDF': 'TPDF', 'SHAPED': 'FORMAD', 'Output bit depth': 'Bitdjup ut', 'Final limiter': 'Slutbegränsare', 'Limiter ceiling': 'Begränsartak',
   'Max volume': 'Max volym', 'Start volume': 'Startvolym', 'Encoder step': 'Rattens steg', 'Headphone volume cap': 'Hörlursvolym, tak', 'Headphone start level': 'Hörlursstart',
-  'Language': 'Språk / Language', 'ENGLISH': 'ENGLISH', 'SVENSKA': 'SVENSKA', 'Brightness': 'Ljusstyrka', 'Glow': 'Glöd', 'LOW': 'LÅG', 'MEDIUM': 'MEDEL', 'Scanlines': 'Rasterlinjer',
+  'Language / Språk': 'Språk / Language', 'ENGLISH': 'ENGLISH', 'SVENSKA': 'SVENSKA', 'Brightness': 'Ljusstyrka', 'Glow': 'Glöd', 'LOW': 'LÅG', 'MEDIUM': 'MEDEL', 'Scanlines': 'Rasterlinjer',
   'Motion': 'Rörelse', 'FULL': 'FULL', 'REDUCED': 'REDUCERAD', 'Cover art': 'Omslagsbild', 'AMBER DITHER': 'BÄRNSTEN, DITHER', 'AMBER DUOTONE': 'BÄRNSTEN, TVÅTON', 'FULL COLOUR': 'FULLFÄRG',
   'Dim after': 'Dämpa efter', 'Dim level': 'Dämpningsnivå', 'Blank screen': 'Släckt skärm', 'DIM': 'DÄMPA', 'Screen off after': 'Skärm av efter', 'Soft standby after': 'Mjuk standby efter',
   'Main speakers output': 'Huvudhögtalarutgång', 'Subwoofer output': 'Subwooferutgång', 'Headphones output': 'Hörlursutgång', 'Extra speaker outputs': 'Extra högtalarutgångar',

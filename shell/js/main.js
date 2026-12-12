@@ -112,7 +112,7 @@ function netText(n) {
   if (n?.wifi?.state === 'connected') return n.wifi.signal == null ? t('WIFI') : t('WIFI {n}%', { n: n.wifi.signal });
   return t('OFFLINE');
 }
-function setText(el, t) { if (el.textContent !== t) { el.textContent = t; el.title = t; } }
+function setText(el, s) { if (el.textContent !== s) { el.textContent = s; el.title = s; } }
 function header() {
   const s = store.state;
   $('st-link').hidden = store.connected;
