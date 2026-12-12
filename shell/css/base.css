@@ -27,7 +27,8 @@ button:active{border-color:var(--a)}
 #st-out[hidden]{display:none}
 #st-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
 #st-vol{white-space:pre}
-#st-vol,#st-link,#st-clip,#st-dsp{flex:none}
+#st-vol,#st-link,#st-clip,#st-dsp,#st-note{flex:none}
+#st-note[hidden]{display:none}
 #kbd{flex:none;width:72px;height:56px;font-size:26px;border-color:var(--b)}
 #st-link,#st-dsp{color:var(--a);animation:blink 1s steps(1) infinite}
 #st-clip{background:var(--a);color:#000;padding:0 6px;text-shadow:none}

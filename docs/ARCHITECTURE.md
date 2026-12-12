@@ -683,7 +683,10 @@ reference, which cancels the analog path) with `camilla_gen.response_db`, the re
   `spotify.device_name` when looking up Amber's Web API device id, so renames cannot break it). A flag flip re-emits the state.
   `Controller._spotify_here()` gates: `_on_spotify` (elsewhere: a Spotify NOW is blanked at once, no source switch, no `_update_playing`
   wake or keep-awake; a transfer to Amber shows the already-mirrored track on the flip, a transfer away blanks it at once),
-  `_select_source` (starts blank), `transport.*` and `transport.seek` (not sent; seek answers an error), `browse.play` queue/next
+  `_select_source` (starts blank), `transport.*` and the legacy `spotify.play` (blocked only while ANOTHER device is active: Soloist not active, then one `GET /me/player`
+  at command time via `SpotifyWeb.active_player()`; nothing active (204), Amber itself, or no/failed Web API answer let the Soloist command through, so an idle
+  Amber still resumes; a blocked command raises the `notice` event "SPOTIFY IS PLAYING ON <DEVICE>", shown 4 s in the top bar `#st-note`, not a toast),
+  `transport.seek` (error), `browse.play` queue/next
   (error "PLAYING ON ANOTHER DEVICE"), the phone-slider volume forward, and the Spotify queue view (empty, note "PLAYING ON ANOTHER
   DEVICE"). The NOW screen then shows its usual "nothing loaded" hint. The Web API is not polled for state, so there is no polling to
   reduce: `/me/player` is only read by `ensure_active` during a browse play.

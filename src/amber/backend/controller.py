@@ -451,6 +451,10 @@ class Controller:
     def toast(self, text: str) -> None:
         self.event("toast", {"text": text})
 
+    def notice(self, text: str) -> None:
+        """A short note in the shell's top bar (no toast)."""
+        self.event("notice", {"text": text})
+
     def _persisted(self) -> dict:
         return {"speakers_db": self.volume.speakers_db, "headphones_db": self.volume.headphones_db,
                 "source": self.now["source"], "standby": self.idle.standby,
@@ -935,6 +939,25 @@ class Controller:
         is_active false), so everything Spotify shows or does for Amber is gated on this; unknown (None, older Soloist) counts as here."""
         return getattr(self.spotify, "active", None) is not False
 
+    async def _other_device_active(self) -> bool:
+        """True (with a top-bar notice) when ANOTHER Connect device is the account's active player and Amber must not control it.
+        Only asked when Soloist says Amber is not active, and then with one GET /me/player at command time (no polling): nothing
+        active (204), Amber itself, or no/failed Web API answer all mean "go ahead" (a Soloist command only ever acts on Soloist)."""
+        if self._spotify_here():
+            return False
+        web = self.spotify_web
+        if not web.signed_in:
+            return False
+        try:
+            dev = await web.active_player()
+        except SpotifyApiError as e:
+            log.info("spotify: cannot read the player state (%s); assuming no other device", e)
+            return False
+        if dev is None or dev["name"] == self._device_name():
+            return False
+        self.notice(f"SPOTIFY IS PLAYING ON {dev['name'].upper() or 'ANOTHER DEVICE'}")
+        return True
+
     async def _on_spotify(self, frag: dict) -> None:
         """Soloist reported its state. Playback starting selects Spotify as the source (and pauses MPD). Another active device: the
         state is not Amber's (a Spotify NOW is blanked at once, nothing wakes or keeps the screen on)."""
@@ -992,7 +1015,7 @@ class Controller:
             action = "pause" if self.now["playing"] else "play"
         # Soloist commands act on Soloist's own session: Amber is no remote for another Connect device, so with one active they are
         # not sent (the only way to take over is playing something from the panel: browse.play -> ensure_active).
-        if not self._spotify_here():
+        if await self._other_device_active():
             log.info("spotify %s ignored: another device is the active player", action)
             return
         await sp.send(SPOTIFY_TRANSPORT[action])
@@ -1136,6 +1159,8 @@ class Controller:
             raise CommandError("Spotify is not paired yet: choose this device in the Spotify app once")
         if dry:
             return
+        if await self._other_device_active():
+            raise CommandError("SPOTIFY IS PLAYING ON ANOTHER DEVICE")
         await self.activity()
         await self._select_source("spotify")
         await sp.send("play", uri=uri)

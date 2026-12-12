@@ -30,6 +30,12 @@ class Web:
 
     def __init__(self):
         self.calls = []
+        self.active = {"id": "phone", "name": "iPhone"}      # the account's active device (None: nothing active, 204)
+        self.reads = 0
+
+    async def active_player(self):
+        self.reads += 1
+        return self.active
 
     async def play(self, device, **kw):
         self.calls.append(("play", device, kw))
@@ -60,6 +66,8 @@ async def rig(env):
     c = Controller(MockCamilla(), MockMpd(), spotify=sc, throttle_s=0.01, state_delay_s=0.01, version="t")
     c.spotify_web = Web()
     c.now = {**c.now, "source": "spotify"}
+    c.events = []
+    c.event = lambda name, data=None: c.events.append((name, data))
     yield c, sc
     c.spotify = None
     await c.writer.flush()
@@ -125,6 +133,36 @@ async def test_transport_and_seek_are_not_sent_to_the_other_device(rig):
     with pytest.raises(CommandError):
         await c.handle_cmd(None, "transport.seek", {"position": 5})
     assert sent(sc) == [] and c.spotify_web.calls == []
+    assert ("notice", {"text": "SPOTIFY IS PLAYING ON IPHONE"}) in c.events
+    assert not any(n == "toast" for n, _ in c.events)
+    assert c.spotify_web.reads == 5                    # one /me/player read per command, no polling
+    assert c.snapshot()["now"]["playing"] is False      # the top bar's play state follows state.now
+
+
+async def test_transport_on_an_idle_amber_resumes_when_no_device_is_active(rig):
+    c, sc = rig
+    await sc.handle(state(False, status="paused"))
+    c.spotify_web.active = None                        # 204: nothing active anywhere
+    sc._ws.out.clear()
+    await c.transport("toggle")
+    await c.transport("next")
+    assert sent(sc) == ["play", "skip_next"] and not any(n == "notice" for n, _ in c.events)
+    c.spotify_web.active = {"id": "x", "name": "Amber"}   # Amber already active in the API, Soloist not flagged yet
+    sc._ws.out.clear()
+    await c.transport("prev")
+    assert sent(sc) == ["skip_prev"]
+
+
+async def test_legacy_spotify_play_blocked_only_while_another_device_is_active(rig):
+    c, sc = rig
+    await sc.handle(state(False))
+    sc._ws.out.clear()
+    with pytest.raises(CommandError):
+        await c.handle_cmd(None, "spotify.play", {"uri": "spotify:album:alb"})
+    assert sent(sc) == []
+    c.spotify_web.active = None
+    await c.handle_cmd(None, "spotify.play", {"uri": "spotify:album:alb"})
+    assert sent(sc) == ["play"]
 
 
 async def test_transport_works_when_amber_is_active(rig):

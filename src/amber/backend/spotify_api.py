@@ -647,6 +647,12 @@ class SpotifyWeb:
         dev = d.get("device") if isinstance(d, dict) else None
         return dev.get("id") if isinstance(dev, dict) else None
 
+    async def active_player(self) -> dict | None:
+        """The active Connect device {id, name} (one GET /me/player), None when nothing is active (204)."""
+        d = await self._get("playback", "/me/player", ttl=0, empty_ok=True)
+        dev = d.get("device") if isinstance(d, dict) else None
+        return {"id": dev.get("id"), "name": dev.get("name") or ""} if isinstance(dev, dict) and dev.get("is_active", True) else None
+
     async def _is_active(self, did: str) -> bool:
         return await self._active_device() == did
 

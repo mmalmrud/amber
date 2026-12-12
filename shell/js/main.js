@@ -55,7 +55,12 @@ bindControls(ctx);
 const input = setupInput(ctx);
 ctx.syncInput = () => input.sync();            // screens that fill their list after load tell the input layer to (un)grab the encoder
 link.onopen = () => input.resend();
-store.onEvent((name, d) => { if (name === 'toast') ctx.toast(String(d.text || '')); else if (name === 'volume') showVolume(); });
+let noteT;
+function showNote(text) {                                          // a short line in the top bar (not a toast); the output label gives way
+  const el = $('st-note'); el.textContent = text; el.hidden = !text;
+  clearTimeout(noteT); if (text) noteT = setTimeout(() => showNote(''), 4000);
+}
+store.onEvent((name, d) => { if (name === 'toast') ctx.toast(String(d.text || '')); else if (name === 'notice') showNote(String(d.text || '')); else if (name === 'volume') showVolume(); });
 
 const views = { now: createNow(ctx), src: createSrc(ctx, route), dsp: createDsp(ctx, route, ui), sys: createSys(ctx, route), browse: createBrowse(ctx), que: createQueue(ctx), bt: createBluetooth(ctx) };
 let lastSig = null;

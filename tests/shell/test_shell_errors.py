@@ -252,3 +252,11 @@ def test_no_warning_when_the_engine_is_healthy_or_disabled(page):
     mock(page, "s.spotify.engine = { ...s.spotify.engine, enabled: false, days_left: 2, warn: 'expiring' }")
     page.wait_for_timeout(400)
     assert page.locator("#toast.show").count() == 0
+
+
+def test_notice_event_shows_a_short_top_bar_note_not_a_toast(page):
+    page.evaluate("() => window.amberMock.event('notice', { text: 'SPOTIFY IS PLAYING ON IPHONE' })")
+    page.wait_for_selector("#st-note:not([hidden])")
+    assert page.inner_text("#st-note") == "SPOTIFY IS PLAYING ON IPHONE"
+    assert not page.evaluate("() => document.getElementById('toast').classList.contains('show')")
+    page.wait_for_selector("#st-note[hidden]", state="attached", timeout=6000)
