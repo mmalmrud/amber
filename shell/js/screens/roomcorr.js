@@ -51,7 +51,15 @@ function graph(r) {
 export function createRoom(ctx, route) {
   let tick = null, orient = null, orientFor = null;
   const err = fail(ctx);
+  let devTimer = null;
   const stopTick = () => { if (tick) { clearInterval(tick); tick = null; } };
+  // the capture devices are rescanned when the screen opens and every 10 s while it stays at the idle page
+  const stopDevs = () => { if (devTimer) { clearInterval(devTimer); devTimer = null; } };
+  const watchDevs = () => {
+    if (devTimer) return;
+    const scan = () => { if (route.sub !== 'room' || R().step !== 'idle') { stopDevs(); return; } ctx.cmd('rc.devices', {}).catch(() => {}); };
+    scan(); devTimer = setInterval(scan, 10000);
+  };
   const sig = () => JSON.stringify([route.sub, R(), store.settings.values?.room_correction, store.state?.output?.mode]);
 
   function button(items, label, act, { disabled = false, cls = '', id } = {}) {
@@ -168,6 +176,7 @@ export function createRoom(ctx, route) {
       return h('div', {}, head, h('div', { class: 'center', style: 'height:300px' },
         h('div', {}, urls.length ? 'OPEN ON YOUR PHONE (SAME NETWORK):' : 'NO NETWORK ADDRESS: CONNECT WI-FI OR ETHERNET'),
         urls.map((u, i) => h('div', { class: 'rcurl', 'data-role': i ? 'url2' : 'url' }, up(u.replace(/^http:\/\//, '')))),
+        c.error ? h('div', { class: 'note bad', 'data-role': 'caldata' }, 'FILE REJECTED: ' + up(c.error) + ' · TRY ANOTHER') : null,
         h('div', { class: 'd', 'data-role': 'countdown' }, `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} LEFT · ONE FILE`),
         button(items, 'CLOSE', call('rc.cal_close'), { id: 'close' })));
     }
@@ -205,6 +214,7 @@ export function createRoom(ctx, route) {
   function build(items) {
     const r = R();
     if (route.sub !== 'room:cal') stopTick();
+    if (route.sub === 'room' && r.step === 'idle' && r.available) watchDevs(); else stopDevs();
     if (route.sub === 'room:cancel') return cancelPage(items);
     if (route.sub === 'room:cal') return cal(items, r);
     const body = { idle, setup, measure, move, result, applied }[r.step];
@@ -221,5 +231,5 @@ export function createRoom(ctx, route) {
     if (route.sub === 'room' && wizardActive()) { ctx.go('sys', 'room:cancel'); return true; }
     return false;
   };
-  return { sig, build, parent, onLong, leave: stopTick };
+  return { sig, build, parent, onLong, leave: () => { stopTick(); stopDevs(); } };
 }

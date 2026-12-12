@@ -772,7 +772,7 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   (no header is fine: local tools). The backend binds to 127.0.0.1 by default.
 - **LAN upload listener.** The main app stays on 127.0.0.1:8080. `rc.cal_open` starts a second `aiohttp` app (`AppRunner` + `TCPSite` on 0.0.0.0,
   port `room_correction.upload_port`, default 8081, config-only) whose only route is `/cal` (no `/ws`, no `/api`, no shell, 404 for everything
-  else, same 200 KB limit). It is stopped when the window closes: upload done, `rc.cal_close`, an oversize POST, the 2-minute timeout, or `stop()`.
+  else, same 200 KB limit). It is stopped when the window closes: an ACCEPTED upload, `rc.cal_close`, the 2-minute timeout, or `stop()`. A rejected file (not numbers, too large) leaves window and listener open with the same timeout and puts the reason in `cal.error`, so the phone can retry. The capture devices are scanned at backend start and again by the shell (`rc.devices`) when the screen opens and every 10 s while it sits at the idle page.
   The URL the panel shows is `state.roomcorr.cal.lan`: `http://<LAN IPv4>:<port>/cal` (the Ethernet address first, else Wi-Fi, from
   `state.network`; link-local and disconnected interfaces are skipped) plus `http://<hostname>.local:<port>/cal` when the avahi socket exists.
   There is no token: any host on the LAN can upload during the 2-minute window (one file, parsed as numbers only, never executed). Without a LAN address `rc.cal_open` refuses with NO NETWORK ADDRESS and the panel says so. A busy port gives PORT IN USE.

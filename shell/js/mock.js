@@ -679,7 +679,7 @@ export function createMock(store) {
     // ---- room correction wizard (SYS > ROOM CORRECTION). ?rc=nomic: no capture device, ?rc=quiet: an uncabled input's noise floor, ?rc=nolan: no network address, ?rc=weak: the first sweep is too quiet, ?rc=cal: a calibration file is active.
     // window.amberMock.dev.rcCalls records the commands; a sweep takes 300 ms per channel here; dev.rcPlaying = true simulates other audio playing.
     'rc.status': () => rcState(),
-    'rc.devices': () => rcDevices(),
+    'rc.devices': () => { rcCall('devices'); rcRefresh(); push(); return rcDevices(); },
     'rc.start': () => {
       rcCall('start'); rcStopTimers(); const R = rcState(); rcReset(); R.step = 'setup'; R.positions = settings.values.room_correction.positions; rcRefresh(); rcMeter(); push();
     },

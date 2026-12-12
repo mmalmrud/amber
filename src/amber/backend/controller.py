@@ -215,6 +215,11 @@ class Controller:
                 self._cards = await asyncio.to_thread(self.devices.scan_now)
             except Exception:
                 log.exception("initial device scan failed")
+        if self.roomcorr is not None:
+            try:                                   # the capture devices are known before the wizard is opened
+                await self.roomcorr.refresh_devices()
+            except Exception:
+                log.exception("initial capture device scan failed")
         await self.apply_dsp(force=True)
         self._tasks = [asyncio.create_task(self._camilla_loop()), asyncio.create_task(self._mpd_loop()),
                        asyncio.create_task(self._tick_loop())]
