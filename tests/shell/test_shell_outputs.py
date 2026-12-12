@@ -641,3 +641,13 @@ def test_back_navigation_levels(opened):
     pg.keyboard.press("Backspace")                                                     # the encoder's back: one level up
     pg.wait_for_selector(".dvrow")
     assert pg.errors == []
+
+
+def test_other_sys_pages_still_start_at_the_top_on_a_rebuild(opened):
+    pg = opened("mock=1", go=False)
+    pg.click("[data-tab=sys]")
+    pg.locator("#view .row", has_text="> AUDIO SETTINGS").click()                  # a settings page: scroll kept on a push
+    pg.wait_for_selector("#view .scroll")
+    pg.click("[data-tab=sys]")
+    pg.wait_for_selector("#view .sysmenu")
+    assert scroll_top(pg) == 0                                                         # a new screen always starts at the top

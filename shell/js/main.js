@@ -66,8 +66,9 @@ function render(force) {
   const v = views[route.tab], sig = route.tab + '/' + route.sub + '/' + v.sig();
   if (!force && sig === lastSig) { v.update?.(); return; }
   if (ui.busy) { ui.afterBusy = () => render(); return; }
-  // A rebuild of the same screen (a state push changed something shown) keeps the scroll position; a new screen starts at the top.
-  const key = route.tab + '/' + route.sub, view = $('view'), keep = key === lastKey ? view.querySelector('.scroll')?.scrollTop || 0 : 0;
+  // Opt-in (`keepScroll()` on the view): a rebuild of the same screen (a state push changed something shown) keeps the scroll position. A view whose
+  // content changes under the same tab/sub (wizard steps, search results ...) does not opt in and always starts at the top.
+  const key = route.tab + '/' + route.sub, view = $('view'), keep = key === lastKey && v.keepScroll?.() ? view.querySelector('.scroll')?.scrollTop || 0 : 0;
   lastSig = sig; lastKey = key;
   const items = [], el = v.build(items);
   if (view.firstChild !== el) {
