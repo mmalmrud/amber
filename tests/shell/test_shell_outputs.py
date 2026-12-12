@@ -483,10 +483,11 @@ def test_nothing_is_rebuilt_for_a_push_that_changes_nothing_shown(opened):
     mock(pg, MORE)
     pg.wait_for_function("document.querySelectorAll('.dvrow').length === 8")
     y = scroll_to(pg, 9999)
-    pg.evaluate("document.querySelector('.dvrow').dataset.mark = '1'")
+    pg.wait_for_timeout(500)                                                           # the pushes of the setup above have settled
+    pg.evaluate("window.__muts = 0; new MutationObserver(r => { window.__muts += r.length; window.__what = (window.__what || []).concat(r.map(x => x.target.className + ':' + x.addedNodes.length + '/' + x.removedNodes.length)); }).observe(document.getElementById('view'), { childList: true, subtree: true })")
     mock(pg, "s.devices[0].last_seen = '2026-12-12T10:00:00Z'; s.devices[1].bridge = { ...s.devices[1].bridge, rate: 44100 }; s.now.position = 12; m.push();")
-    pg.wait_for_timeout(300)
-    assert pg.evaluate("document.querySelector('.dvrow').dataset.mark") == "1" and scroll_top(pg) == y
+    pg.wait_for_timeout(400)
+    assert pg.evaluate("window.__what || []") == [] and scroll_top(pg) == y                   # the DOM was not touched at all
 
 
 def test_periodic_pushes_do_not_jump_to_the_top(opened):
