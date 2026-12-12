@@ -128,7 +128,11 @@ def test_tabs_and_header_in_db(page, backend):
         tab(page, name)
         assert needle in page.inner_text("#view")
         shot(page, f"tab-{name}")
-    assert page.inner_text("#status").strip() != ""            # the volume is on NOW (the top bar shows it only while it changes)
+    net = http(base, "/api/state")["network"]                  # the volume is on NOW (the top bar shows it only while it changes); the network chip is always there
+    want = "ETH" if net.get("ethernet", {}).get("connected") else (
+        "WIFI" + (f" {net['wifi']['signal']}%" if net["wifi"].get("signal") is not None else "") if net["wifi"].get("state") == "connected" else "OFFLINE")
+    assert want.startswith(("WIFI", "ETH", "OFFLINE"))
+    assert page.inner_text("#st-net") == want
 
 
 def test_volume_from_encoder(page, backend):
@@ -142,15 +146,17 @@ def test_volume_from_encoder(page, backend):
     assert page.locator("#vol").count() == 0
     shot(page, "volume-topbar")
     tab(page, "dsp")                                          # focusable screen: encoder is grabbed by the page
-    for _ in range(8):                                        # the page sends input.grab after rendering: until the backend has it, the encoder still turns the volume
-        page.wait_for_timeout(500)
+    target = before + 3
+    vol = lambda: http(base, "/api/state")["volume"]["db"]
+    for _ in range(10):                                       # the page sends input.grab after rendering: until the backend has it, the encoder still turns the volume
+        page.wait_for_timeout(600)
+        if vol() != target:                                   # a turn went to the volume: put it back
+            http(base, f"/mock/encoder?delta={round(target - vol())}", "POST")
+            continue
         http(base, "/mock/encoder?delta=1", "POST")
-        page.wait_for_timeout(300)
-        now = http(base, "/api/state")["volume"]["db"]
-        if now == before + 3:                                 # grabbed: the turn moved the focus instead
+        page.wait_for_timeout(600)
+        if vol() == target:                                   # grabbed: the turn moved the focus instead
             break
-        http(base, "/mock/encoder?delta=-1", "POST")         # not yet: undo and try again
-        wait_for(lambda: http(base, "/api/state")["volume"]["db"] == before + 3, "volume restored")
     assert http(base, "/api/state")["volume"]["db"] == before + 3
     page.wait_for_selector(".focus")
 
@@ -159,13 +165,13 @@ def test_dsp_edits_round_trip(page, backend):
     base, data = backend
     tab(page, "dsp")
     page.wait_for_timeout(700)                               # the screen re-renders once after the page grabs the input
-    page.get_by_text("PRESET:").locator("..").locator("button").last.click()
-    wait_for(lambda: http(base, "/api/state")["dsp"]["preset"] == "warm", "preset warm")
+    act_until(lambda: page.get_by_text("PRESET:").locator("..").locator("button").last.click(),
+              lambda: http(base, "/api/state")["dsp"]["preset"] == "warm", "preset warm")
     wait_for(lambda: saved(data).get("dsp", {}).get("preset") == "warm" and saved(data)["dsp"]["bass_db"] == 3,
              "preset saved (settings.json is written ~1 s after the last change)")
     act_until(lambda: row(page, "dsp.bass_db").locator("button.arr").last.click(),
-              lambda: saved(data)["dsp"]["bass_db"] == 3.5, "bass 3.5")
-    wait_for(lambda: http(base, "/api/state")["dsp"]["preset"] == "custom", "preset custom")
+              lambda: http(base, "/api/state")["dsp"]["preset"] == "custom", "preset custom")   # live state: a retry on the slower settings.json would step twice
+    wait_for(lambda: saved(data)["dsp"]["bass_db"] == 3.5, "bass 3.5")
     page.wait_for_timeout(500)                               # the view re-renders on every echo; let it settle
     bar = page.locator(".bandbar").first.bounding_box()      # click 1/4 down the first band: +6 dB
     act_until(lambda: page.mouse.click(bar["x"] + bar["width"] / 2, bar["y"] + bar["height"] * 0.25),
