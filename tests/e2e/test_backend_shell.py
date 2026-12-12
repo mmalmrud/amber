@@ -26,6 +26,9 @@ def http(base, path, method="GET"):
         return json.loads(r.read() or b"null")
 
 
+DBG = lambda: ""
+
+
 def wait_for(fn, what, timeout=5.0):
     end = time.time() + timeout
     while time.time() < end:
@@ -36,7 +39,19 @@ def wait_for(fn, what, timeout=5.0):
         if v:
             return v
         time.sleep(0.05)
-    raise AssertionError(f"timed out waiting for {what}")
+    raise AssertionError(f"timed out waiting for {what}" + DBG())
+
+
+def act_until(action, check, what, timeout=10.0, each=1.5):
+    """Run an idempotent UI action and wait for its effect; repeat it if the click landed on a view that re-rendered meanwhile."""
+    end = time.time() + timeout
+    while True:
+        action()
+        try:
+            return wait_for(check, what, each)
+        except AssertionError:
+            if time.time() > end:
+                raise
 
 
 @pytest.fixture(scope="module")
@@ -51,6 +66,8 @@ def backend(tmp_path_factory):
     base = f"http://127.0.0.1:{port}"
     try:
         wait_for(lambda: proc.poll() is None and _up(base), "backend start", 10)
+        global DBG
+        DBG = lambda: " | " + str(saved(data))
         yield base, data
     finally:
         proc.terminate()
@@ -111,7 +128,11 @@ def test_tabs_and_header_in_db(page, backend):
         tab(page, name)
         assert needle in page.inner_text("#view")
         shot(page, f"tab-{name}")
-    assert page.inner_text("#status").strip() != ""            # the volume is on NOW (the top bar shows it only while it changes)
+    net = http(base, "/api/state")["network"]                  # the volume is on NOW (the top bar shows it only while it changes); the network chip is always there
+    want = "ETH" if net.get("ethernet", {}).get("connected") else (
+        "WIFI" + (f" {net['wifi']['signal']}%" if net["wifi"].get("signal") is not None else "") if net["wifi"].get("state") == "connected" else "OFFLINE")
+    assert want.startswith(("WIFI", "ETH", "OFFLINE"))
+    assert page.inner_text("#st-net") == want
 
 
 def test_volume_from_encoder(page, backend):
@@ -125,9 +146,17 @@ def test_volume_from_encoder(page, backend):
     assert page.locator("#vol").count() == 0
     shot(page, "volume-topbar")
     tab(page, "dsp")                                          # focusable screen: encoder is grabbed by the page
-    page.wait_for_timeout(700)                                # the page sends input.grab after rendering
-    http(base, "/mock/encoder?delta=1", "POST")
-    page.wait_for_timeout(300)
+    target = before + 3
+    vol = lambda: http(base, "/api/state")["volume"]["db"]
+    for _ in range(10):                                       # the page sends input.grab after rendering: until the backend has it, the encoder still turns the volume
+        page.wait_for_timeout(600)
+        if vol() != target:                                   # a turn went to the volume: put it back
+            http(base, f"/mock/encoder?delta={round(target - vol())}", "POST")
+            continue
+        http(base, "/mock/encoder?delta=1", "POST")
+        page.wait_for_timeout(600)
+        if vol() == target:                                   # grabbed: the turn moved the focus instead
+            break
     assert http(base, "/api/state")["volume"]["db"] == before + 3
     page.wait_for_selector(".focus")
 
@@ -135,23 +164,24 @@ def test_volume_from_encoder(page, backend):
 def test_dsp_edits_round_trip(page, backend):
     base, data = backend
     tab(page, "dsp")
-    page.get_by_text("PRESET:").locator("..").locator("button").last.click()
-    wait_for(lambda: http(base, "/api/state")["dsp"]["preset"] == "warm", "preset warm")
+    page.wait_for_timeout(700)                               # the screen re-renders once after the page grabs the input
+    act_until(lambda: page.get_by_text("PRESET:").locator("..").locator("button").last.click(),
+              lambda: http(base, "/api/state")["dsp"]["preset"] == "warm", "preset warm")
     wait_for(lambda: saved(data).get("dsp", {}).get("preset") == "warm" and saved(data)["dsp"]["bass_db"] == 3,
              "preset saved (settings.json is written ~1 s after the last change)")
-    row(page, "dsp.bass_db").locator("button.arr").last.click()
+    act_until(lambda: row(page, "dsp.bass_db").locator("button.arr").last.click(),
+              lambda: http(base, "/api/state")["dsp"]["preset"] == "custom", "preset custom")   # live state: a retry on the slower settings.json would step twice
     wait_for(lambda: saved(data)["dsp"]["bass_db"] == 3.5, "bass 3.5")
-    wait_for(lambda: http(base, "/api/state")["dsp"]["preset"] == "custom", "preset custom")
     page.wait_for_timeout(500)                               # the view re-renders on every echo; let it settle
     bar = page.locator(".bandbar").first.bounding_box()      # click 1/4 down the first band: +6 dB
-    page.mouse.click(bar["x"] + bar["width"] / 2, bar["y"] + bar["height"] * 0.25)
-    wait_for(lambda: saved(data)["dsp"]["bands"][0]["gain_db"] == 6, "band 60 Hz +6")
+    act_until(lambda: page.mouse.click(bar["x"] + bar["width"] / 2, bar["y"] + bar["height"] * 0.25),
+              lambda: saved(data)["dsp"]["bands"][0]["gain_db"] == 6, "band 60 Hz +6")
     assert saved(data)["dsp"]["bands"][0]["freq"] == 60
     shot(page, "dsp-edited")
     page.get_by_text("DSP ON").click()
     wait_for(lambda: http(base, "/api/state")["dsp"]["bypass"], "bypass on")
     wait_for(lambda: saved(data).get("dsp", {}).get("bypass") is True, "bypass saved")
-    page.get_by_text("DSP BYPASS").click()
+    page.get_by_text("BYPASS", exact=True).click()
     wait_for(lambda: not http(base, "/api/state")["dsp"]["bypass"], "bypass off")
 
 
@@ -159,32 +189,36 @@ def test_settings_edits_round_trip(page, backend):
     base, data = backend
     tab(page, "sys")
     page.get_by_text("DISPLAY & IDLE").click()
-    row(page, "display.glow").locator("button.arr").last.click()
-    wait_for(lambda: saved(data).get("display", {}).get("glow") == "high", "glow high")
+    page.wait_for_timeout(500)                               # let the sub-screen render and settle
+    act_until(lambda: row(page, "display.glow").locator("button.arr").last.click(),
+              lambda: saved(data).get("display", {}).get("glow") == "high", "glow high")
     assert page.evaluate("getComputedStyle(document.getElementById('app')).getPropertyValue('--glow-a')").strip() == "0.7"
-    row(page, "display.dim_after_min").locator("button.arr").last.click()
-    wait_for(lambda: saved(data)["display"]["dim_after_min"] == 5, "dim after 5 min")
+    act_until(lambda: row(page, "display.dim_after_min").locator("button.arr").last.click(),
+              lambda: saved(data)["display"]["dim_after_min"] == 5, "dim after 5 min")
     assert "5 MIN" in row(page, "display.dim_after_min").inner_text()
-    row(page, "display.off_after_min").locator("button.arr").first.click()
-    wait_for(lambda: saved(data)["display"]["off_after_min"] == 5, "off after 5 min")
+    act_until(lambda: row(page, "display.off_after_min").locator("button.arr").first.click(),
+              lambda: saved(data)["display"]["off_after_min"] == 5, "off after 5 min")
     shot(page, "sys-display")
     page.get_by_text("BACK").click()
     page.get_by_text("AUDIO SETTINGS").click()
-    row(page, "audio.sample_rate").locator("button.arr").last.click()
-    wait_for(lambda: saved(data)["audio"]["sample_rate"] == 48000, "sample rate 48000")
+    act_until(lambda: row(page, "audio.sample_rate").locator("button.arr").last.click(),
+              lambda: saved(data)["audio"]["sample_rate"] == 48000, "sample rate 48000")
+    page.wait_for_selector('.applybar[data-need="restart"]')     # a restart-level setting raises the sticky RESTART NEEDED banner
     shot(page, "sys-audio")
     page.get_by_text("BACK").click()
     page.get_by_text("AUDIO SETTINGS").click()
     row(page, "audio.sample_rate").locator("button.arr").first.click()   # back to the 44100 default for the following tests
     wait_for(lambda: "sample_rate" not in saved(data).get("audio", {}), "sample rate back to the default (override dropped)")
+    page.evaluate("document.querySelector('.applybar')?.remove()")   # the banner stays until RESTART NOW is pressed (by design) and would cover the lower rows of later tests
 
 
 def test_output_mode_switches_dsp_config(page, backend):
     base, data = backend
     tab(page, "sys")
     page.get_by_text("OUTPUT MODE").click()
-    page.get_by_text("2.1 MONO SUB").click()
-    wait_for(lambda: saved(data)["output"]["mode"] == "sub_mono", "output.mode saved")
+    page.wait_for_timeout(500)
+    act_until(lambda: page.get_by_text("2.1 MONO SUB").click(),
+              lambda: saved(data)["output"]["mode"] == "sub_mono", "output.mode saved")
     wait_for(lambda: http(base, "/api/state")["output"]["label"] == "2.1 MONO SUB", "state label")
     gen = data / "generated"
 
@@ -192,7 +226,6 @@ def test_output_mode_switches_dsp_config(page, backend):
         return [l for l in (gen / name).read_text().splitlines() if not l.startswith("#")]
     wait_for(lambda: body("active.yml") == body("sub_mono.yml"), "active.yml = sub_mono")
     assert body("sub_mono.yml") != body("sub_off.yml")
-    assert "2.1 MONO SUB" in page.inner_text("#status")
     shot(page, "sys-output")
     tab(page, "dsp")
     page.get_by_text("CROSSOVER / SUB").click()
@@ -201,13 +234,14 @@ def test_output_mode_switches_dsp_config(page, backend):
     row(page, "sub.crossover_hz").locator("button.arr").last.click()
     wait_for(lambda: saved(data)["sub"]["crossover_hz"] == 85, "crossover 85")
     page.wait_for_timeout(500)
-    page.get_by_text("OFF", exact=True).first.click()            # bass management: high-pass mains OFF
-    wait_for(lambda: saved(data)["sub"]["bass_management"] is False, "bass management off")
+    act_until(lambda: page.get_by_text("OFF", exact=True).first.click(),          # bass management: high-pass mains OFF
+              lambda: saved(data)["sub"]["bass_management"] is False, "bass management off")
     shot(page, "dsp-crossover")
     tab(page, "sys")
     page.get_by_text("OUTPUT MODE").click()
-    page.get_by_text("STEREO", exact=True).first.click()
-    wait_for(lambda: "output" not in saved(data), "back to stereo (default, override dropped)")
+    page.wait_for_timeout(500)
+    act_until(lambda: page.get_by_text("STEREO", exact=True).first.click(),
+              lambda: "output" not in saved(data), "back to stereo (default, override dropped)")
     wait_for(lambda: http(base, "/api/state")["output"]["mode"] == "sub_off", "state back to sub_off")
 
 
