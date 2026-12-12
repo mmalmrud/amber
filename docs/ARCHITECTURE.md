@@ -1114,7 +1114,7 @@ available | applying | failed`. `current` is the short sha of HEAD (`current_dat
   `InvocationID` differs from the one before the start (or it was seen running). Caveat found on the Pi: the oneshot unit is unloaded as soon as it succeeds, and an unloaded
   unit reports no InvocationID, so a run that starts and ends between two 3 s polls looks like "never started". Therefore a unit that is `inactive` and was never seen
   also counts as finished once 6 s have passed and `git log -1` shows a different HEAD than before the apply; silence with an unmoved HEAD is `failed` ("did not start") after 60 s.
-  A finished unit re-runs the check (current/available/behind from git, `status` `up_to_date`), so the panel shows the new version even when the backend was not restarted.
+  A finished unit re-runs the check (current/available/behind from git, `status` `up_to_date`), so the panel shows the new version even when the backend was not restarted. If that check cannot reach the server, the status is `failed` with "updated, but could not check for newer versions" (HEAD still shown), never a false "up to date". An unreadable HEAD at apply time disables the HEAD-moved rule (only a seen run finishes).
   A failed unit stays loaded, so a failure is always visible. The unit first runs `sudo -n true`: the installer
   refuses to run as root and calls sudo itself, so the login user needs passwordless sudo (Raspberry Pi OS default); without it the update fails with that message in the journal.
 - **Backend restart decision** (`installer/finish.py backend_restart_reasons`): the installer restarts `amber-backend.service` when HEAD differs from the rev recorded in
