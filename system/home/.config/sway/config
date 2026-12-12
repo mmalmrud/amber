@@ -9,6 +9,8 @@ output * bg #000000 solid_color
 # 960x544 if the panel offers it; otherwise sway keeps the preferred mode.
 output HDMI-A-1 mode 960x544
 seat * hide_cursor 1000
+# Opt-in one-shot boot recorder (a no-op unless ~/amber/data/bootrec.flag exists; see docs/ARCHITECTURE.md, Boot).
+exec {{AMBER_HOME}}/.config/amber/bootrec.sh
 exec {{AMBER_HOME}}/.config/amber/shell.sh
 
 # Every Chromium --app window (the shell, the Spotify sign-in window) is borderless and tiled (one per workspace, fills the output).
