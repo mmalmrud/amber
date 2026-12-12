@@ -117,10 +117,13 @@ async def test_reveal_shell_runs_swaymsg_opacity(monkeypatch):
 
     async def fake(self, *args, timeout=5.0):
         sent.append(args)
-        return ""
+        return reply["v"]
+    reply = {"v": '[{"success": true}]'}
     monkeypatch.setattr(wm.Sway, "msg", fake)
     assert await d.reveal_shell()
     assert sent == [('[app_id="^chrome-127\\.0\\.0\\.1__-"] opacity 1',)]
+    reply["v"] = '[{"success": false, "error": "No matching node."}]'
+    assert not await d.reveal_shell()
 
 
 @pytest.mark.asyncio

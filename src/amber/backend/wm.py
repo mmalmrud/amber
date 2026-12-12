@@ -220,7 +220,14 @@ class Desktop:
         """The shell window starts invisible (system/home/.config/sway/config: opacity 0, so Chromium's blank first frame is never
         shown); the page reports `shell.ready` after its first paint and this makes it visible."""
         pattern = self.cfg()["apps"]["shell"]["app_id"]
-        await self.sway.msg(f'[app_id="{pattern}"] opacity 1')
+        out = await self.sway.msg(f'[app_id="{pattern}"] opacity 1')
+        try:
+            ok = all(r.get("success") for r in json.loads(out))
+        except (ValueError, AttributeError, TypeError):
+            ok = False
+        if not ok:                                   # swaymsg exits 0 even when no window matched (shell.sh reveals it after 20 s)
+            log.warning("shell window not revealed: sway matched no window (%s)", out.strip()[:120])
+            return False
         log.info("shell window revealed")
         return True
 

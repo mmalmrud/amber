@@ -486,16 +486,25 @@ changes under the same route (browse folders and searches, wizards, scans) do no
 
 - Order at power-on: backend (system service) first, then the login session (autologin on tty1, sway, `shell.sh`). `shell.sh` waits for `/api/state`
   before starting Chromium, but the backend may still be busy, and a module of the page can fail to load once. The failure seen on the Pi (the static
-  tab bar with an empty status area and an empty body, 52 min after boot) is such a one-off: `main.js` never ran. Boot-time snapshots (`tests/fixtures/pi_boot_snapshot.json`,
+  tab bar with an empty status area and an empty body, 52 min after boot) is most likely such a one-off (a module failing to load once, so `main.js` never ran); this is the likely cause, not confirmed: nothing was logged at the time. Boot-time snapshots (`tests/fixtures/pi_boot_snapshot.json`,
   and variants with services down / optional keys missing) render fine (`tests/shell/test_shell_boot.py`), so the shell code is not what throws.
 - Watchdog (inline classic script in `index.html`, before the module graph). The app calls `window.__amberBootReady()` after its first render. Not ready
-  after 8 s (and the backend answers `/api/state`), a `<script>`/`<link>` load error, an uncaught error or an unhandled rejection before ready: one
+  after 20 s (and the backend answers `/api/state`), a `<script>`/`<link>` load error, an uncaught error or an unhandled rejection before ready: one
   `POST /api/log` (reason, the failing files from the resource timing list, attempt number), then `location.reload()` after 1, 2, 4 ... at most 30 s
   (counter in `sessionStorage`, reset once ready). If the backend is down the page does not reload (it would land on Chromium's error page) and looks again every 4 s. After
   ready nothing reloads the page.
 - No blank first frame: the sway config starts the shell window at `opacity 0` (over the black `swaybg`). After the first paint the page sends
   `shell.ready` and the backend runs `swaymsg '[app_id=...] opacity 1'`. Fallback: `shell.sh` runs the same swaymsg 20 s after starting Chromium, so a broken page never
-  leaves a black panel. The Spotify sign-in window is not affected (its app_id differs).
+  leaves a black panel (one sleeper process per respawn, harmless). The Spotify sign-in window is not affected (its app_id differs). While sway has a socket but
+  swaymsg fails or hangs, every touch (`activity()` forces a display retry) runs one swaymsg (5 s timeout).
+
+Watched-reboot checklist (white flash and boot):
+1. Before rebooting, on the Pi in the session: `swaymsg '[app_id="^chrome-127\.0\.0\.1__-"] opacity 0'`, `grim /tmp/a.png` (black), then `opacity 1` and `grim` (UI). Proves opacity works.
+2. Reboot and film the panel (phone, slow motion). Note the phase of any flash: firmware/kernel (0-4 s: 640x480 simplefb, then vc4 modeset to 960x544), sway start (about 12 s: HDMI resync), or Chromium (about 17 s).
+3. Journal (`journalctl -b -u amber-backend`): expect at most one `desktop display ... failed ... (retrying with backoff` line (not one per second), then `ok again after N failed tries`; `shell window revealed` a few seconds after Chromium starts. No `shell boot:` line on a healthy boot; if present it names the reason and the failing files.
+4. Backend reveal vs fallback: `shell window revealed` in the journal = backend reveal; no such line but the UI appeared about 20 s after Chromium start = shell.sh fallback (the page did not report ready: look for `shell boot:`). `shell window not revealed: sway matched no window` = app_id mismatch.
+5. Panel stays black: `swaymsg '[app_id=".*"] opacity 1'` as the login user; check `grim` and the journal for `shell boot:` lines. Black after 20 s means opacity does not work: remove the `for_window ... opacity 0` line from the sway config.
+6. If the flash is still there and happens before sway/Chromium start, it is the panel or an HDMI resync, not software; next candidates: `video=HDMI-A-1:960x544@60` on the kernel command line, and dropping `output HDMI-A-1 mode 960x544` (the panel's preferred mode already is 960x544).
 
 ## Spotify (Soloist, milestone S1)
 

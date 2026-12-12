@@ -77,11 +77,11 @@ def browser():
         b.close()
 
 
-# init script: record the long timers the watchdog sets (the reload backoff) and let a test shorten the 8 s no-render timeout
+# init script: record the long timers the watchdog sets (the reload backoff) and let a test shorten the 20 s no-render timeout
 SPY = """
 window.__timers = [];
 const st = window.setTimeout;
-window.setTimeout = function (f, ms, ...a) { if (ms >= 900) window.__timers.push(ms); return st.call(window, f, window.__fast && ms === 8000 ? 1200 : ms, ...a); };
+window.setTimeout = function (f, ms, ...a) { if (ms >= 900) window.__timers.push(ms); return st.call(window, f, window.__fast && ms === 20000 ? 1200 : ms, ...a); };
 """
 
 

@@ -10,7 +10,7 @@
 <link rel="icon" href="data:,">
 <script>
 // Boot watchdog (classic script, runs before the module graph). If the app has not set window.__amberReady (first render done) within
-// 8 s, or a script/module fails to load, or an error escapes during startup: report it to the backend (POST /api/log, ends up in the
+// 20 s, or a script/module fails to load, or an error escapes during startup: report it to the backend (POST /api/log, ends up in the
 // journal), then reload with backoff (1, 2, 4 ... 30 s; the attempt counter lives in sessionStorage and resets once the app is ready).
 (function () {
   var KEY = 'amber.bootTries', done = false, timer = null;
@@ -43,13 +43,13 @@
   }, true);
   addEventListener('unhandledrejection', function (e) { heal('rejection', e.reason && (e.reason.stack || e.reason.message || e.reason)); });
   window.__amberBootReady = function () { window.__amberReady = true; clearTimeout(timer); setTries(0); };
-  // No ready signal after 8 s: if the backend answers, the page itself is broken (reload); if it does not, wait and look again.
+  // No ready signal after 20 s (the first render needs the websocket state; a loaded Pi at boot can be slow): if the backend answers, the page itself is broken (reload); if it does not, wait and look again.
   function check() {
     if (window.__amberReady || done) return;
     fetch('/api/state', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw 0; heal('timeout', 'no first render after ' + Math.round(performance.now()) + ' ms'); },
       function () { timer = setTimeout(check, 4000); });
   }
-  timer = setTimeout(check, 8000);
+  timer = setTimeout(check, 20000);
 })();
 </script>
 <link rel="stylesheet" href="css/base.css">
