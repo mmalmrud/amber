@@ -8,6 +8,50 @@
 <meta name="theme-color" content="#000000">
 <style>html,body{background:#000;margin:0}</style>
 <link rel="icon" href="data:,">
+<script>
+// Boot watchdog (classic script, runs before the module graph). If the app has not set window.__amberReady (first render done) within
+// 20 s, or a script/module fails to load, or an error escapes during startup: report it to the backend (POST /api/log, ends up in the
+// journal), then reload with backoff (1, 2, 4 ... 30 s; the attempt counter lives in sessionStorage and resets once the app is ready).
+(function () {
+  var KEY = 'amber.bootTries', done = false, timer = null;
+  function tries() { try { return +sessionStorage.getItem(KEY) || 0; } catch (e) { return 0; } }
+  function setTries(n) { try { sessionStorage.setItem(KEY, String(n)); } catch (e) { /* storage blocked */ } }
+  function bad() {           // files of the module graph that came back with an error status or not at all (the error event only names main.js)
+    try {
+      return performance.getEntriesByType('resource').filter(function (e) { return e.responseStatus >= 400 || (e.responseStatus === 0 && e.decodedBodySize === 0); })
+        .map(function (e) { return e.name.replace(location.origin, '') + ' ' + e.responseStatus; }).join(', ');
+    } catch (e) { return ''; }
+  }
+  function report(why, detail) {
+    detail = String(detail || ''); var b = bad(); if (b) detail += ' [failed: ' + b + ']';
+    try {
+      fetch('/api/log', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kind: 'boot', why: why, detail: detail.slice(0, 600), attempt: tries() + 1, ms: Math.round(performance.now()) }) }).catch(function () {});
+    } catch (e) { /* ignore */ }
+  }
+  function heal(why, detail) {
+    if (window.__amberReady || done) return;
+    done = true; clearTimeout(timer);
+    report(why, detail);
+    var n = tries(); setTries(n + 1);
+    setTimeout(function () { location.reload(); }, Math.min(30000, 1000 * Math.pow(2, n)));
+  }
+  addEventListener('error', function (e) {
+    var t = e.target;
+    if (t && t !== window) { if (t.tagName === 'SCRIPT' || t.tagName === 'LINK') heal('load-error', t.src || t.href); return; }
+    heal('error', (e.message || 'error') + ' @' + (e.filename || '') + ':' + (e.lineno || 0));
+  }, true);
+  addEventListener('unhandledrejection', function (e) { heal('rejection', e.reason && (e.reason.stack || e.reason.message || e.reason)); });
+  window.__amberBootReady = function () { window.__amberReady = true; clearTimeout(timer); setTries(0); };
+  // No ready signal after 20 s (the first render needs the websocket state; a loaded Pi at boot can be slow): if the backend answers, the page itself is broken (reload); if it does not, wait and look again.
+  function check() {
+    if (window.__amberReady || done) return;
+    fetch('/api/state', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw 0; heal('timeout', 'no first render after ' + Math.round(performance.now()) + ' ms'); },
+      function () { timer = setTimeout(check, 4000); });
+  }
+  timer = setTimeout(check, 20000);
+})();
+</script>
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/screens.css">
 <link rel="stylesheet" href="css/fx.css">

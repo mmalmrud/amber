@@ -714,7 +714,7 @@ export function createMock(store) {
     'display.wake': () => { dev.wakes++; if (st.display.power !== 'on') { st.display.power = 'on'; push(); } },
     'display.sleep': () => { st.display.power = 'off'; push(); },
     'input.grab': a => { grabbed = !!a.on; },
-    'app.home': () => {}, 'osk.toggle': () => {}, 'osk.show': () => {}, 'osk.hide': () => {},
+    'app.home': () => {}, 'shell.ready': () => { dev.shellReady = (dev.shellReady || 0) + 1; }, 'osk.toggle': () => {}, 'osk.show': () => {}, 'osk.hide': () => {},
     // ?update=available|offline|fail: what the next CHECK finds (offline/fail: status failed). window.amberMock.dev.updateCalls records the commands.
     'update.check': async () => {
       dev.updateCalls.push('check'); st.update.status = 'checking'; st.update.error = null; push();

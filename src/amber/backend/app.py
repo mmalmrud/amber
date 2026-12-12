@@ -1,9 +1,11 @@
 """aiohttp application: static shell, /api/state, /api/settings, /ws, Spotify sign-in pages, /cal stub, mock-hw helpers."""
 from __future__ import annotations
 
+import collections
 import json
 import html
 import logging
+import time
 
 from aiohttp import WSMsgType, web
 
@@ -15,6 +17,7 @@ from amber.backend.spotify_api import SpotifyApiError
 log = logging.getLogger("amber.app")
 CTRL = web.AppKey("controller", Controller)
 ORIGINS = web.AppKey("allowed_origins", tuple)
+LOG_TIMES = web.AppKey("log_times", collections.deque)
 LOCAL_ORIGINS = ("http://127.0.0.1:8080", "http://localhost:8080")
 
 
@@ -36,6 +39,33 @@ async def api_settings(request: web.Request) -> web.Response:
 async def api_dsp_stats(request: web.Request) -> web.Response:
     """Counters of the DSP apply strategy (sent / skipped / restarts / ducks / last set_config ms), for verification."""
     return web.json_response(request.app[CTRL].dsp_stats)
+
+
+LOG_LIMIT = 30                                   # shell log lines per minute (a reload loop must not flood the journal)
+
+
+async def api_log(request: web.Request) -> web.Response:
+    """POST /api/log: the shell's boot watchdog reports why it is about to reload (failed module, startup exception, no first render).
+    Lands in the journal as one WARNING line; same-origin only, small, rate limited."""
+    origin = request.headers.get("Origin")
+    if origin is not None and origin not in request.app[ORIGINS]:
+        return web.Response(status=403, text="origin not allowed")
+    now = time.monotonic()
+    recent = request.app[LOG_TIMES]
+    while recent and now - recent[0] > 60:
+        recent.popleft()
+    if len(recent) >= LOG_LIMIT:
+        return web.Response(status=429)
+    recent.append(now)
+    body = await request.content.read(4096)
+    try:
+        d = json.loads(body.decode("utf-8", "replace"))
+        d = d if isinstance(d, dict) else {"detail": str(d)}
+    except ValueError:
+        d = {"detail": body.decode("utf-8", "replace")}
+    clean = {str(k)[:20]: str(v).replace("\n", " ")[:600] for k, v in list(d.items())[:8]}
+    log.warning("shell %s: %s", clean.pop("kind", "log"), " ".join(f"{k}={v!r}" for k, v in clean.items()))
+    return web.Response(status=204)
 
 
 PAGE_CSS = ("body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#000;"
@@ -158,10 +188,12 @@ def create_app(ctrl: Controller, *, mock: bool = False, allowed_origins: tuple =
     app = web.Application(middlewares=[no_cache])
     app[CTRL] = ctrl
     app[ORIGINS] = tuple(allowed_origins)
+    app[LOG_TIMES] = collections.deque()
     app.router.add_get("/", index)
     app.router.add_get("/api/state", api_state)
     app.router.add_get("/api/settings", api_settings)
     app.router.add_get("/api/dsp-stats", api_dsp_stats)
+    app.router.add_post("/api/log", api_log)
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/spotify/login", spotify_login)
     app.router.add_get("/spotify/callback", spotify_callback)

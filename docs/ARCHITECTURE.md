@@ -153,6 +153,7 @@ for numbers, `label` for display. `data/settings.json` = `{"schema_version": N, 
 - `GET /api/settings` -> `{"schema": ..., "values": <effective>}`.
 - `GET /api/dsp-stats` -> `{sent, skipped, restarts, ducks, last_ms}`: counters of the DSP apply strategy since backend start (verification aid).
 - `GET /ws` websocket, JSON messages.
+- `POST /api/log` the shell's boot watchdog reports why it is about to reload (`{kind:"boot", why, detail, attempt, ms}`); one `WARNING amber.app: shell boot: ...` journal line (same-origin only, 4 KB, 30 per minute, 204).
 - `GET /nas/art?s=<server id>&u=<ref>` cover art of a NAS track (MPD `albumart`, then `readpicture`; DLNA: the item's `albumArtURI`, only from the server's own host), 404 without a picture.
 - `GET/POST /cal` the microphone-calibration upload page, only while the wizard's two-minute window is open (`rc.cal_open`); 404 otherwise. One multipart text file (max 200 KB), then the window closes; the file is only parsed as numbers. The wizard's CANCEL kills the player and the recorder at once (`AlsaAudio.play_record`).
 
@@ -222,6 +223,7 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
 | `dsp.preset_delete` | `{name}` | delete a saved preset (result `{name}`); the current preset becomes `custom` if it was that one |
 | `dsp.clip_reset` | | zero the clip counter (ours and CamillaDSP's) |
 | `display.wake` / `display.sleep` | | |
+| `shell.ready` | | the page painted its first frame: `Desktop.reveal_shell` makes the shell window visible (sway `opacity 1`); see "Boot" |
 | `input.grab` | `{on}` | when on, encoder rotate/push go to the page as events instead of volume/play-pause |
 | `app.home` | | hide the keyboard, focus the shell window (encoder long-press does the same; also closes the sign-in window's focus) |
 | `osk.show` / `osk.hide` / `osk.toggle` | | on-screen keyboard (squeekboard) |
@@ -304,7 +306,7 @@ last activity.
 panel exposes no `/sys/class/backlight`, no DDC/I2C). With `off`, the controller (`_apply_display`, called from `dispatch_idle`, `tick` and
 `after_setting`) calls `Desktop.display(on)` = `swaymsg output * power off|on` (DPMS: the HDMI signal stops and the panel cuts its backlight)
 whenever the idle machine's `power` becomes or stops being `off` (timer, `display.sleep`, soft standby; wake on touch, encoder, push, remote,
-Bluetooth, playback start). Only changes call sway; a failed call is retried on the next tick; switching to `dim` while blank powers the
+Bluetooth, playback start). Only changes call sway; a failed call (sway not up yet at boot: no `sway-ipc` socket, `SwayUnavailable`, no swaymsg process is spawned) is retried with a backoff of 1, 2, 4 ... 30 s and logged once (a touch retries at once); switching to `dim` while blank powers the
 outputs back on. The touch device stays a sway input while the output is off, Chromium gets the touch and the shell sends `display.wake`
 and swallows that tap (input.js). Fallback if DPMS cannot wake on touch: deep sleep (suspend) is not implemented.
 
@@ -470,7 +472,7 @@ changes under the same route (browse folders and searches, wizards, scans) do no
   `chrome-<host>__<path>-<profile>`, e.g. the shell `chrome-127.0.0.1__-Default`) through `swaymsg -t get_tree`. Found: move to the workspace, focus. Not found:
   `swaymsg exec chromium.sh --app=<url>`, poll up to 15 s, then the same. `app.home` focuses the shell (workspace 1). Sway fullscreen is not used
   (it hides the layer-shell keyboard); one tiled borderless window per workspace fills the output, shell on 1, sign-in window on 2.
-  SWAYSOCK is found in `/run/user/<uid>/sway-ipc.*.sock`. Every lookup logs the matching windows and all app_ids (`journalctl -u amber-backend`).
+  SWAYSOCK is found in `/run/user/<uid>/sway-ipc.*.sock` (newest by mtime, looked up again on every swaymsg: the backend starts before the login session's sway). Every lookup logs the matching windows and all app_ids (`journalctl -u amber-backend`).
 - Long touch: the shell blocks `contextmenu` in a capture listener on `window` (main.js) and sets `user-select:none` (text fields excepted), `-webkit-touch-callout:none` and `-webkit-user-drag:none` on images and canvases (base.css); the long-press action sheets use pointer events and are unaffected.
 - Keyboard: `squeekboard` is started by the sway config. Chromium runs with `--enable-wayland-ime --wayland-text-input-version=3` (`chromium.sh`), so a
   focused text field shows the keyboard by itself and blur hides it. `osk.show|hide|toggle` (WebSocket commands) call `busctl --user call sm.puri.OSK0
@@ -480,6 +482,30 @@ changes under the same route (browse folders and searches, wizards, scans) do no
   `org.gnome.desktop.a11y.applications screen-keyboard-enabled true`. Change it as the login user (in the sway session) with
   `gsettings set org.gnome.desktop.input-sources sources "[('xkb','us')]"` and restart squeekboard. Look: `~/.config/gtk-3.0/gtk.css` (black, amber
   keys, monospace). `adwaita-icon-theme` supplies its key icons. Debug: `tools/screenshot.sh` and the backend log.
+
+## Boot: self-healing shell and no blank first frame
+
+- Order at power-on: backend (system service) first, then the login session (autologin on tty1, sway, `shell.sh`). `shell.sh` waits for `/api/state`
+  before starting Chromium, but the backend may still be busy, and a module of the page can fail to load once. The failure seen on the Pi (the static
+  tab bar with an empty status area and an empty body, 52 min after boot) is most likely such a one-off (a module failing to load once, so `main.js` never ran); this is the likely cause, not confirmed: nothing was logged at the time. Boot-time snapshots (`tests/fixtures/pi_boot_snapshot.json`,
+  and variants with services down / optional keys missing) render fine (`tests/shell/test_shell_boot.py`), so the shell code is not what throws.
+- Watchdog (inline classic script in `index.html`, before the module graph). The app calls `window.__amberBootReady()` after its first render. Not ready
+  after 20 s (and the backend answers `/api/state`), a `<script>`/`<link>` load error, an uncaught error or an unhandled rejection before ready: one
+  `POST /api/log` (reason, the failing files from the resource timing list, attempt number), then `location.reload()` after 1, 2, 4 ... at most 30 s
+  (counter in `sessionStorage`, reset once ready). If the backend is down the page does not reload (it would land on Chromium's error page) and looks again every 4 s. After
+  ready nothing reloads the page.
+- No blank first frame: the sway config starts the shell window at `opacity 0` (over the black `swaybg`). After the first paint the page sends
+  `shell.ready` and the backend runs `swaymsg '[app_id=...] opacity 1'`. Fallback: `shell.sh` runs the same swaymsg 20 s after starting Chromium, so a broken page never
+  leaves a black panel (one sleeper process per respawn, harmless). The Spotify sign-in window is not affected (its app_id differs). While sway has a socket but
+  swaymsg fails or hangs, every touch (`activity()` forces a display retry) runs one swaymsg (5 s timeout).
+
+Watched-reboot checklist (white flash and boot):
+1. Before rebooting, on the Pi in the session: `swaymsg '[app_id="^chrome-127\.0\.0\.1__-"] opacity 0'`, `grim /tmp/a.png` (black), then `opacity 1` and `grim` (UI). Proves opacity works.
+2. Reboot and film the panel (phone, slow motion). Note the phase of any flash: firmware/kernel (0-4 s: 640x480 simplefb, then vc4 modeset to 960x544), sway start (about 12 s: HDMI resync), or Chromium (about 17 s).
+3. Journal (`journalctl -b -u amber-backend`): expect at most one `desktop display ... failed ... (retrying with backoff` line (not one per second), then `ok again after N failed tries`; `shell window revealed` a few seconds after Chromium starts. No `shell boot:` line on a healthy boot; if present it names the reason and the failing files.
+4. Backend reveal vs fallback: `shell window revealed` in the journal = backend reveal; no such line but the UI appeared about 20 s after Chromium start = shell.sh fallback (the page did not report ready: look for `shell boot:`). `shell window not revealed: sway matched no window` = app_id mismatch.
+5. Panel stays black: `swaymsg '[app_id=".*"] opacity 1'` as the login user; check `grim` and the journal for `shell boot:` lines. Black after 20 s means opacity does not work: remove the `for_window ... opacity 0` line from the sway config.
+6. If the flash is still there and happens before sway/Chromium start, it is the panel or an HDMI resync, not software; next candidates: `video=HDMI-A-1:960x544@60` on the kernel command line, and dropping `output HDMI-A-1 mode 960x544` (the panel's preferred mode already is 960x544).
 
 ## Spotify (Soloist, milestone S1)
 
