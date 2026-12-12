@@ -33,7 +33,7 @@ def test_bar_hidden_when_list_does_not_overflow(page):
     assert page.evaluate("document.querySelectorAll('.sbar:not([hidden])').length") == 0
     enter_spotify(page)
     page.get_by_text("SEE ALL PLAYLISTS").click()
-    page.wait_for_selector(".brow.br-b")
+    page.wait_for_selector(".tile")
     page.wait_for_timeout(200)
     assert page.locator(".sbar").is_visible()                            # 7 playlists overflow the 470 px view
     page.get_by_text("SEARCH", exact=True).first.click()                  # an empty search: a note only

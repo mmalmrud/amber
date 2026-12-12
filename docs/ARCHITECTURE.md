@@ -184,6 +184,7 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `browse.open` | `{path, offset?}` | shared browser page `{title, items, next_offset, sections?, header?, unavailable?}`, see Browse below |
 | `browse.search` | `{q, source: spotify\|nas, types?, offset?}` | same Page shape (NAS: MPD `search` over the mounts + ContentDirectory `Search`) |
 | `browse.play` | `{path or uri, action?: now\|next\|queue\|from_here, shuffle?: bool, from_item_id?, index?}` | Spotify, see "Browse UI and queues (S3)": `now` = Soloist `play {uri}` (+ `set_shuffle` when `shuffle` is given); `next`/`queue` = `add_to_queue` (tracks; albums/playlists add their tracks, first 50; result `{added, capped}`); `from_here` = play the context `path`, skip to track `from_item_id` (`index` = its position), result `{mode: context\|alone}`. Without `action`, `from_item_id` alone plays that track |
+| `browse.favourite` | `{uri: spotify:playlist:<id>, on?: bool (omitted: toggle), name?, subtitle?, image?}` | add / remove a favourite playlist (per Spotify account, cached name and cover url); result `{favourite, count}`; error for a non-playlist uri or beyond 200 favourites |
 | `browse.recent_queries` | `{add?: q, clear?: true}` | the last 8 search queries, newest first (kept in `state.json`); `add` drops an entry the new one extends |
 | `queue.get` | `{source?}` | the Queue payload of `source` (default: the current source), see "Queue screen (S4)" |
 | `queue.jump` / `queue.remove` | `{index or id, source?}` | by position in `upcoming` or by item id; "not supported for Spotify" where the capability is false |
@@ -293,6 +294,14 @@ update run failed, `check_ok: false`, or none ran for 21 days) | `null`. `solois
 for `dim`, and plays the power-on sweep on `on` after `off`. The idle timers live in the backend
 (they must work while Chromium shows Spotify); the shell reports touches with
 `{"type":"cmd","cmd":"display.wake"}` and swallows the first touch while `off`.
+
+**Real blanking** (`display.blank_mode`, `dim` | `off`, default `dim` until the WaveShare panel is confirmed to cut its backlight on signal loss). The black page alone leaves the panel backlight on (the WaveShare
+panel exposes no `/sys/class/backlight`, no DDC/I2C). With `off`, the controller (`_apply_display`, called from `dispatch_idle`, `tick` and
+`after_setting`) calls `Desktop.display(on)` = `swaymsg output * power off|on` (DPMS: the HDMI signal stops and the panel cuts its backlight)
+whenever the idle machine's `power` becomes or stops being `off` (timer, `display.sleep`, soft standby; wake on touch, encoder, push, remote,
+Bluetooth, playback start). Only changes call sway; a failed call is retried on the next tick; switching to `dim` while blank powers the
+outputs back on. The touch device stays a sway input while the output is off, Chromium gets the touch and the shell sends `display.wake`
+and swallows that tap (input.js). Fallback if DPMS cannot wake on touch: deep sleep (suspend) is not implemented.
 
 ## Output model and devices (schema 3)
 
@@ -917,6 +926,19 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   States: not signed in = SIGN IN TO SPOTIFY (`spotify.login`; the page loads by itself once `state.spotify.signed_in` flips), error =
   retry row, empty or unavailable sections are hidden. The home Page also carries per-section `path` and a LIBRARY section
   (LIKED SONGS, FOLLOWED ARTISTS unless that endpoint is unavailable).
+  **Playlists as tiles, favourites only.** The library's PLAYLISTS (`spotify:playlists`, also the YOUR PLAYLISTS section of the home page)
+  lists only the favourite playlists, from `backend/favourites.py`: `data/spotify-favourites.json`, `{last, accounts: {<account id>: [{uri,
+  id, name, subtitle, image}]}}` (account id from `/me`, the last known one when offline; name and cover url are cached, so the grid needs
+  no Web API call and the picker refreshes them). The page carries `view: "tiles"` and `add_path`; the shell draws a grid of 4 columns
+  (`.tgrid`, cover from the existing `cover()` helper, name under it cut to two lines) with an ADD tile first. Encoder: rotate walks the
+  tiles in reading order (the ADD tile is item 0), push opens. A long press opens the action sheet (PLAY NOW, SHUFFLE, PLAY NEXT, ADD TO
+  QUEUE, REMOVE FROM FAVOURITES). The ADD tile opens the picker `spotify:playlists_all` (every playlist, paged, `picker: true`, each item
+  has `favourite`): a row toggles its check box through `browse.favourite` (touch and encoder alike). A playlist page header also carries
+  `favourite`, shown as a FAVOURITE: ON/OFF button next to PLAY and SHUFFLE. No favourites yet: just the ADD tile and a one-line hint (the
+  home section shows an ADD FAVOURITE PLAYLISTS row). REVERSE and the scroll bar work as for any page list. NAS/MPD playlists and search
+  results keep plain rows (only the Spotify library uses tiles). Without a store (`SpotifyProvider(web)`) PLAYLISTS lists everything as
+  before. Tests: `tests/backend/test_favourites.py`, `tests/shell/test_shell_tiles.py` (`AMBER_TILE_SHOTS=<dir>` saves screenshots; mock
+  `?favs=none` starts empty, favourites persist in the mock's localStorage).
   Long lists (`shell/js/scrollbar.js`, attached by `main.js render()` to every `.scroll` container): a 28 px touch strip with a thumb
   (>= 56 px, sized to the visible fraction) that is dragged with pointer events, a track tap centres the thumb on the finger, it is hidden
   while the list does not overflow, follows lazy loading (ResizeObserver / MutationObserver) and shows the first letter of the top row

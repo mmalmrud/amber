@@ -322,3 +322,21 @@
 .rcscreen .row .arr{width:48px}
 .rcidle>div:nth-child(2){flex:0 0 400px}
 .rcidle .stack{gap:6px}
+
+/* PLAYLIST TILES (library PLAYLISTS = the favourites, 4 per row; the picker's rows carry a check box) */
+.tgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:10px 12px 12px}
+.tile{display:flex;flex-direction:column;align-items:center;gap:6px;padding:6px 4px 8px;border:2px solid transparent;cursor:pointer;touch-action:pan-y;-webkit-touch-callout:none;min-width:0}
+.tile:active{border-color:var(--a)}
+.tile .cv{width:144px;height:144px;display:block;border:1px solid var(--b);image-rendering:pixelated;background:#000}
+.tile .tplus{width:144px;height:144px;box-sizing:border-box;border:2px dashed var(--d);display:flex;align-items:center;justify-content:center;font-size:84px;line-height:84px;color:var(--d)}
+.tile .tn{width:100%;text-align:center;font-size:24px;line-height:26px;height:52px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
+.tile.add .tn{color:var(--d)}
+.tile.focus{border-color:var(--a)}
+.tile.focus .tn,.tile.focus .tplus{color:var(--a)}
+.tile.focus .tplus{border-color:var(--a)}
+.tile.focus .cv{border-color:var(--a)}
+.chk{display:block;flex:none;margin-left:auto;width:40px;height:40px;box-sizing:border-box;border:2px solid var(--d);position:relative}
+.chk.on{background:var(--a)!important;border-color:var(--a)!important}
+.chk.on::after{content:"";position:absolute;left:12px;top:3px;width:11px;height:21px;border:solid #000;border-width:0 5px 5px 0;transform:rotate(45deg)}
+.brow.pick .rt{min-width:0}
+.bdetail .dbtn .favb{flex:1.4}

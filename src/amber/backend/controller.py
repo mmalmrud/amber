@@ -31,6 +31,7 @@ from amber.backend.idle import IdleConfig, IdleMachine
 from amber.backend.mpd import MpdError, empty_now
 from amber.backend.spotify import empty_spotify_now
 from amber.backend.queue import QueueError, QueueHub, SpotifyQueue
+from amber.backend.favourites import FavouritesStore
 from amber.backend.browse import BrowseError, BrowseHub, SpotifyProvider, play_uri
 from amber.backend import nas as nas_mod
 from amber.backend import youtube as youtube_mod
@@ -129,7 +130,7 @@ class Controller:
         self.youtube = youtube or youtube_mod.YoutubeService(lambda: self.cfg, on_change=self._youtube_changed, desktop=self.desktop)
         self.youtube.on_change = self._youtube_changed
         self.youtube.on_home, self.youtube.on_stop, self.youtube.on_gone = self.app_home, self.youtube.stop, self._youtube_window_gone
-        self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web), "nas": self._nas_provider,
+        self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web, FavouritesStore()), "nas": self._nas_provider,
                                  "youtube": youtube_mod.YoutubeProvider(self.youtube)})
         self.spotify = spotify                  # SoloistClient (or None: no Spotify)
         if spotify is not None:
@@ -142,6 +143,7 @@ class Controller:
         self.queue_delay_s = 0.15
         self._yt_sig: tuple | None = None
         self._queue_rev = 0                       # stamped on every queue payload when its computation starts (the shell drops older ones)
+        self._display_on: bool | None = None    # sway output power as last applied; None = unknown (a restart may find them off), the first apply always calls sway
         self._engine_probe = engine_probe or engine_mod.read_engine       # blocking (files, `soloist --version`): run in a thread
         self.engine_info: dict = {"installed": False, "version": None, "build_date": None, "expires": None, "checked": None,
                                   "check_ok": None, "restart_pending": False}
@@ -269,6 +271,8 @@ class Controller:
         for t in self._tasks:
             t.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        if self._display_on is not True and await self._desktop("display", True):      # never leave the panel dark behind a stopped backend
+            self._display_on = True
         if self.updates is not None:
             await self.updates.stop()
         await self.usb.close()
@@ -816,13 +820,28 @@ class Controller:
             elif e == "resume":
                 await self.apply_levels()
         if events:
+            await self._apply_display()
             self.changed()
+
+    def _display_wanted(self) -> bool:
+        """True = outputs powered. The HDMI signal only goes off when the screen is off and display.blank_mode is `off`."""
+        return not (self.idle.power == "off" and self.cfg["display"].get("blank_mode", "off") == "off")
+
+    async def _apply_display(self) -> None:
+        """Bring sway's output power in line with the idle machine; only calls the desktop on a change (a failed call is retried)."""
+        want = self._display_wanted()
+        if want == self._display_on:
+            return
+        if await self._desktop("display", want):
+            self._display_on = want
 
     async def activity(self) -> None:
         await self.dispatch_idle(self.idle.activity())
+        await self._apply_display()                 # a restart that found the outputs off: the first touch powers them on
 
     async def tick(self) -> None:
         await self.dispatch_idle(self.idle.tick())
+        await self._apply_display()                 # also covers a start in saved soft standby, and a failed call
         await self._update_playing()
         if self.bridges is not None and self._compute_active() != self._active:      # a vanished card's block goes once audio is idle
             self.schedule_dsp()
@@ -1530,7 +1549,7 @@ class Controller:
         if cmd == "spotify.play":
             await self._spotify_play(a["uri"])
             return None
-        if cmd in ("browse.open", "browse.search", "browse.play", "browse.recent_queries"):
+        if cmd in ("browse.open", "browse.search", "browse.play", "browse.recent_queries", "browse.favourite"):
             return await self._browse_cmd(cmd, a)
         if cmd in ("queue.get", "queue.jump", "queue.remove", "queue.move", "queue.clear", "queue.shuffle", "queue.repeat"):
             return await self._queue_cmd(cmd, a)
@@ -1681,6 +1700,8 @@ class Controller:
                 return await self.browse.search(a.get("q") or "", a.get("source") or "spotify", types, a.get("offset") or 0)
             if cmd == "browse.recent_queries":
                 return self._recent_queries(a)
+            if cmd == "browse.favourite":      # {uri, on?: bool (omitted: toggle), name?, subtitle?, image?} -> {favourite, count}
+                return await self.browse.providers["spotify"].set_favourite(a["uri"], a.get("on"), a)
             return await self._browse_play(a)
         except (SpotifyApiError, BrowseError) as e:
             raise CommandError(str(e)) from e
@@ -2095,6 +2116,7 @@ class Controller:
             await self.bluetooth.apply_settings()                  # the adapter alias changes live
         if key.startswith("display."):
             await self.dispatch_idle(self.idle.configure(self._idle_cfg()))
+            await self._apply_display()                            # display.blank_mode can change while the screen is off
         if key in ("audio.max_volume_db", "audio.min_volume_db", "headphones.volume_cap_db"):
             self.volume.reclamp()
             await self.apply_levels()

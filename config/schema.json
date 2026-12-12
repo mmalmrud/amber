@@ -357,6 +357,16 @@
       "unit": "%",
       "label": "Dim level"
     },
+    "display.blank_mode": {
+      "type": "enum",
+      "ui": true,
+      "apply": "live",
+      "values": [
+        "dim",
+        "off"
+      ],
+      "label": "Blank screen"
+    },
     "display.off_after_min": {
       "type": "enum",
       "ui": true,

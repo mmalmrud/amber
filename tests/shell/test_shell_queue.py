@@ -243,7 +243,7 @@ def test_queue_note_after_browse_action_and_queue_via_now(page):
     page.wait_for_selector(".brow")
     page.wait_for_timeout(350)
     page.get_by_text("SEE ALL PLAYLISTS").click()
-    page.locator(".brow", has_text="Chill").first.click()
+    page.locator(".tile", has_text="Chill").first.click()
     page.wait_for_selector(".bdetail")
     page.locator(".brow.br-t").nth(2).click()
     page.get_by_text("PLAY NEXT").click()
