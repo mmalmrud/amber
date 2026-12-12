@@ -9,7 +9,8 @@ from . import aloop, settings_step
 
 BEGIN, END = "# BEGIN amber", "# END amber"
 SPECIAL = ("boot-config.block", "boot-overlays")   # handled by boot_config.py
-HOME_DIRS = ["music", ".config/mpd/playlists"]
+HOME_DIRS = ["music", ".config/mpd/playlists", ".config/mpd/cache"]
+PRIVATE_DIRS = [".config/mpd", ".config/mpd/cache"]
 # our own user units (system/home/.config/systemd/user): enabled by symlink, as `systemctl --user enable` would
 OWN_USER_UNITS = {"amber-soloist.service": "default.target.wants", "amber-soloist-update.timer": "timers.target.wants"}
 # WirePlumber 0.4 (Bookworm) reads Lua config from main.lua.d; 0.5 (Trixie) reads only wireplumber.conf.d and warns about the Lua dir.
@@ -22,6 +23,9 @@ def wireplumber_is_old(ctx: Context) -> bool:
     return ctx.codename in ("", "bookworm")
 
 
+# oneshot system units that are only started on demand: never enabled, never restarted by the installer
+# (amber-update.service runs this very installer)
+ONESHOT_UNITS = {"amber-update.service"}
 GLOBAL_USER_UNITS = ["mpd.service", "pipewire.socket", "pipewire-pulse.socket",
                      "wireplumber.service"]
 
@@ -52,7 +56,8 @@ def action_for(rel: str, ctx: Context):
         ctx.restart.add(name.replace("@.service", "@*.service"))      # running instances only (systemctl try-restart)
     elif rel.startswith("etc/systemd/system/") and rel.endswith(".service"):
         ctx.units_changed = True
-        ctx.restart.add(name)
+        if name not in ONESHOT_UNITS:                 # restarting it would run (or kill) an update
+            ctx.restart.add(name)
     elif rel.startswith("etc/systemd/system/"):
         ctx.units_changed = True
         ctx.reboot_needed = True                      # getty drop-in
@@ -70,6 +75,8 @@ def action_for(rel: str, ctx: Context):
         ctx.user_units_changed = True
         if name in OWN_USER_UNITS:                    # not the oneshot update service: restarting it would run an update
             ctx.user_restart.add(name)
+        elif rel.startswith("home/.config/systemd/user/mpd.service.d/"):
+            ctx.user_restart.add("mpd.service")       # Restart= is read when the service starts
     elif rel.startswith("home/.config/mpd/"):
         ctx.user_restart.add("mpd.service")
     elif rel.startswith(("home/.config/pipewire/", "home/.config/wireplumber/")):
@@ -150,6 +157,13 @@ def run(ctx: Context) -> list[str]:
     for d in HOME_DIRS:
         if ctx.ensure_dir(ctx.home / d):
             changes.append(f"mkdir ~/{d}")
+    # MPD keeps NAS mounts, SMB login included, in its state file and names its per-mount cache after the storage uri: only the user may enter
+    for d in PRIVATE_DIRS:
+        path = ctx.target(ctx.home / d)
+        if path.is_dir() and (path.stat().st_mode & 0o077):
+            if not ctx.check:
+                path.chmod(0o700)
+            changes.append(f"chmod 700 ~/{d}")
 
     changes += retire_files(ctx)
     changes += enable_own_user_units(ctx)
@@ -227,7 +241,7 @@ def units(ctx: Context) -> list[str]:
         run_(["systemctl", "daemon-reload"], sudo=True)
 
     # templates (amber-bridge@.service) have no [Install]: the backend starts their instances
-    ours = sorted(p.name for p in (ctx.repo / "system/etc/systemd/system").glob("*.service") if "@" not in p.name)
+    ours = sorted(p.name for p in (ctx.repo / "system/etc/systemd/system").glob("*.service") if "@" not in p.name and p.name not in ONESHOT_UNITS)
     for u in ours:
         if run_(["systemctl", "is-enabled", u]).out.strip() != "enabled":
             changes.append(f"enable {u}")

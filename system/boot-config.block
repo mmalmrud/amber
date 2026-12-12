@@ -7,6 +7,8 @@
 # HDMI audio and the on-board audio are not used: CamillaDSP drives the DAC directly.
 # The stock vc4-kms-v3d overlay line stays as it is (no second one here); PipeWire ignores the HDMI sinks (WirePlumber rule).
 dtparam=audio=off
+# No firmware rainbow splash: the screen stays black from power-on to the UI.
+disable_splash=1
 usb_max_current_enable=1
 # Power button on J2 wakes the Pi from halt by default; no line needed.
 # DAC overlay is only rendered when hardware.dac_present is true

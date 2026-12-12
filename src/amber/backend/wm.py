@@ -203,6 +203,19 @@ class Desktop:
         await self.sway.msg("output", "*", "power", "on" if on else "off")
         return True
 
+    def player_env(self) -> dict[str, str]:
+        """Environment for mpv: the login user's sway/Wayland session and PipeWire socket."""
+        return self.sway._env()
+
+    async def show_player(self) -> bool:
+        """The YouTube mpv window (app_id amber-mpv) onto the app workspace, focused. mpv may map it a moment before it is configured."""
+        for _ in range(10):
+            if await self.sway.focus_window(r"^amber-mpv$", APP_WS):
+                return True
+            await asyncio.sleep(0.3)
+        log.warning("mpv window (app_id amber-mpv) did not appear")
+        return False
+
 
 class MockDesktop:
     def __init__(self):
@@ -222,6 +235,10 @@ class MockDesktop:
 
     async def display(self, on: bool) -> bool:
         self.calls.append(("display", on))
+        return True
+
+    async def show_player(self) -> bool:
+        self.calls.append(("show_player",))
         return True
 
     async def osk(self, action: str) -> bool:

@@ -61,6 +61,20 @@ def test_template_substitution(env, capsys):
     assert (env.root / "home/pi/music").is_dir()
 
 
+def test_mpd_unit_is_restarted_on_failure(env, capsys):
+    run(env.make(), capsys)
+    conf = (env.root / "home/pi/.config/systemd/user/mpd.service.d/amber.conf").read_text()
+    assert "Restart=on-failure" in conf and "RestartSec=2" in conf and "[Service]" in conf
+
+
+def test_mpd_dirs_that_can_hold_nas_logins_are_private(env, capsys):
+    run(env.make(), capsys)
+    d = env.root / "home/pi/.config/mpd"
+    d.chmod(0o755)
+    run(env.make(), capsys)
+    assert (d.stat().st_mode & 0o777) == 0o700 and ((d / "cache").stat().st_mode & 0o777) == 0o700
+
+
 def test_changed_unit_marks_only_its_service(env, capsys):
     run(env.make(), capsys)
     (env.root / "etc/systemd/system/camilladsp.service").write_text("stale")
@@ -293,6 +307,27 @@ def test_generated_config_change_marks_camilladsp(env, capsys):
     assert restarts == ["camilladsp.service"]
 
 
+def test_second_install_does_not_regenerate_or_restart_camilladsp(env, capsys):
+    run(env.make(), capsys)
+    active = env.data / "generated/active.yml"
+    active.write_text("# the running backend rewrote this with its extra-output blocks\n")   # differs from the installer's own render
+    mark = len(env.runner.log)
+    rc, out = run(env.make(), capsys)
+    assert rc == 0 and "generated" not in out
+    assert active.read_text().startswith("# the running backend")
+    assert not [c for c in env.runner.log[mark:] if c[:2] == ["systemctl", "restart"] and c[-1] == "camilladsp.service"]
+
+
+def test_changed_settings_regenerate_camilladsp_configs(env, capsys):
+    run(env.make(), capsys)
+    env.settings.test_output = True                    # changes settings.effective()
+    (env.data / "generated/active.yml").unlink()       # FakeGen only writes a missing file
+    mark = len(env.runner.log)
+    rc, out = run(env.make(), capsys)
+    assert "generated 1 CamillaDSP config" in out
+    assert [c[-1] for c in env.runner.log[mark:] if c[:2] == ["systemctl", "restart"]] == ["camilladsp.service"]
+
+
 def test_state_file_and_pending_reboot_survive_rerun(env, capsys, tmp_path):
     run(env.make(), capsys)
     state = json.loads((env.data / "install-state.json").read_text())
@@ -491,3 +526,32 @@ def test_installer_never_touches_bluetooth_pairings(env, capsys):
     assert [p.name for p in (env.root / "var/lib/bluetooth").rglob("*") if p.is_file()] == ["info"]
     assert not any("/var/lib/bluetooth" in " ".join(c) for c in env.runner.log)
     assert not (REAL_REPO / "system/var").exists()          # nothing in the repo maps onto /var/lib/bluetooth
+
+
+# ---- Wi-Fi / Ethernet (SYS > NETWORK)
+def test_network_package_and_polkit_rule(env, capsys):
+    entries = apt.parse((REAL_REPO / "deps/apt.txt").read_text())
+    assert ["network-manager"] in entries
+    run(env.make(), capsys)
+    rule = (env.root / "etc/polkit-1/rules.d/52-amber-network.rules").read_text()
+    assert 'subject.user == "pi"' in rule and "{{" not in rule
+    for action in ("network-control", "enable-disable-wifi", "wifi.scan", "settings.modify.system", "settings.modify.own"):
+        assert f"org.freedesktop.NetworkManager.{action}" in rule
+
+
+def test_quiet_boot_cmdline_and_no_splash(env, capsys):
+    cmd = env.root / "boot/firmware/cmdline.txt"
+    cmd.write_text("console=tty1 root=/dev/sda2 quiet rootwait\n")
+    run(env.make(), capsys)
+    toks = cmd.read_text().split()
+    assert cmd.read_text().count("\n") == 1 and toks.count("quiet") == 1
+    assert {"loglevel=0", "logo.nologo", "vt.global_cursor_default=0", "consoleblank=0"} <= set(toks)
+    first = cmd.read_text()
+    run(env.make(), capsys)
+    assert cmd.read_text() == first
+    assert "disable_splash=1\n" in (env.root / "boot/firmware/config.txt").read_text()
+
+
+def test_chromium_launch_has_black_background_flag():
+    sh = (REAL_REPO / "system/home/.config/amber/chromium.sh").read_text()
+    assert "--default-background-color=ff000000" in sh

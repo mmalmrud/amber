@@ -22,6 +22,9 @@ from scipy import optimize, signal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+from amber import rcmath  # noqa: E402
+
 CH = ("L", "R")
 ONE_THIRD_OCT = [20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000,
                  1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000]
@@ -29,8 +32,7 @@ DRIFT_IGNORE_PPM = 100.0
 IR_PRE_S, IR_POST_S, IR_FADE_S = 0.002, 0.25, 0.05
 
 
-def to_db(x, floor=1e-12):
-    return 20 * np.log10(np.maximum(np.abs(x), floor))
+to_db = rcmath.to_db                      # shared with the room-correction wizard (src/amber/rcmath.py)
 
 
 # ------------------------------------------------------------------ alignment
@@ -123,30 +125,8 @@ def estimate_drift_ppm(rec: np.ndarray, plan: dict, click_t: float) -> float | N
 
 # ------------------------------------------------------------------ frequency response
 
-def _smooth_octave(freqs, mag_pow, centres, frac=6):
-    """Power average over +-1/(2*frac) octave around each centre."""
-    out = []
-    for fc in centres:
-        lo, hi = fc * 2 ** (-0.5 / frac), fc * 2 ** (0.5 / frac)
-        m = (freqs >= lo) & (freqs <= hi)
-        out.append(np.mean(mag_pow[m]) if m.any() else np.nan)
-    return np.sqrt(np.array(out))
-
-
 def _crop_ir(conv: np.ndarray, peak: int, fs: int) -> np.ndarray:
-    a = max(0, peak - int(IR_PRE_S * fs))
-    b = min(len(conv), peak + int(IR_POST_S * fs))
-    x = conv[a:b].copy()
-    nf = int(IR_FADE_S * fs)
-    nf = min(nf, len(x) // 2)
-    x[-nf:] *= 0.5 + 0.5 * np.cos(np.pi * np.arange(nf) / nf)
-    return x
-
-
-def _spectrum(ir: np.ndarray, fs: int):
-    nfft = 1 << 17
-    sp = np.fft.rfft(ir, nfft)
-    return np.fft.rfftfreq(nfft, 1 / fs), sp
+    return rcmath.crop_ir(conv, peak, fs, IR_PRE_S, IR_POST_S, IR_FADE_S)
 
 
 def _fine_grid(fs):
@@ -155,8 +135,8 @@ def _fine_grid(fs):
 
 
 def _smoothed(ir, fs, centres):
-    f, sp = _spectrum(ir, fs)
-    return _smooth_octave(f, np.abs(sp) ** 2, centres)
+    """Linear magnitude, power-averaged over 1/6 octave around each centre (rcmath.smoothed_response, in dB)."""
+    return 10 ** (rcmath.smoothed_response(ir, fs, centres, 6.0) / 20)
 
 
 def analyse_sweeps(rec, plan, click_ch: list[float], scale: float) -> dict:

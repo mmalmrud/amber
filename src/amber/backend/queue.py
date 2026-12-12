@@ -14,7 +14,7 @@ Spotify: Spotify's own Connect queue (shared with phones). Soloist's `queue_chan
 {uid, source, item}) are kept by SoloistClient; when they are empty the Web API `GET /me/player/queue` is used. Spotify only
 supports ADDING to the queue (browse.play next/queue), so remove/move/clear raise "not supported for Spotify"; jump works only for
 items of the current album/playlist context (Web API play with context_uri + offset {uri}), never for user-queued ones.
-NAS: stub until the MPD milestone (capabilities all true, empty lists, a note).
+NAS: MPD's queue (nas_queue.py), full editing; its payload also carries `modes` {random, repeat: off|all|one} (queue.shuffle / queue.repeat).
 """
 from __future__ import annotations
 
@@ -166,22 +166,6 @@ class SpotifyQueue:
         raise QueueError("not supported for Spotify")
 
 
-class NasQueue:
-    """Stub until the NAS milestone: the MPD queue (`playlistinfo`, `playid`, `deleteid`, `moveid`, `clear`; items from MPD songs with
-    origin "queue", `current` from `currentsong`, jump = `playid`). Capabilities are what MPD will support."""
-    name = "NAS"
-    capabilities = {"remove": True, "move": True, "clear": True, "jump": True, "add": True}
-    NOTE = "NAS QUEUE ARRIVES WITH THE MPD MILESTONE"
-
-    async def get(self) -> dict:
-        return make_queue("nas", None, [], [], self.capabilities, note=self.NOTE)
-
-    async def _todo(self, *a: Any, **k: Any) -> None:
-        raise QueueError("the NAS queue is not built yet")
-
-    jump = remove = move = clear = _todo
-
-
 class QueueHub:
     """source -> provider. Sources without a queue (Bluetooth, YouTube) answer an empty queue with no capabilities."""
 
@@ -215,7 +199,17 @@ class QueueHub:
             return await p.move(frm, to)
         if action == "clear":
             return await p.clear()
+        if action in ("shuffle", "repeat"):
+            fn = getattr(p, "set_random" if action == "shuffle" else "set_repeat", None)
+            if fn is None:
+                raise QueueError(f"{source} has no {action} mode")
+            if action == "shuffle":
+                on = a.get("on")
+                if not isinstance(on, bool):
+                    raise QueueError("queue.shuffle needs on: true|false")
+                return await fn(on)
+            return await fn(str(a.get("mode")))
         raise QueueError(f"unknown queue action {action!r}")
 
 
-__all__ = ["QueueHub", "SpotifyQueue", "NasQueue", "QueueError", "make_entry", "origin_of"]
+__all__ = ["QueueHub", "SpotifyQueue", "QueueError", "make_entry", "origin_of"]
