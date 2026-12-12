@@ -806,7 +806,8 @@ class Controller:
         if source == "bluetooth" and prev == "nas" and self.now["playing"]:
             await self._pause_mpd()
         if source == "spotify":
-            self.now = {**empty_spotify_now(), **(self.spotify.now if self.spotify is not None else {}), "source": "spotify"}
+            mine = self.spotify.now if self.spotify is not None and self._spotify_here() else {}
+            self.now = {**empty_spotify_now(), **mine, "source": "spotify"}
         elif source == "bluetooth":
             self.now = self._bt_now()
         else:
@@ -929,8 +930,21 @@ class Controller:
                 del self.context_played[u]
         self.save_state()
 
+    def _spotify_here(self) -> bool:
+        """Amber is Spotify's active device. Soloist mirrors the whole account (a phone playing elsewhere arrives as `playing` with
+        is_active false), so everything Spotify shows or does for Amber is gated on this; unknown (None, older Soloist) counts as here."""
+        return getattr(self.spotify, "active", None) is not False
+
     async def _on_spotify(self, frag: dict) -> None:
-        """Soloist reported its state. Playback starting selects Spotify as the source (and pauses MPD)."""
+        """Soloist reported its state. Playback starting selects Spotify as the source (and pauses MPD). Another active device: the
+        state is not Amber's (a Spotify NOW is blanked at once, nothing wakes or keeps the screen on)."""
+        if not self._spotify_here():
+            if self.now["source"] == "spotify" and (self.now["playing"] or self.now.get("uri") or self.now.get("title")):
+                self.now = empty_spotify_now()
+                self.changed()
+                self.queue_changed("spotify")
+                await self._update_playing()
+            return
         if frag.get("uri") != self.now.get("uri") and self.now.get("source") == "spotify":
             self.queue_changed("spotify")                # the current track is part of the queue view
         ctx = frag.get("context_uri")
@@ -951,7 +965,7 @@ class Controller:
 
     async def _on_spotify_volume(self, percent: int) -> None:
         """The phone moved Soloist's slider: apply it to CamillaDSP, then put Soloist back to 100 (no loop: 100 is ignored)."""
-        if percent == 100 or self.spotify is None:
+        if percent == 100 or self.spotify is None or not self._spotify_here():
             return
         v = self.volume
         db = round(percent_to_db(percent, v.min_db(), v.max_db()) * 2) / 2      # 0.5 dB grid
@@ -976,21 +990,11 @@ class Controller:
             return
         if action == "toggle":
             action = "pause" if self.now["playing"] else "play"
-        # Soloist commands only act on Soloist's own session. When another Connect device (the phone) is the active player they
-        # do nothing, so play/next/prev first take over ("play here"). Pause never touches another device. Amber playing = active:
-        # no extra call then.
-        if action != "pause" and not (self.now["source"] == "spotify" and self.now["playing"]) and self.spotify_web.signed_in:
-            moved = []
-
-            async def take_over(w: SpotifyWeb, d: str) -> None:
-                moved.append(await w.ensure_active(d, play=True))
-                if moved[0] and action in ("next", "prev"):
-                    await w.skip(d, "next" if action == "next" else "previous")
-            done, _ = await self._web_player("take over", take_over)
-            if done and moved and moved[0]:                   # transferred (and skipped): nothing left for Soloist to do
-                await self._select_source("spotify")
-                return
-            # else already the active device (or no Web API / failure): the Soloist command below, as before
+        # Soloist commands act on Soloist's own session: Amber is no remote for another Connect device, so with one active they are
+        # not sent (the only way to take over is playing something from the panel: browse.play -> ensure_active).
+        if not self._spotify_here():
+            log.info("spotify %s ignored: another device is the active player", action)
+            return
         await sp.send(SPOTIFY_TRANSPORT[action])
 
     async def transport(self, action: str) -> None:
@@ -1060,6 +1064,8 @@ class Controller:
                 raise CommandError("seek is not available for Bluetooth")
             if self.now["source"] != "spotify" or self.spotify is None or not self.spotify.connected:
                 raise CommandError("seek is only available for Spotify")
+            if not self._spotify_here():
+                raise CommandError("nothing is playing on Amber")
             if position < 0:
                 raise CommandError("position must be >= 0")
             await self.activity()
@@ -1172,7 +1178,7 @@ class Controller:
         return sp
 
     def _device_name(self) -> str:
-        return str((self.cfg.get("spotify") or {}).get("device_name") or "Amber")
+        return str(getattr(self.spotify, "device_name", None) or (self.cfg.get("spotify") or {}).get("device_name") or "Amber")
 
     async def _web_player(self, label: str, call: Callable[[SpotifyWeb, str], Any]) -> tuple[bool, bool]:
         """Run a Web API player call on the Soloist device. Returns (done, needs_reauth); done=False means the caller must fall back
@@ -1218,6 +1224,8 @@ class Controller:
         if action == "now":
             return await self._play_uri(uri, shuffle=bool(shuffle), action="now")
         self._need_soloist()
+        if not self._spotify_here():
+            raise CommandError("SPOTIFY IS PLAYING ON ANOTHER DEVICE: PLAY SOMETHING HERE FIRST")
         await self.activity()
         uris, capped = await self._queue_uris(uri)
         out: dict = {"action": action, "added": len(uris), "capped": capped}
