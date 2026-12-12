@@ -3,7 +3,8 @@ import { store } from '../store.js';
 import { h } from '../dom.js';
 import { btConnected, bluetoothSettings } from './bluetooth.js';
 import { spotifySettings } from './spotify_settings.js';
-import { subhead } from './dsp.js';
+import { youtubeSettings } from './youtube_settings.js';
+import { createNas, nasSummary, nasServers } from './nas.js';
 
 const SOURCES = [
   ['nas', 'NAS LIBRARY', 'MPD'], ['spotify', 'SPOTIFY', 'CONNECT'],
@@ -16,37 +17,38 @@ export function spotifyHint(s) {
   if (s?.services?.spotify_paired === false) return `PAIR: CHOOSE '${String(name).toUpperCase()}' IN A SPOTIFY APP ONCE`;
   return null;
 }
-const EDIT = { nas: 'NAS', spotify: 'SPOTIFY', bluetooth: 'BLUETOOTH' };     // sources with their own settings: an EDIT button in the row opens SRC / <name> SETTINGS
-// NAS settings are a placeholder until NAS browsing is built (docs/ARCHITECTURE.md "NAS design").
-function nasSettings(ctx, items) {
-  const line = (a, b) => h('div', { class: 'row tall pad' }, h('span', {}, a), h('span', { class: 'd' }, b));
-  return h('div', {}, subhead(ctx, items, 'SRC / NAS SETTINGS'), h('div', { class: 'stack' },
-    line('SHARE TYPE', 'SMB · NFS · DLNA'), line('SERVER', 'NOT SET'), line('LIBRARY', 'NOT SCANNED'),
-    h('div', { class: 'note' }, 'NAS BROWSING IS NOT BUILT YET · THIS SCREEN WILL HOLD THE SHARE AND SCAN SETTINGS')));
-}
-const SETTINGS = { spotify: spotifySettings, bluetooth: bluetoothSettings, nas: nasSettings };
+const EDIT = { nas: 'NAS', spotify: 'SPOTIFY', bluetooth: 'BLUETOOTH', youtube: 'YOUTUBE' };     // sources with their own settings: an EDIT button in the row opens SRC / <name> SETTINGS
+const SETTINGS = { spotify: spotifySettings, bluetooth: bluetoothSettings, youtube: youtubeSettings };
 export function createSrc(ctx, route) {
+  const nasScreen = createNas(ctx, route);
+  const isNas = () => route.sub === 'nas' || route.sub === 'nas:+';
   return {
+    parent: sub => (sub === 'nas' || sub === 'nas:+' ? nasScreen.parent(sub) : null),
+    leave: () => nasScreen.leave(),
+    sheetOpen: () => nasScreen.sheetOpen(),
     // the settings sub-screens re-render live: they depend on the settings values, the Spotify account/engine, the services and Bluetooth
-    sig: () => JSON.stringify([route.sub, store.state?.now.source, spotifyHint(store.state), store.state?.bluetooth?.available, store.state?.bluetooth?.pairing?.active, btConnected(store.state)?.name,
-      route.sub ? [store.settings?.values, store.state?.spotify, store.state?.services, store.state?.bluetooth] : null]),
+    sig: () => JSON.stringify([route.sub, store.state?.now.source, spotifyHint(store.state), store.state?.bluetooth?.available, store.state?.youtube?.available, store.state?.bluetooth?.pairing?.active, btConnected(store.state)?.name,
+      route.sub && !isNas() ? [store.settings?.values, store.state?.spotify, store.state?.services, store.state?.bluetooth, store.state?.youtube] : null, store.state?.nas?.servers?.length, isNas() ? nasScreen.sig() : null, nasSummary(store.state)]),
     build(items) {
+      if (isNas()) return nasScreen.build(items);
       if (SETTINGS[route.sub]) return SETTINGS[route.sub](ctx, items);
       const cur = store.state?.now.source, hint = spotifyHint(store.state);
       return h('div', { class: 'src stack' }, SOURCES.map(([id, name, sub0]) => {
-        const nas = id === 'nas';                                    // NAS browsing is not built yet (docs/ARCHITECTURE.md "NAS design")
+        const nas = id === 'nas', nasOff = nas && !nasServers(store.state).length;      // NAS: enabled once a server is configured (EDIT adds one)
         const bt = store.state?.bluetooth;
-        const sub = id === 'spotify' && hint ? hint : id === 'bluetooth' ? (!bt?.available ? 'NOT AVAILABLE' : btConnected(store.state) ? 'CONNECTED: ' + String(btConnected(store.state).name).toUpperCase() : bt.pairing?.active ? 'PAIRING...' : sub0) : sub0;
+        const sub = id === 'youtube' && store.state?.youtube?.available === false ? 'YT-DLP / MPV MISSING' : id === 'spotify' && hint ? hint : id === 'bluetooth' ? (!bt?.available ? 'NOT AVAILABLE' : btConnected(store.state) ? 'CONNECTED: ' + String(btConnected(store.state).name).toUpperCase() : bt.pairing?.active ? 'PAIRING...' : sub0) : sub0;
         const pick = () => {
-          if (nas) return ctx.toast('NAS NOT CONFIGURED · SEE EDIT');
+          if (nasOff) return ctx.toast('NAS NOT CONFIGURED · TAP EDIT TO ADD A SERVER');
           ctx.cmd('source.select', { source: id }).catch(() => {});
           if (id === 'spotify') ctx.browse.openRoot('spotify');       // SPOTIFY: select the source and browse the library
+          if (id === 'nas') ctx.browse.openRoot('nas');               // NAS: select the source and browse the servers
+          if (id === 'youtube') ctx.browse.openRoot('youtube');       // YOUTUBE: select the source and open the search
           if (id === 'bluetooth') ctx.go('bt');                       // BLUETOOTH: select the source, then pair / manage phones
         };
-        const active = id === cur && !nas;
+        const active = id === cur && !nasOff;
         // .srow carries the row border (and the amber fill when active); the source button fills it, EDIT sits at its right edge
-        const row = h('button', { class: 'row' + (nas ? ' d nas' : '') + (id === 'spotify' && hint ? ' warn' : ''), onclick: pick },
-          h('span', {}, (active ? '> ' : '  ') + name), h('small', {}, nas ? 'NAS NOT CONFIGURED' : sub));
+        const row = h('button', { class: 'row' + (nasOff ? ' d nas' : '') + (id === 'spotify' && hint ? ' warn' : ''), onclick: pick },
+          h('span', {}, (active ? '> ' : '  ') + name), h('small', {}, nas ? nasSummary(store.state) : sub));
         items.push({ el: row, kind: 'press', activate: pick });
         const box = h('div', { class: 'srow' + (active ? ' on' : '') }, row);
         if (EDIT[id]) {

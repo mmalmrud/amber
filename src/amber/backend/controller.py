@@ -12,21 +12,30 @@ import collections
 import copy
 import json
 import logging
+import os
 import re
+import signal
 import subprocess
 import time
 from typing import Any, Callable
 
 from amber import camilla_gen, paths, settings
 from amber.backend import bridges as bridges_mod
+from amber.backend import network as network_mod
+from amber.backend import roomcorr as rc_mod
 from amber.backend import engine as engine_mod
 from amber.backend import state as state_store
+from amber.backend import updates as updates_mod
 from amber.backend.camilla import AUX1, AUX2, AUX3
 from amber.backend.idle import IdleConfig, IdleMachine
-from amber.backend.mpd import empty_now
+from amber.backend.mpd import MpdError, empty_now
 from amber.backend.spotify import empty_spotify_now
-from amber.backend.queue import NasQueue, QueueError, QueueHub, SpotifyQueue
-from amber.backend.browse import BrowseError, BrowseHub, NasProvider, SpotifyProvider, play_uri
+from amber.backend.queue import QueueError, QueueHub, SpotifyQueue
+from amber.backend.browse import BrowseError, BrowseHub, SpotifyProvider, play_uri
+from amber.backend import nas as nas_mod
+from amber.backend import youtube as youtube_mod
+from amber.backend.nas_browse import NasProvider
+from amber.backend.nas_queue import NasPlayer, NasQueue
 from amber.backend.spotify_api import NeedsReauth, SpotifyApiError, SpotifyWeb
 from amber.backend.volume import VolumeModel
 from amber.backend.wm import MockDesktop
@@ -90,24 +99,38 @@ class Controller:
                  persist_delay_s: float = 1.0, poweroff_step_timeout_s: float = POWEROFF_STEP_TIMEOUT_S,
                  poweroff: Callable[[], Any] | None = None, version: str | None = None, desktop: Any = None,
                  spotify: Any = None, spotify_web: SpotifyWeb | None = None,
-                 engine_probe: Callable[[], dict] | None = None):
+                 engine_probe: Callable[[], dict] | None = None, reboot: Callable[[], Any] | None = None,
+                 restart: Callable[[], Any] | None = None, youtube: Any = None):
         self.camilla, self.mpd = camilla, mpd
         self.spotify_web = spotify_web or SpotifyWeb()      # Web API sign-in + browse data (not playback)
         self.spotify_web.on_change = self._spotify_account_changed
         self.spotify_web.on_transfer = self._on_spotify_transfer
         self.spotify_web.local_activity = lambda: self.context_played
         self.login_close_delay_s = 1.5
-        self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web), "nas": NasProvider()})
+        self._mpd_up, self._nas_kick = False, None
+        self.nas = nas_mod.NasManager(mpd)                  # SMB / NFS / DLNA servers (backend/nas.py)
+        self.nas.on_change = self._nas_changed
+        self._nas_provider = NasProvider(self.nas, mpd)
+        self._nas_player = NasPlayer(mpd, self.nas, self._nas_provider)
+        self._nas_sig: tuple | None = None
+        self.desktop = desktop or MockDesktop()
+        self.youtube = youtube or youtube_mod.YoutubeService(lambda: self.cfg, on_change=self._youtube_changed, desktop=self.desktop)
+        self.youtube.on_change = self._youtube_changed
+        self.youtube.on_error = self.toast
+        self.youtube.on_home, self.youtube.on_stop, self.youtube.on_gone = self.app_home, self.youtube.stop, self._youtube_window_gone
+        self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web), "nas": self._nas_provider,
+                                 "youtube": youtube_mod.YoutubeProvider(self.youtube)})
         self.spotify = spotify                  # SoloistClient (or None: no Spotify)
         if spotify is not None:
             spotify.on_now, spotify.on_volume = self._on_spotify, self._on_spotify_volume
             spotify.on_queue = self._on_spotify_queue
-        self.queues = QueueHub({"spotify": SpotifyQueue(spotify, self.spotify_web, self._queue_jump), "nas": NasQueue()})
+        self.queues = QueueHub({"spotify": SpotifyQueue(spotify, self.spotify_web, self._queue_jump), "nas": NasQueue(mpd, self.nas),
+                                 "youtube": youtube_mod.YoutubeQueue(self.youtube)})
         self._queue_handle: asyncio.TimerHandle | None = None
         self._queue_sources: set[str] = set()
         self.queue_delay_s = 0.15
+        self._yt_sig: tuple | None = None
         self._queue_rev = 0                       # stamped on every queue payload when its computation starts (the shell drops older ones)
-        self.desktop = desktop or MockDesktop()
         self._engine_probe = engine_probe or engine_mod.read_engine       # blocking (files, `soloist --version`): run in a thread
         self.engine_info: dict = {"installed": False, "version": None, "build_date": None, "expires": None, "checked": None,
                                   "check_ok": None, "restart_pending": False}
@@ -122,6 +145,10 @@ class Controller:
         self.ramp_s, self.throttle_s, self.dsp_min_interval_s = ramp_s, throttle_s, dsp_min_interval_s
         self.persist_delay_s, self.poweroff_step_timeout_s = persist_delay_s, poweroff_step_timeout_s
         self._poweroff = poweroff or self._systemctl_poweroff
+        self._reboot = reboot or self._systemctl_reboot
+        self._restart = restart or self._signal_restart
+        self.restart_delay_s = 0.5                # the reply and the toast go out before the backend stops
+        self.updates: Any = None                  # updates.UpdateService (set by build(), or None: no updates)
         self.version = version or _git_rev()
         # settings live in memory; settings.json and the generated YAML are written debounced (flush_settings)
         self._defaults, self._schema = settings.load_defaults(), settings.load_schema()
@@ -138,6 +165,10 @@ class Controller:
         cp = saved.get("context_played")
         self.context_played: dict[str, float] = {u: float(t) for u, t in cp.items() if isinstance(u, str) and isinstance(t, (int, float))} if isinstance(cp, dict) else {}
         self.bluetooth: Any = None               # BluetoothService / MockBluetooth (set by build(), or None: Bluetooth off)
+        self.roomcorr: Any = None                # roomcorr.RoomCorrection (set by build(); None: the rc.* commands say not available)
+        self._rc_flat = False                    # the wizard is measuring: render without EQ and without correction (never persisted)
+        self._rc_override: dict | None = None    # wizard preview: {"room": filters} | {"off": True}
+        self.network: Any = None                 # NetworkService (set by build(); None: the net.* commands say not available)
         self.bt_pause_check_s = BT_PAUSE_CHECK_S
         self._bt_playing = False                 # last seen snapshot["playing"] (the edge false -> true is "a phone started playing")
         self._bt_lock = asyncio.Lock()
@@ -195,8 +226,15 @@ class Controller:
         if self.bridges is not None:
             self.bridges.on_change = self.changed
             self._tasks.append(asyncio.create_task(self._forever("bridges", self.bridges.poll, bridges_mod.POLL_S)))
+        self._tasks.append(asyncio.create_task(self._forever("nas", self.nas.poll, nas_mod.POLL_S)))
         if self.bluetooth is not None:
             self._tasks.append(asyncio.create_task(self._bluetooth_start()))
+        if self.updates is not None:
+            self.updates.on_change = self.changed
+            self._tasks.append(asyncio.create_task(self.updates.run()))
+        if self.network is not None:
+            self.network.on_change = self.changed
+            self._tasks.append(asyncio.create_task(self._forever("network", self.network.poll, network_mod.POLL_S)))
         if self.spotify is not None:
             self._tasks.append(asyncio.create_task(self.spotify.run()))
             self._tasks.append(asyncio.create_task(self._forever("engine", self._engine_step, self.engine_interval_s)))
@@ -205,6 +243,11 @@ class Controller:
         for t in self._tasks:
             t.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        if self.updates is not None:
+            await self.updates.stop()
+        if self.roomcorr is not None:
+            await self.roomcorr.stop()
+        await self.youtube.close()
         if self.bluetooth is not None:
             try:
                 await self.bluetooth.stop()
@@ -328,6 +371,11 @@ class Controller:
                         "online": getattr(self.spotify_web, "online", None),
                         "engine": {**engine_mod.with_days_left(self.engine_info), "enabled": self.spotify is not None}},
             "bluetooth": self._bt_state(),
+            "nas": self.nas.state(),
+            "youtube": self.youtube.state(),
+            "update": self.updates.state() if self.updates is not None else updates_mod.empty_state(),
+            "network": self.network.snapshot() if self.network is not None else network_mod.empty_state(False),
+            "roomcorr": self.roomcorr.state() if self.roomcorr is not None else rc_mod.empty_state(),
             "devices": self.devices_state(),
             "hardware": {"dac_present": bool(cfg["hardware"]["dac_present"]),
                          "encoder": bool(getattr(self.inputs, "encoder", False)),
@@ -477,7 +525,8 @@ class Controller:
           * device level (rate, device, chunksize, volume limit...: ~1 s of restart): muted first, levels re-asserted after."""
         async with self._dsp_lock:
             was_active, self._active = self._active, self._compute_active()
-            rendered = camilla_gen.render(self.cfg, self.cfg["output"]["mode"], active=self._active)
+            rcfg, room = self._rc_render_args()
+            rendered = camilla_gen.render(rcfg, rcfg["output"]["mode"], active=self._active, room=room)
             old, reloaded, mode = self._applied, False, "inplace"
             dip = self._dip_pending
             if not force and rendered == old:
@@ -523,6 +572,64 @@ class Controller:
                     await self._duck(False)
             await self._sync_bridges()
         self.changed()
+
+    def _rc_render_args(self) -> tuple[dict, dict | None]:
+        """(cfg, room filters) for rendering: the real settings, or what the room-correction wizard asks for right now
+        (measuring = flat chain; preview = unsaved filters; A/B off). Held in memory only."""
+        ov = self._rc_override
+        if not self._rc_flat and not ov:
+            return self.cfg, None
+        cfg = copy.deepcopy(self.cfg)
+        if self._rc_flat:
+            cfg["dsp"]["bypass"] = True
+            cfg["room_correction"]["enabled"] = False
+            return cfg, None
+        if ov.get("off"):
+            cfg["room_correction"]["enabled"] = False
+            return cfg, None
+        cfg["room_correction"]["enabled"] = True
+        return cfg, ov["room"]
+
+    async def _rc_set_flat(self, on: bool) -> None:
+        if on == self._rc_flat:
+            return
+        self._rc_flat, self._dip_pending = on, True
+        await self.apply_dsp()
+
+    async def _rc_set_override(self, ov: dict | None) -> None:
+        if ov == self._rc_override:
+            return
+        self._rc_override, self._dip_pending = ov, True
+        await self.apply_dsp()
+
+    def _rc_blocker(self) -> str | None:
+        if self.idle.standby:
+            return "STREAMER IS IN STANDBY"
+        if not self.camilla.connected:
+            return "DSP OFFLINE"
+        if self.volume.headphones:
+            return "UNPLUG THE HEADPHONES: CORRECTION IS FOR THE SPEAKERS"
+        if self.volume.muted:
+            return "UNMUTE FIRST"
+        return None
+
+    def _lan_ips(self) -> list[str]:
+        """Usable IPv4 addresses of the connected interfaces (Ethernet first): where a phone on the LAN can reach the Pi."""
+        n = self.network.snapshot() if self.network is not None else {}
+        out = []
+        for key in ("ethernet", "wifi"):
+            x = n.get(key) or {}
+            ip = x.get("ip")
+            if ip and (x.get("connected") or x.get("state") == "connected") and not ip.startswith(("127.", "169.254.")):
+                out.append(ip)
+        return out
+
+    def attach_roomcorr(self, audio: Any, **kw) -> rc_mod.RoomCorrection:
+        host = rc_mod.Host(cfg=lambda: self.cfg, mode=lambda: self.cfg["output"]["mode"], blocker=self._rc_blocker, playing=self.is_playing,
+                           set_flat=self._rc_set_flat, set_override=self._rc_set_override, set_setting=self.set_setting, changed=self.changed,
+                           lan_ips=self._lan_ips, mdns_name=rc_mod.default_mdns_name)
+        self.roomcorr = rc_mod.RoomCorrection(host, audio, **kw)
+        return self.roomcorr
 
     def _audible(self) -> bool:
         return self.clock() < self._audio_until and not (self.volume.muted or self.idle.standby)
@@ -682,8 +789,11 @@ class Controller:
         if self.bridges is not None and self._compute_active() != self._active:      # a vanished card's block goes once audio is idle
             self.schedule_dsp()
 
+    def is_playing(self) -> bool:
+        return bool(self.now["playing"]) or self.clock() < self._audio_until
+
     async def _update_playing(self) -> None:
-        playing = bool(self.now["playing"]) or self.clock() < self._audio_until
+        playing = self.is_playing()
         await self.dispatch_idle(self.idle.set_playing(playing))
 
     # ------------------------------------------------------------ background loops
@@ -711,9 +821,31 @@ class Controller:
     async def _mpd_loop(self) -> None:
         await self._forever("mpd", self._mpd_step)
 
+    async def _nas_remount(self) -> None:
+        try:
+            await self.nas.poll()
+        except Exception:
+            log.exception("NAS re-mount after MPD came up failed")
+
+    def _nas_changed(self) -> None:
+        try:
+            self.changed()
+        except RuntimeError:                      # no running loop (sync callers in tests)
+            pass
+
     async def _mpd_step(self) -> None:
         frag = await self.mpd.poll()
+        up = bool(getattr(self.mpd, "connected", True))
+        if up and not self._mpd_up and (self._nas_kick is None or self._nas_kick.done()):
+            # MPD came (back) up: it forgets its mounts when it restarts, so re-mount the NAS servers now, not at the next 15 s poll
+            self._nas_kick = asyncio.create_task(self._nas_remount())
+        self._mpd_up = up
         if frag is not None:
+            sig = getattr(self.mpd, "queue_sig", None)
+            if sig != self._nas_sig:                 # the MPD queue (or its mode / current song) changed, also from an MPD app
+                first, self._nas_sig = self._nas_sig is None, sig
+                if not first and self.now["source"] == "nas":
+                    self.queue_changed("nas")
             await self._on_mpd(frag)
         elif self.now["playing"] and self.now["source"] == "nas":
             self.now["playing"] = False
@@ -803,17 +935,71 @@ class Controller:
             await self.spotify.send("pause")
         if prev == "bluetooth":
             await self._bt_leave()
-        if source == "bluetooth" and prev == "nas" and self.now["playing"]:
+        if prev == "youtube":
+            await self.youtube.stop()
+        if source in ("bluetooth", "youtube") and prev == "nas" and self.now["playing"]:
             await self._pause_mpd()
         if source == "spotify":
             self.now = {**empty_spotify_now(), **(self.spotify.now if self.spotify is not None else {}), "source": "spotify"}
         elif source == "bluetooth":
             self.now = self._bt_now()
+        elif source == "youtube":
+            self.now = {**empty_now("youtube"), **(self.youtube.now() or {}), "source": "youtube"}
         else:
             self.now = empty_now(source) if source != "nas" or prev in ("spotify", "bluetooth") else {**self.now, "source": "nas"}
         self.save_state()
         self.changed()
         self.queue_changed(source)
+
+    # ---- YouTube (yt-dlp + mpv, backend/youtube.py)
+    def _youtube_changed(self) -> None:
+        """mpv reported something (or ended): refresh `now` while YouTube is the source; the queue view follows track/playlist changes."""
+        if self.now["source"] != "youtube":
+            return
+        frag = self.youtube.now()
+        self.now = {**self.now, **frag, "source": "youtube"} if frag else empty_now("youtube")
+        sig = (self.now.get("uri"), self.youtube.props.get("playlist-count"), self.youtube.props.get("playlist-pos"))
+        if sig != self._yt_sig:
+            self._yt_sig = sig
+            self.queue_changed("youtube")
+        self.changed()
+        try:
+            self._spawn(self._update_playing())
+        except RuntimeError:
+            pass
+
+    async def _youtube_play(self, a: dict) -> dict:
+        """browse.play for youtube:video:<id> {action: now|next|queue, audio?: bool (default: settings youtube.default_mode)}."""
+        action = a.get("action") or "now"
+        if action not in ("now", "next", "queue"):
+            raise CommandError(f"unknown play action {action!r} for YouTube")
+        audio = a.get("audio")
+        if audio is not None and not isinstance(audio, bool):
+            raise CommandError("audio must be true or false")
+        await self.activity()
+        await self._select_source("youtube")
+        try:
+            r = await self.youtube.play(youtube_mod.watch_uri(a.get("uri") or a.get("path")), action, audio)
+        except youtube_mod.YoutubeError as e:
+            raise CommandError(str(e)) from e
+        self._youtube_changed()
+        self.queue_changed("youtube")
+        return r
+
+    async def _youtube_window_gone(self) -> None:
+        """mpv ended (exit, crash, kill, source change, stop, end of the video) while its window was on screen: show the shell again."""
+        log.info("youtube window gone: focus the shell")
+        await self._desktop("home")
+
+    async def _youtube_cmd(self, cmd: str) -> None:
+        await self.activity()
+        try:
+            if cmd == "youtube.stop":
+                await self.youtube.stop()                                  # refocuses the shell itself when its window was on screen
+            else:
+                await self.youtube.show_video()                        # youtube.video: bring the video back after HOME hid it
+        except youtube_mod.YoutubeError as e:
+            raise CommandError(str(e)) from e
 
     async def _pause_mpd(self) -> None:
         self._mpd_quiet_until = self.clock() + 3.0       # the next polls may still say "playing"
@@ -919,6 +1105,51 @@ class Controller:
             return None
         raise CommandError(f"unknown command {cmd}")
 
+    async def _network_cmd(self, cmd: str, a: dict) -> Any:
+        net = self.network
+        if net is None or not net.available:
+            raise CommandError("NETWORK MANAGER NOT AVAILABLE")
+        action = cmd.split(".", 1)[1]
+        await self.activity()
+        try:
+            if action == "scan":
+                return await net.scan(a.get("rescan", True) is not False)
+            iface = a.get("iface", "wifi")
+            if action in ("connect", "disconnect", "ipconfig") and iface not in ("wifi", "ethernet"):
+                raise CommandError("iface must be wifi or ethernet")
+            if action == "disconnect":
+                await net.disconnect(iface)
+            elif action == "ipconfig":
+                dns = a.get("dns")
+                if isinstance(dns, str):
+                    dns = dns.replace(",", " ").split()
+                await net.ipconfig(iface, a.get("method"), a.get("address"), a.get("prefix"), a.get("gateway"), dns)
+            elif action == "connect" and iface == "ethernet":
+                await net.connect_device("ethernet")
+            elif action == "wifi_enabled":
+                if not isinstance(a.get("on"), bool):
+                    raise CommandError("on must be true or false")
+                await net.set_wifi(a["on"])
+            elif action in ("connect", "forget"):
+                ssid, psk = a.get("ssid"), a.get("psk")
+                if not isinstance(ssid, str) or not 1 <= len(ssid.encode()) <= 32 or "\0" in ssid:
+                    raise CommandError("bad SSID")
+                if action == "forget":
+                    await net.forget(ssid)
+                else:
+                    if psk in (None, ""):
+                        psk = None
+                    elif not isinstance(psk, str) or not 8 <= len(psk) <= 63 or "\0" in psk:
+                        raise CommandError("PASSWORD MUST BE 8-63 CHARACTERS")
+                    await net.connect(ssid, psk)
+            else:
+                raise CommandError(f"unknown command {cmd}")
+        except network_mod.NetworkError as e:
+            self.changed()
+            raise CommandError(str(e)) from e
+        self.changed()
+        return None
+
     def _touch_context(self, uri: Any) -> None:
         """Remember when a Spotify context (album/playlist/...) was last played; orders YOUR PLAYLISTS / SAVED ALBUMS."""
         if not isinstance(uri, str) or not SPOTIFY_URI.match(uri) or uri.startswith("spotify:track:"):
@@ -1000,6 +1231,12 @@ class Controller:
         if self.now["source"] == "bluetooth":
             await self._bluetooth_transport(action)
             return
+        if self.now["source"] == "youtube":
+            try:
+                await self.youtube.transport(action)
+            except youtube_mod.YoutubeError as e:
+                self.toast(str(e))
+            return
         if self.now["source"] != "nas":
             log.info("transport %s for source %s: MPRIS control not implemented yet", action, self.now["source"])
             return
@@ -1011,6 +1248,11 @@ class Controller:
     async def app_home(self) -> None:
         log.info("app.home: focus the shell")
         self.event("home")
+        if self.now["source"] == "youtube":
+            try:
+                await self.youtube.hide_video()              # no video decoding behind the shell; the audio goes on
+            except Exception:
+                log.exception("could not hide the video")
         await self._desktop("home")
 
     async def _desktop(self, what: str, *args: str) -> bool:
@@ -1027,6 +1269,15 @@ class Controller:
     async def _systemctl_poweroff(self) -> None:
         proc = await asyncio.create_subprocess_exec("systemctl", "poweroff")
         await proc.wait()
+
+    async def _systemctl_reboot(self) -> None:
+        proc = await asyncio.create_subprocess_exec("systemctl", "reboot")      # login1 via polkit rule 50-amber-power.rules
+        await proc.wait()
+
+    async def _signal_restart(self) -> None:
+        """Stop this process cleanly (SIGTERM: aiohttp shuts down, Controller.stop saves); amber-backend.service has
+        Restart=always, so systemd starts it again. No polkit rule or sudo needed."""
+        os.kill(os.getpid(), signal.SIGTERM)
 
     async def handle_cmd(self, client: Client | None, cmd: str, args: dict) -> Any:
         """Run one client command; returns the reply result or raises CommandError."""
@@ -1058,6 +1309,15 @@ class Controller:
             position = float(a["position"])
             if self.now["source"] == "bluetooth":
                 raise CommandError("seek is not available for Bluetooth")
+            if self.now["source"] == "youtube":
+                if position < 0:
+                    raise CommandError("position must be >= 0")
+                await self.activity()
+                try:
+                    await self.youtube.seek(position)
+                except youtube_mod.YoutubeError as e:
+                    raise CommandError(str(e)) from e
+                return None
             if self.now["source"] != "spotify" or self.spotify is None or not self.spotify.connected:
                 raise CommandError("seek is only available for Spotify")
             if position < 0:
@@ -1070,12 +1330,18 @@ class Controller:
             return None
         if cmd in ("browse.open", "browse.search", "browse.play", "browse.recent_queries"):
             return await self._browse_cmd(cmd, a)
-        if cmd in ("queue.get", "queue.jump", "queue.remove", "queue.move", "queue.clear"):
+        if cmd in ("queue.get", "queue.jump", "queue.remove", "queue.move", "queue.clear", "queue.shuffle", "queue.repeat"):
             return await self._queue_cmd(cmd, a)
+        if cmd in ("youtube.stop", "youtube.video"):
+            return await self._youtube_cmd(cmd)
+        if cmd.startswith("nas."):
+            return await self._nas_cmd(cmd, a)
         if cmd.startswith("spotify.") and cmd != "spotify.play":
             return await self._spotify_account_cmd(cmd, a)
         if cmd in ("bt.pair_start", "bt.pair_cancel", "bt.forget", "bt.connect", "bt.disconnect"):
             return await self._bluetooth_cmd(cmd, a)
+        if cmd in ("net.scan", "net.connect", "net.forget", "net.disconnect", "net.wifi_enabled", "net.ipconfig"):
+            return await self._network_cmd(cmd, a)
         if cmd == "source.select":
             if a["source"] not in SOURCES:
                 raise CommandError(f"unknown source {a['source']!r}")
@@ -1117,6 +1383,32 @@ class Controller:
                 raise CommandError("system.poweroff needs confirm:true")
             await self.poweroff()
             return None
+        if cmd.startswith("rc."):
+            if self.roomcorr is None:
+                raise CommandError("ROOM CORRECTION NOT AVAILABLE")
+            await self.activity()
+            try:
+                return await self.roomcorr.command(cmd[3:], a)
+            except rc_mod.RcError as e:
+                self.changed()
+                raise CommandError(str(e)) from e
+        if cmd in ("system.reboot", "system.restart"):
+            if cmd == "system.reboot":      # no confirm flag: the contract is {} (the shell asks first)
+                await self.poweroff(reboot=True)
+            else:
+                await self.restart_backend()
+            return None
+        if cmd in ("update.check", "update.apply"):
+            if self.updates is None:
+                raise CommandError("updates are not available")
+            try:
+                if cmd == "update.check":
+                    return await self.updates.check()
+                await self.updates.apply()
+                self.toast("UPDATING...")
+            except updates_mod.UpdateError as e:
+                raise CommandError(str(e))
+            return None
         raise CommandError(f"unknown command {cmd}")
 
     async def _spotify_play(self, uri: Any, dry: bool = False) -> None:
@@ -1133,6 +1425,40 @@ class Controller:
         await self.activity()
         await self._select_source("spotify")
         await sp.send("play", uri=uri)
+
+    async def _nas_cmd(self, cmd: str, a: dict) -> Any:
+        """nas.discover {type} | nas.shares {type, host, username?, password?} | nas.test {...} | nas.add {...} | nas.remove {id} | nas.rescan {id?}.
+        The SMB password only travels in these arguments (never in state, logs or replies)."""
+        try:
+            if cmd == "nas.discover":
+                return await self.nas.discover(a.get("type"))
+            if cmd == "nas.shares":
+                return await self.nas.shares(a)
+            if cmd == "nas.test":
+                return await self.nas.test(a)
+            if cmd == "nas.add":
+                await self.activity()
+                r = await self.nas.add(a)
+                self.changed()
+                return r
+            if cmd == "nas.remove":
+                await self.nas.remove(str(a["id"]))
+                self.queue_changed("nas")
+                return None
+            if cmd == "nas.rescan":
+                return await self.nas.rescan(a.get("id"))
+        except nas_mod.NasError as e:
+            raise CommandError(str(e)) from e
+        except MpdError as e:
+            raise CommandError(str(e)) from e
+        raise CommandError(f"unknown command {cmd}")
+
+    async def _nas_play(self, a: dict) -> dict:
+        await self.activity()
+        await self._select_source("nas")
+        r = await self._nas_player.play(a)
+        self.queue_changed("nas")
+        return r
 
     async def _browse_cmd(self, cmd: str, a: dict) -> Any:
         try:
@@ -1209,6 +1535,13 @@ class Controller:
         if action not in PLAY_ACTIONS:
             raise CommandError(f"unknown play action {action!r}")
         target = a.get("uri") or a.get("path")
+        if isinstance(target, str) and target.startswith("youtube:"):
+            return await self._youtube_play({**a, "action": action})
+        if isinstance(target, str) and target.startswith("nas:"):
+            if isinstance(a.get("shuffle"), bool) or a.get("shuffle") is None:
+                play_uri(target)
+                return await self._nas_play({**a, "action": action})
+            raise CommandError("shuffle must be true or false")
         shuffle = a.get("shuffle")
         if shuffle is not None and not isinstance(shuffle, bool):
             raise CommandError("shuffle must be true or false")
@@ -1386,16 +1719,26 @@ class Controller:
         except Exception as e:                      # includes TimeoutError
             log.warning("poweroff: %s failed (%r)", what, e)
 
-    async def poweroff(self) -> None:
-        log.warning("poweroff requested")
+    async def restart_backend(self) -> None:
+        """Reply first, then stop the process after a short delay; systemd brings it back (the shell reconnects)."""
+        log.warning("backend restart requested")
+        self.toast("RESTARTING BACKEND")
+
+        async def later():
+            await asyncio.sleep(self.restart_delay_s)
+            await self._restart()
+        self._spawn(later())
+
+    async def poweroff(self, reboot: bool = False) -> None:
+        log.warning("%s requested", "reboot" if reboot else "poweroff")
         try:
             await self._bounded("mute", self.camilla.set_main_mute(True))
             await self._bounded("pause", self.mpd.command("pause"))
             await self._bounded("save state", self.writer.flush(self._persisted()))
             await self._bounded("save settings", self.flush_settings())
-            self.toast("POWERING OFF")
+            self.toast("REBOOTING" if reboot else "POWERING OFF")
         finally:
-            await self._poweroff()
+            await (self._reboot() if reboot else self._poweroff())
 
     # ------------------------------------------------------------ settings
     async def set_setting(self, key: str, value: Any) -> str:

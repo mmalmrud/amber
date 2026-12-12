@@ -96,7 +96,7 @@ def test_sys_row_and_subtitle(opened):
     pg = opened("mock=1&outputs=extra", go=False)
     pg.click("[data-tab=sys]")
     names = pg.locator("#view .row > span:first-child").all_inner_texts()
-    assert [n.replace("> ", "") for n in names] == ["ROOM CORRECTION", "OUTPUT MODE", "OUTPUTS", "AUDIO SETTINGS", "DISPLAY & IDLE", "NETWORK", "POWER DOWN"]
+    assert [n.replace("> ", "") for n in names] == ["ROOM CORRECTION", "OUTPUT MODE", "OUTPUTS", "AUDIO SETTINGS", "DISPLAY & IDLE", "NETWORK", "UPDATE", "POWER DOWN"]
     assert "3 DEVICES · 1 EXTRA" in pg.locator("#view .row", has_text="> OUTPUTS").inner_text()
     pg2 = opened("mock=1", go=False)
     pg2.click("[data-tab=sys]")
@@ -107,7 +107,7 @@ def test_menu_scrolls_to_power_down_with_the_encoder(opened):
     pg = opened("mock=1", go=False)
     pg.click("[data-tab=sys]")
     pg.keyboard.press("ArrowRight")
-    for _ in range(6):
+    for _ in range(7):
         pg.keyboard.press("ArrowRight")
     assert "POWER DOWN" in pg.locator("#view .focus").inner_text()
     box, view = pg.locator("#view .focus").bounding_box(), pg.locator("#view").bounding_box()

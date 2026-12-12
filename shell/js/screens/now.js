@@ -22,12 +22,14 @@ export function createNow(ctx) {
   const tl = h('span'), td = h('span');
   const playBtn = h('button', { class: 'btn big tb on', 'aria-label': 'play/pause', onclick: () => ctx.cmd('transport.toggle').catch(() => {}) });
   const volTxt = h('div', { class: 'volbox' });
+  // YouTube: HOME (encoder long-press) turned the video off but the sound goes on; this brings the video back
+  const vidBtn = h('button', { class: 'btn big vidbtn', style: 'display:none', onclick: () => ctx.cmd('youtube.video').catch(e => ctx.toast('ERR ' + e.message)) }, 'SHOW VIDEO');
   const el = h('div', { class: 'now' },
     h('div', { class: 'top' },
       h('div', { class: 'cover' }, canvas),
       h('div', { class: 'info' },
         h('div', { class: 'lbl' }, glyph, ' NOW PLAYING · ', srcLab), title, artist.el, album.el, h('div', { class: 'spacer' }), pg,
-        h('div', { class: 'times' }, tl, td))),
+        h('div', { class: 'times' }, tl, td), vidBtn)),
     // bottom control band, anchored to the bottom edge: prev/play/next | QUEUE | volume -/value/+ (every button >= 64 px high and wide)
     h('div', { class: 'transport' },
       h('button', { class: 'btn big tb', 'aria-label': 'previous', onclick: () => ctx.cmd('transport.prev').catch(() => {}) }, '<<'), playBtn,
@@ -107,6 +109,7 @@ export function createNow(ctx) {
     glyph.textContent = n.playing ? '[>]' : '[||]';
     glyph.className = 'glyph ' + (n.playing ? 'pulse' : 'paused');
     playBtn.textContent = n.playing ? '||' : '>';
+    vidBtn.style.display = n.source === 'youtube' && s.youtube?.video_hidden ? '' : 'none';
     const v = s.volume;
     volTxt.textContent = v.muted ? 'MUTE' : fmtDb(v.db);
     tick();

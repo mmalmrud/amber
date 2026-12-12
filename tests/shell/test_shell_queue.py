@@ -220,20 +220,23 @@ def test_empty_state_has_browse_button(browser, server):
     pg.close()
 
 
-def test_nas_queue_is_the_stub(browser, server):
+def test_nas_queue_empty_state(browser, server):
     pg = open_page(browser, server, "mock=1")                              # mock source is NAS
     open_queue(pg)
     assert pg.locator(".qlab").inner_text() == "NAS QUEUE"
-    assert "QUEUE IS EMPTY" in pg.locator(".qempty").inner_text() and "MPD" in pg.locator(".qnote").inner_text()
+    assert "QUEUE IS EMPTY" in pg.locator(".qempty").inner_text()
     pg.close()
 
 
-def test_source_without_queue(page):
+def test_youtube_queue_empty_state(page):
     page.click("[data-tab=src]")
-    page.get_by_text("YOUTUBE").first.click()
-    page.wait_for_timeout(300)
+    page.get_by_text("YOUTUBE").first.click()                       # selects the source and opens its search
+    page.wait_for_selector(".sfield")
+    page.click("[data-tab=now]")
+    page.wait_for_timeout(350)
     open_queue(page)
-    assert "NO QUEUE FOR THIS SOURCE" in page.locator(".qempty").inner_text() and page.locator(".qbrowse").count() == 0
+    assert page.locator(".qlab").inner_text() == "YOUTUBE"
+    assert "QUEUE IS EMPTY" in page.locator(".qempty").inner_text()
 
 
 def test_view_queue_toast_after_browse_action(page):
