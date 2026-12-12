@@ -108,6 +108,7 @@ class Controller:
         self.queue_delay_s = 0.15
         self._queue_rev = 0                       # stamped on every queue payload when its computation starts (the shell drops older ones)
         self.desktop = desktop or MockDesktop()
+        self._display_on = True                   # sway output power as last applied (the session starts with the outputs on)
         self._engine_probe = engine_probe or engine_mod.read_engine       # blocking (files, `soloist --version`): run in a thread
         self.engine_info: dict = {"installed": False, "version": None, "build_date": None, "expires": None, "checked": None,
                                   "check_ok": None, "restart_pending": False}
@@ -671,13 +672,27 @@ class Controller:
             elif e == "resume":
                 await self.apply_levels()
         if events:
+            await self._apply_display()
             self.changed()
+
+    def _display_wanted(self) -> bool:
+        """True = outputs powered. The HDMI signal only goes off when the screen is off and display.blank_mode is `off`."""
+        return not (self.idle.power == "off" and self.cfg["display"].get("blank_mode", "off") == "off")
+
+    async def _apply_display(self) -> None:
+        """Bring sway's output power in line with the idle machine; only calls the desktop on a change (a failed call is retried)."""
+        want = self._display_wanted()
+        if want == self._display_on:
+            return
+        if await self._desktop("display", want):
+            self._display_on = want
 
     async def activity(self) -> None:
         await self.dispatch_idle(self.idle.activity())
 
     async def tick(self) -> None:
         await self.dispatch_idle(self.idle.tick())
+        await self._apply_display()                 # also covers a start in saved soft standby, and a failed call
         await self._update_playing()
         if self.bridges is not None and self._compute_active() != self._active:      # a vanished card's block goes once audio is idle
             self.schedule_dsp()
@@ -1540,6 +1555,7 @@ class Controller:
             await self.bluetooth.apply_settings()                  # the adapter alias changes live
         if key.startswith("display."):
             await self.dispatch_idle(self.idle.configure(self._idle_cfg()))
+            await self._apply_display()                            # display.blank_mode can change while the screen is off
         if key in ("audio.max_volume_db", "audio.min_volume_db", "headphones.volume_cap_db"):
             self.volume.reclamp()
             await self.apply_levels()

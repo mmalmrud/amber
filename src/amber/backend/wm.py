@@ -197,6 +197,12 @@ class Desktop:
     async def osk(self, action: str) -> bool:
         return await osk(action)
 
+    async def display(self, on: bool) -> bool:
+        """Real screen blanking: sway DPMS for every output (HDMI signal off: the panel cuts its backlight). Touch
+        keeps working while the outputs are off, and the first touch wakes them (the shell swallows that tap)."""
+        await self.sway.msg("output", "*", "power", "on" if on else "off")
+        return True
+
 
 class MockDesktop:
     def __init__(self):
@@ -212,6 +218,10 @@ class MockDesktop:
 
     async def home(self) -> bool:
         self.calls.append(("home",))
+        return True
+
+    async def display(self, on: bool) -> bool:
+        self.calls.append(("display", on))
         return True
 
     async def osk(self, action: str) -> bool:

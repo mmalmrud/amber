@@ -232,6 +232,7 @@
     "dim_after_min": 2,
     "dim_level": 35,
     "off_after_min": 10,
+    "blank_mode": "off",
     "standby_after_min": 30
   },
   "services": {

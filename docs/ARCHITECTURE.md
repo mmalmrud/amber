@@ -249,6 +249,14 @@ for `dim`, and plays the power-on sweep on `on` after `off`. The idle timers liv
 (they must work while Chromium shows Spotify); the shell reports touches with
 `{"type":"cmd","cmd":"display.wake"}` and swallows the first touch while `off`.
 
+**Real blanking** (`display.blank_mode`, `dim` | `off`, default `off`). The black page alone leaves the panel backlight on (the WaveShare
+panel exposes no `/sys/class/backlight`, no DDC/I2C). With `off`, the controller (`_apply_display`, called from `dispatch_idle`, `tick` and
+`after_setting`) calls `Desktop.display(on)` = `swaymsg output * power off|on` (DPMS: the HDMI signal stops and the panel cuts its backlight)
+whenever the idle machine's `power` becomes or stops being `off` (timer, `display.sleep`, soft standby; wake on touch, encoder, push, remote,
+Bluetooth, playback start). Only changes call sway; a failed call is retried on the next tick; switching to `dim` while blank powers the
+outputs back on. The touch device stays a sway input while the output is off, Chromium gets the touch and the shell sends `display.wake`
+and swallows that tap (input.js). Fallback if DPMS cannot wake on touch: deep sleep (suspend) is not implemented.
+
 ## Output model and devices (schema 3)
 
 Today's fixed 8-channel model became a **device registry** plus **logical outputs**; the main CamillaDSP still renders everything.
