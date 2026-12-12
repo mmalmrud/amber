@@ -988,8 +988,15 @@ class Controller:
         prev = self.now["source"]
         if prev == source:
             if source == "usb" and device and not (self.usb.active and self.usb.card is not None and self.usb.card.id == device):
-                await self._usb_stop()                     # another input of the USB entry: the stream is rebuilt on its card
-                await self._usb_start(device)
+                duck = self.camilla.connected              # another input of the USB entry: the stream is rebuilt on its card, in one duck
+                if duck:
+                    await self._duck(True)
+                try:
+                    await self._usb_stop(duck=False)
+                    await self._usb_start(device, duck=False)
+                finally:
+                    if duck:
+                        await self._duck(False)
                 self.changed()
             return
         if prev == "spotify" and self.spotify is not None and self.now["playing"]:
@@ -1021,14 +1028,15 @@ class Controller:
         self.usb.sync_monitor()
 
     # ---- USB inputs (backend/usb.py)
-    async def _usb_start(self, device: str | None) -> None:
+    async def _usb_start(self, device: str | None, duck: bool | None = None) -> None:
         """Start an input behind a mute ramp like every device change: the aloop sink xruns when a stream joins, which would click.
         Mute -> pw-loopback -> wait for the link (and the trim) -> back to the user's mute state."""
-        duck = self.camilla.connected
+        own = duck is None                                 # False: the caller holds the duck (switching inputs)
+        duck = self.camilla.connected if own else False
         if duck:
             await self._duck(True)
         try:
-            await self.usb.start(device)
+            await self.usb.start(device, wait_link=self.camilla.connected)
         except usbin_mod.UsbInError as e:                  # stays the source, NOW shows the reason (state.usb.error)
             log.warning("USB input did not start: %s", e)
         finally:
@@ -1036,9 +1044,9 @@ class Controller:
                 await self._duck(False)
         self._usb_changed()
 
-    async def _usb_stop(self) -> None:
-        """Stop the input behind the same mute ramp (the stream leaving the sink is an xrun too)."""
-        duck = self.camilla.connected and self.usb.active
+    async def _usb_stop(self, duck: bool | None = None) -> None:
+        """Stop the input behind the same mute ramp (the stream leaving the sink is an xrun too); duck=False: the caller holds the duck."""
+        duck = (self.camilla.connected and self.usb.active) if duck is None else duck
         if duck:
             await self._duck(True)
         try:

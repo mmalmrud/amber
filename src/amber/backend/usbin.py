@@ -198,8 +198,9 @@ class UsbIn:
                 "level_db": self.level_db if self.state_name == "running" else None, "inputs": inputs}
 
     # ---- start / stop
-    async def start(self, did: str | None = None) -> None:
-        """Start the loopback on input `did`. Failures leave state `error` (with the reason) and raise UsbInError."""
+    async def start(self, did: str | None = None, wait_link: bool = True) -> None:
+        """Start the loopback on input `did`. Failures leave state `error` (with the reason) and raise UsbInError.
+        `wait_link`: wait for the playback stream to run (needs a consumer on the Amber sink: not without CamillaDSP)."""
         async with self._lock:
             if self.active:
                 return
@@ -228,7 +229,8 @@ class UsbIn:
             except (OSError, FileNotFoundError) as e:
                 self._fail("PW-LOOPBACK MISSING" if isinstance(e, FileNotFoundError) else f"CANNOT START: {e}"[:60].upper())
             self._err_tail = ""
-            await self._wait_linked()
+            if wait_link:
+                await self._wait_linked()
             self.state_name = "running"
             self._tasks = [asyncio.ensure_future(self._watch(self._loop_proc)),
                            asyncio.ensure_future(self._drain(self._loop_proc)),
@@ -469,7 +471,7 @@ class MockUsbIn(UsbIn):
     def capture_cards(self) -> list:
         return [self._Card()]
 
-    async def start(self, did: str | None = None) -> None:
+    async def start(self, did: str | None = None, wait_link: bool = True) -> None:
         async with self._lock:
             if self.active:
                 return

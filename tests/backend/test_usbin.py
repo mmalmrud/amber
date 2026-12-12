@@ -574,3 +574,59 @@ async def test_wizard_setup_meter_opens_the_card_only_after_the_listener_release
     await settle(10)
     await ctrl.roomcorr.stop()
     assert ev[0] == "listener exited" and "arecord" in ev                 # the first arecord comes after the listener's exit
+
+
+class Rec:
+    """Records the mute calls of a controller's CamillaDSP."""
+
+    def __init__(self, c):
+        self.ev = []
+        orig = c.camilla.set_main_mute
+
+        async def mute(on):
+            self.ev.append(("mute", on))
+            await orig(on)
+        c.camilla.set_main_mute = mute
+
+
+async def test_the_duck_ends_with_the_unmute_when_the_start_fails(ctrl):
+    rec = Rec(ctrl)
+    ctrl.pw.nodes_list = []                                            # the capture node never appears: INPUT NOT READY
+    await ctrl.handle_cmd(None, "source.select", {"source": "usb"})
+    assert "NOT READY" in ctrl.usb.error
+    assert rec.ev[0] == ("mute", True) and rec.ev[-1] == ("mute", False) and ctrl.camilla.main_mute is False
+
+
+async def test_the_duck_ends_with_the_unmute_when_the_stop_raises(ctrl):
+    await ctrl.handle_cmd(None, "source.select", {"source": "usb"})
+    await settle()
+    rec = Rec(ctrl)
+
+    async def boom(error=None):
+        raise RuntimeError("stop failed")
+    real_stop, ctrl.usb.stop = ctrl.usb.stop, boom
+    with pytest.raises(RuntimeError):
+        await ctrl.handle_cmd(None, "source.select", {"source": "spotify"})
+    ctrl.usb.stop = real_stop                                          # so the fixture can clean up
+    assert rec.ev[0] == ("mute", True) and rec.ev[-1] == ("mute", False) and ctrl.camilla.main_mute is False
+
+
+async def test_switching_inputs_is_one_duck(ctrl):
+    second = Card(id="usb:1:2@usb1/1-3", card_id="UMIK", index=3, name="UMIK-1", kind="usb", capture=True)
+    ctrl._cards = [CARD, second]
+    ctrl.pw.nodes_list = NODES + [UMIK_NODE]
+    await ctrl.handle_cmd(None, "source.select", {"source": "usb"})
+    await settle()
+    rec = Rec(ctrl)
+    await ctrl.handle_cmd(None, "usb.play", {"device": second.id})
+    await settle()
+    assert rec.ev == [("mute", True), ("mute", False)] and ctrl.usb.card.id == second.id
+
+
+async def test_no_wait_for_the_link_without_camilladsp(ctrl):
+    ctrl.camilla.connected = False
+    ctrl.pw.out_state = "idle"                                         # nothing consumes the sink: the stream would never run
+    ctrl.usb.find_wait_s = 0.05
+    t0 = asyncio.get_event_loop().time()
+    await ctrl.handle_cmd(None, "source.select", {"source": "usb"})
+    assert ctrl.usb.state_name == "running" and asyncio.get_event_loop().time() - t0 < 0.5
