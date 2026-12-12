@@ -28,12 +28,12 @@ export function createLink(store) {
   const link = {
     onopen: null,
     start: connect,
-    cmd(cmd, args = {}) {
+    cmd(cmd, args = {}, timeout = 8000) {
       return new Promise((res, rej) => {
         if (!ws || ws.readyState !== 1) return rej(new Error('no link'));
         const id = nextId++; pending.set(id, { res, rej });
         ws.send(JSON.stringify({ type: 'cmd', id, cmd, args }));
-        setTimeout(() => { if (pending.delete(id)) rej(new Error('timeout')); }, 8000);
+        setTimeout(() => { if (pending.delete(id)) rej(new Error('timeout')); }, timeout);
       });
     },
   };

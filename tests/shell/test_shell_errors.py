@@ -1,6 +1,7 @@
 """Error and empty states in mock mode (S5): Spotify account banners (browse, queue, SRC settings), engine offline / not paired hints, DSP OFFLINE,
 network down (retry row, covers fall back to the placeholder), the Spotify engine row in SRC / SPOTIFY SETTINGS and the dismissable expiry warning."""
 import functools
+import re
 import http.server
 import threading
 from pathlib import Path
@@ -149,10 +150,10 @@ def test_now_and_src_hints(page):
 
 
 def test_dsp_offline_in_the_header(page):
-    assert page.locator("#st-dsp").is_hidden() and "VOL" in page.inner_text("#st-out")
+    assert page.locator("#st-dsp").is_hidden() and "WIFI" in page.inner_text("#st-out")
     mock(page, "s.services.camilladsp = false")
     page.wait_for_selector("#st-dsp:not([hidden])")
-    assert page.inner_text("#st-dsp") == "DSP OFFLINE" and page.locator("#st-out").is_hidden()
+    assert page.inner_text("#st-dsp") == "DSP OFFLINE" and page.locator("#st-out").is_visible()          # network/BT/play stay true; only the volume was a guess
     mock(page, "s.services.camilladsp = true")
     page.wait_for_selector("#st-dsp", state="hidden")
     assert page.locator("#st-out").is_visible()
@@ -218,37 +219,127 @@ def test_backend_reported_offline_skips_cover_requests(browser, server):
     pg.context.close()
 
 
-# ------------------------------------------------------------------ engine expiry warning
-def test_expiry_warning_is_dismissable_and_stays_dismissed(page):
+# ------------------------------------------------------------------ engine expiry chip in the top bar
+def test_expiry_shows_as_a_top_bar_chip_while_the_condition_holds(page):
+    assert page.locator("#st-engine").is_hidden()
     mock(page, "s.spotify.engine = { ...s.spotify.engine, days_left: 9, warn: 'expiring' }")
-    page.wait_for_selector("#toast.show.sticky")
-    assert page.inner_text("#toast").startswith("SPOTIFY ENGINE EXPIRES IN 9 DAYS")
-    assert page.locator("#toast .tbtn").inner_text() == "DISMISS" and page.locator("#toast .tbtn").evaluate("b => b.offsetHeight") >= 64
-    page.wait_for_timeout(2600)                                            # longer than any normal toast
-    assert page.locator("#toast.show.sticky").count() == 1
-    mock(page, "s.now.playing = !s.now.playing")                           # unrelated state changes do not re-create it
-    page.evaluate("window.amberMock.event('toast', { text: 'HEADPHONES' })")
-    page.wait_for_function("document.getElementById('toast').textContent.startsWith('HEADPHONES')")
-    page.wait_for_function("document.getElementById('toast').textContent.startsWith('SPOTIFY ENGINE')", timeout=4000)   # comes back after the short toast
-    page.click("#toast .tbtn")
-    page.wait_for_selector("#toast.show", state="detached")
-    mock(page, "s.spotify.engine = { ...s.spotify.engine, days_left: 8 }")
-    page.wait_for_timeout(400)
-    assert page.locator("#toast.show").count() == 0                        # dismissed for today
-    assert page.evaluate("localStorage.getItem('amber.warn.engine-expiring')") is not None and page.errors == []
+    page.wait_for_selector("#st-engine:not([hidden])")
+    assert page.inner_text("#st-engine") == "ENGINE 9D"
+    mock(page, "s.spotify.engine = { ...s.spotify.engine, days_left: -1, warn: 'expiring' }")
+    page.wait_for_function("document.getElementById('st-engine').textContent === 'ENGINE EXPIRED'")
+    mock(page, "s.spotify.engine = { ...s.spotify.engine, days_left: 80, warn: null }")
+    page.wait_for_selector("#st-engine", state="hidden")
+    assert page.locator("#toast").count() == 0 and page.errors == []
 
 
-def test_failed_update_check_warns_and_a_fixed_engine_clears_it(page):
+def test_failed_update_check_chip_and_a_fixed_engine_clears_it(page):
     mock(page, "s.spotify.engine = { ...s.spotify.engine, check_ok: false, warn: 'check_failed' }")
-    page.wait_for_selector("#toast.show.sticky")
-    assert page.inner_text("#toast").startswith("SPOTIFY ENGINE UPDATE CHECK FAILED")
+    page.wait_for_selector("#st-engine:not([hidden])")
+    assert page.inner_text("#st-engine") == "ENGINE CHECK FAILED"
     mock(page, "s.spotify.engine = { ...s.spotify.engine, check_ok: true, warn: null }")
-    page.wait_for_selector("#toast.show", state="detached")                # the condition went away by itself
+    page.wait_for_selector("#st-engine", state="hidden")
 
 
-def test_no_warning_when_the_engine_is_healthy_or_disabled(page):
+def test_no_chip_when_the_engine_is_healthy_or_disabled(page):
     page.wait_for_timeout(500)
-    assert page.locator("#toast.show").count() == 0
+    assert page.locator("#st-engine").is_hidden()
     mock(page, "s.spotify.engine = { ...s.spotify.engine, enabled: false, days_left: 2, warn: 'expiring' }")
     page.wait_for_timeout(400)
-    assert page.locator("#toast.show").count() == 0
+    assert page.locator("#st-engine").is_hidden()
+
+
+# ------------------------------------------------------------------ inline errors, no toasts
+def test_stream_stalled_is_inline_on_now_under_the_title(page):
+    assert page.locator(".errline").is_hidden()
+    mock(page, "s.youtube = { ...(s.youtube || {}), error: 'STREAM STALLED' }")
+    page.wait_for_selector(".now .errline:not([hidden])")
+    assert page.inner_text(".errline") == "STREAM STALLED"
+    t, e = page.locator(".title").bounding_box(), page.locator(".errline").bounding_box()
+    assert e["y"] >= t["y"] + t["height"] and page.locator("#note").is_hidden()
+    mock(page, "s.youtube = { ...s.youtube, error: null }")
+    page.wait_for_selector(".errline", state="hidden")
+
+
+def test_a_notice_event_goes_to_the_top_bar_and_no_toast_element_exists(page):
+    page.evaluate("window.amberMock.event('notice', { text: 'NO PHONE CONNECTED' })")
+    page.wait_for_selector("#note:not([hidden])")
+    assert page.inner_text("#note") == "NO PHONE CONNECTED"
+    assert page.evaluate("() => { const e = document.getElementById('status'); return e.scrollWidth <= e.clientWidth; }")
+    page.evaluate("window.amberMock.event('toast', { text: 'OLD' })")             # the old event name is gone: ignored
+    page.wait_for_timeout(200)
+    assert page.inner_text("#note") == "NO PHONE CONNECTED" and page.locator("#toast").count() == 0
+    page.wait_for_selector("#note", state="hidden", timeout=5000)
+    assert page.locator("#st-out").is_visible()
+
+
+def test_no_toast_element_is_ever_created(page):
+    page.evaluate("""() => { window.__t = []; new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {
+      if (n.nodeType === 1 && ((n.id || '') + ' ' + (n.className || '')).toLowerCase().includes('toast')) window.__t.push(n.outerHTML); }))).observe(document.body, { childList: true, subtree: true }); }""")
+    page.click("[data-tab=src]")
+    page.get_by_text("NAS").first.click()                                     # NAS NOT CONFIGURED: a note
+    page.evaluate("window.amberMock.event('notice', { text: 'X' })")
+    page.wait_for_timeout(300)
+    assert page.evaluate("window.__t") == [] and page.locator("[id*=toast],[class*=toast]").count() == 0
+
+
+# ------------------------------------------------------------------ top bar: network, Bluetooth device, play/pause
+def bar(page):
+    return page.evaluate("() => ({ net: document.getElementById('st-net').textContent, bt: document.getElementById('st-bt').hidden ? null : document.getElementById('st-bt').textContent,"
+                         " play: document.getElementById('st-play').hidden ? null : document.getElementById('st-play').textContent })")
+
+
+def test_top_bar_wifi_with_signal_and_play_pause(page):
+    page.wait_for_function("document.getElementById('st-net').textContent.startsWith('WIFI ')")
+    b = bar(page)
+    assert re.fullmatch(r"WIFI \d+%", b["net"]) and b["bt"] is None and b["play"] in ("[>]", "[||]")
+    assert page.locator("#st-vol, #st-label").count() == 0                       # no output label, no dB in the top bar
+    mock(page, "s.now.playing = true")
+    page.wait_for_function("document.getElementById('st-play').textContent === '[>]'")
+    mock(page, "s.now.playing = false")
+    page.wait_for_function("document.getElementById('st-play').textContent === '[||]'")
+    mock(page, "s.now.source = null")
+    page.wait_for_selector("#st-play", state="hidden")
+
+
+def test_top_bar_network_states(page):
+    mock(page, "s.network.ethernet.connected = true")
+    page.wait_for_function("document.getElementById('st-net').textContent === 'ETH'")
+    mock(page, "s.network.ethernet.connected = false; s.network.wifi.state = 'disconnected'")
+    page.wait_for_function("document.getElementById('st-net').textContent === 'OFFLINE'")
+    mock(page, "s.network.wifi.state = 'connected'; s.network.wifi.signal = 64")
+    page.wait_for_function("document.getElementById('st-net').textContent === 'WIFI 64%'")
+
+
+def test_top_bar_bluetooth_device_and_ellipsis(page):
+    mock(page, "s.bluetooth.devices = [{ addr: 'AA', name: 'Pixel 7', connected: true }]")
+    page.wait_for_function("document.getElementById('st-bt').textContent === 'BT PIXEL 7'")
+    mock(page, "s.bluetooth.devices = [{ addr: 'AA', name: 'A Really Long Bluetooth Speaker Name Of Mikael', connected: true }]; s.now.playing = true; s.dsp.clipped = true")
+    page.wait_for_selector("#st-clip:not([hidden])")
+    assert page.evaluate("() => { const e = document.getElementById('st-bt'); return e.scrollWidth > e.clientWidth; }")      # it gave way
+    assert page.evaluate("() => { const e = document.getElementById('status'); return e.scrollWidth <= e.clientWidth; }")
+    assert page.inner_text("#st-play") == "[>]" and page.inner_text("#st-net") != ""
+    mock(page, "s.bluetooth.devices = [{ addr: 'AA', name: 'Pixel 7', connected: false }]")
+    page.wait_for_selector("#st-bt", state="hidden")
+
+
+def test_volume_is_not_in_the_top_bar_but_the_overlay_and_mute_remain(page):
+    assert "dB" not in page.inner_text("#status") and "VOL" not in page.inner_text("#status")
+    page.evaluate("window.amberMock.event('volume', {})")
+    page.wait_for_selector("#vol.show")
+    assert "VOL" in page.inner_text("#vol")
+    mock(page, "s.volume.muted = true")
+    page.wait_for_selector("#st-mute:not([hidden])")
+    assert page.inner_text("#st-mute") == "MUTE"
+
+
+def test_top_bar_fits_960x544_with_a_32_char_device_name(page):
+    mock(page, "s.bluetooth.devices = [{ addr: 'AA', name: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ012345', connected: true }]; s.now.playing = true; s.network.ethernet.connected = false; s.network.wifi.state = 'connected'; s.network.wifi.signal = 72")
+    page.wait_for_function("document.getElementById('st-bt').textContent.startsWith('BT ABCDEF')")
+    app = page.locator("#app").bounding_box()
+    assert (app["width"], app["height"]) == (960, 544)
+    assert page.evaluate("() => { const e = document.getElementById('st-bt'); return e.scrollWidth > e.clientWidth; }")      # truncated with an ellipsis
+    assert page.inner_text("#st-net") == "WIFI 72%" and page.inner_text("#st-play") == "[>]"
+    out, kbd, st = page.locator("#st-out").bounding_box(), page.locator("#kbd").bounding_box(), page.locator("#status").bounding_box()
+    assert out["x"] + out["width"] <= kbd["x"] and out["x"] + out["width"] <= st["x"] + st["width"] + 0.5
+    mock(page, "s.network.wifi.state = 'disconnected'; s.now.playing = false")
+    page.wait_for_function("document.getElementById('st-net').textContent === 'OFFLINE' && document.getElementById('st-play').textContent === '[||]'")

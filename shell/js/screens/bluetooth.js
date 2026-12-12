@@ -22,7 +22,7 @@ export function btStatus(s) {
 export function createBluetooth(ctx) {
   let root = null, items = null, sheet = null, statusEl = null, pairBtn = null, timer = 0;
   const api = { build, update, sig, back, sheetOpen: () => !!sheet };
-  const fail = e => ctx.toast('ERR ' + String(e.message || e).toUpperCase().slice(0, 50));
+  const fail = e => ctx.note('ERR ' + String(e.message || e).toUpperCase().slice(0, 50));
 
   // everything that changes the layout; the countdown is not in it
   function sig() {
@@ -37,7 +37,7 @@ export function createBluetooth(ctx) {
 
   function togglePair() {
     const b = store.state?.bluetooth;
-    if (!b?.available) return ctx.toast('BLUETOOTH NOT AVAILABLE');
+    if (!b?.available) return ctx.note('BLUETOOTH NOT AVAILABLE');
     if (b.pairing?.active) ctx.cmd('bt.pair_cancel').catch(fail);
     else ctx.cmd('bt.pair_start').catch(fail);
   }
@@ -83,7 +83,7 @@ export function createBluetooth(ctx) {
   function confirmForget(d) {
     if (sheet) return;
     const idx = focus.index(), its = [];
-    const ok = async () => { closeSheet(); try { await ctx.cmd('bt.forget', { addr: d.addr }); ctx.toast('FORGOTTEN'); } catch (e) { fail(e); } };
+    const ok = async () => { closeSheet(); try { await ctx.cmd('bt.forget', { addr: d.addr }); } catch (e) { fail(e); } };
     const cancel = () => closeSheet();
     const b1 = h('button', { class: 'btn big sbtn', onclick: cancel }, 'CANCEL'), b2 = h('button', { class: 'btn big sbtn btok', onclick: ok }, 'FORGET');
     its.push({ el: b1, kind: 'press', activate: cancel }, { el: b2, kind: 'press', activate: ok });
@@ -102,10 +102,10 @@ export function createBluetooth(ctx) {
   return api;
 }
 
-// ---- BLUETOOTH settings (SRC > BLUETOOTH > EDIT; pairing itself is SRC > BLUETOOTH). The device name is shown, not edited here: the settings rows have no text entry.
+// ---- BLUETOOTH settings (SRC > BLUETOOTH > EDIT; pairing itself is SRC > BLUETOOTH). The device name is a text row (tap: edit sheet with the on-screen keyboard).
 export function bluetoothSettings(ctx, items, title = 'SRC / BLUETOOTH SETTINGS') {
   const rows = ['bluetooth.enabled', 'bluetooth.pair_window_s', 'bluetooth.auto_source'].map(k => settingRow(k, items)).filter(Boolean);
-  const name = h('div', { class: 'row tall pad', 'data-row': 'name' }, h('span', {}, 'DEVICE NAME'), h('span', { class: 'd' }, String(store.get('bluetooth.device_name') || 'Amber').toUpperCase()));
+  const name = settingRow('bluetooth.device_name', items);
   const st = h('div', { class: 'row tall pad', 'data-row': 'status' }, h('span', {}, 'STATUS'), h('span', { class: 'd' }, btStatus(store.state)));
   return h('div', {}, subhead(ctx, items, title),
     h('div', { class: 'stack' }, st, name, ...rows,

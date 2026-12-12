@@ -14,6 +14,11 @@ except ImportError:                    # pragma: no cover
     _MPDClient = None
 
 log = logging.getLogger("amber.mpd")
+CALL_TIMEOUT_S = 15
+
+
+class MpdError(Exception):
+    """An MPD command failed or MPD is not reachable (the message is safe to show)."""
 
 
 def empty_now(source: str = "nas") -> dict:
@@ -34,6 +39,23 @@ class MpdService:
         self.connected = False
         self._c = None
         self._warned = False
+        self.queue_sig: tuple | None = None            # (playlist version, songid, random, repeat) of the last poll: the NAS queue follows it
+        self.cover_fn = None                           # song dict -> cover url (set by the NAS manager)
+
+    async def call(self, name: str, *args):
+        """Run one MPD command (lsinfo, find, list, addid, mount, ...) on the shared connection and return python-mpd2's result."""
+        if not self.connected and not await self._connect():
+            raise MpdError("MPD is not reachable")
+        try:
+            return await asyncio.wait_for(getattr(self._c, name)(*args), CALL_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            await self._drop()
+            raise MpdError(f"MPD {name} timed out") from None
+        except Exception as e:
+            if type(e).__name__ == "CommandError":     # MPD refused the command: the connection is fine
+                raise MpdError(str(e)) from e
+            await self._drop()
+            raise MpdError(f"MPD {name} failed ({e})") from e
 
     async def _connect(self) -> bool:
         if _MPDClient is None:
@@ -73,12 +95,19 @@ class MpdService:
             log.warning("MPD poll failed (%s)", e)
             await self._drop()
             return None
+        self.queue_sig = (st.get("playlist"), st.get("songid"), st.get("random"), st.get("repeat"), st.get("single"))
+        cover = None
+        if self.cover_fn is not None and song:
+            try:
+                cover = self.cover_fn(song)
+            except Exception:
+                log.exception("cover lookup failed")
         return {
             "title": song.get("title") or song.get("file", "").rsplit("/", 1)[-1],
             "artist": song.get("artist", ""), "album": song.get("album", ""),
             "duration": _num(st.get("duration", song.get("duration"))),
             "position": _num(st.get("elapsed")),
-            "updated_at": time.time(), "playing": st.get("state") == "play", "cover_url": None,
+            "updated_at": time.time(), "playing": st.get("state") == "play", "cover_url": cover,
         }
 
     async def command(self, name: str) -> None:
@@ -116,18 +145,49 @@ class MockMpd:
         self.playing = False
         self._pos = 0.0
         self._t0 = time.monotonic()
+        from amber.backend.mpd_fake import FakeMpdLibrary       # the NAS side (mounts, library, queue): see mpd_fake.py
+        self.lib = FakeMpdLibrary()
+        self.cover_fn = None
+
+    @property
+    def queue_sig(self) -> tuple:
+        return (self.lib.version, self.lib.cur, self.lib.random, self.lib.repeat, self.lib.single)
+
+    async def call(self, name: str, *args):
+        before = self.lib.cur
+        self._position()
+        r = await self.lib.call(name, *args)
+        if name in ("play", "playid", "stop", "clear", "deleteid", "delete"):
+            self.playing = self.lib.state == "play"
+        if self.lib.cur != before:
+            self._pos, self._t0 = 0.0, time.monotonic()
+        return r
+
+    def _lib_song(self) -> dict | None:
+        lib = self.lib
+        return lib.queue[lib.cur] if lib.cur is not None and lib.cur < len(lib.queue) else None
 
     def _position(self) -> float:
         if self.playing:
             self._pos += time.monotonic() - self._t0
         self._t0 = time.monotonic()
-        dur = self.TRACKS[self.index][3]
-        if self._pos >= dur:
-            self._pos, self.index = 0.0, (self.index + 1) % len(self.TRACKS)
+        song = self._lib_song()
+        dur = float(song.get("duration") or 0) if song else self.TRACKS[self.index][3]
+        if dur and self._pos >= dur:
+            self._pos = 0.0
+            if song:
+                self.lib.cur = (self.lib.cur + 1) % len(self.lib.queue)
+            else:
+                self.index = (self.index + 1) % len(self.TRACKS)
         return self._pos
 
     async def poll(self) -> dict | None:
         pos = self._position()
+        song = self._lib_song()
+        if song:
+            cover = self.cover_fn(song) if self.cover_fn else None
+            return {"title": song.get("title") or song["file"].rsplit("/", 1)[-1], "artist": song.get("artist", ""), "album": song.get("album", ""),
+                    "duration": float(song.get("duration") or 0), "position": pos, "updated_at": time.time(), "playing": self.playing, "cover_url": cover}
         title, artist, album, dur = self.TRACKS[self.index]
         return {"title": title, "artist": artist, "album": album, "duration": dur, "position": pos,
                 "updated_at": time.time(), "playing": self.playing, "cover_url": None}
@@ -141,8 +201,14 @@ class MockMpd:
         elif name == "pause":
             self.playing = False
         elif name in ("next", "prev"):
-            self.index = (self.index + (1 if name == "next" else -1)) % len(self.TRACKS)
+            step = 1 if name == "next" else -1
+            if self._lib_song():
+                self.lib.cur = (self.lib.cur + step) % len(self.lib.queue)
+                self.lib._bump()
+            else:
+                self.index = (self.index + step) % len(self.TRACKS)
             self._pos = 0.0
+        self.lib.state = "play" if self.playing else "pause"
 
     async def close(self) -> None:
         pass

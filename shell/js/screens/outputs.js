@@ -1,8 +1,8 @@
-// SYS > OUTPUTS: the audio devices (state.devices), the logical outputs (MAINS, SUB, HEADPHONES, VU and the extra speaker outputs), an
-// output editor and the add-extra flow. The fixed outputs sit on the primary DAC8x's channels (labelled on the enclosure): their device and channels are
-// shown, not editable (also refused by settings.set); an extra output (a USB card) carries a COPY of MAINS, SUB or HEADPHONES (its SIGNAL). docs/ARCHITECTURE.md "Output model and devices (schema 3)".
-// Routes (all under tab 'sys'): 'outputs' (list), 'out:<name>' (editor), 'out:+' (add an extra output).
-// Fixed outputs are edited through settings.set outputs.<name> (the whole object); extras through outputs.set_extra / outputs.remove_extra.
+// SYS > OUTPUTS: a list of audio devices (state.devices: status ACTIVE / OFF / NOT CONNECTED + chevron) and a device page with all of that device's
+// settings. The logical outputs (MAINS, SUB, HEADPHONES, VU and the extra speaker outputs) are sections of the device they sit on. The fixed outputs sit
+// on the primary DAC8x's channels (labelled on the enclosure): their channels are shown, not editable (also refused by settings.set); an extra output (a USB card)
+// carries a COPY of MAINS, SUB or HEADPHONES (its SIGNAL). ENABLED on a card creates / removes its extra output. docs/ARCHITECTURE.md "Output model and devices (schema 3)".
+// Routes (all under tab 'sys'): 'outputs' (list), 'dev:<device id>' (device page), 'out:+' (add another output on the device in `addDev`).
 import { store } from '../store.js';
 import { h, clamp, fmtValue } from '../dom.js';
 import { focus } from '../focus.js';
@@ -43,7 +43,6 @@ export const ratesText = rates => {
 const roleText = d => (d.kind === 'hdmi' ? 'HDMI' : d.role === 'primary' ? 'PRIMARY' : d.role === 'extra' ? 'EXTRA' : 'NEW');
 const dbText = v => (v > 0 ? '+' : '') + (Math.round(v * 100) / 100) + ' dB';
 const msText = v => (Math.round(v * 100) / 100) + ' ms';
-const fail = ctx => e => ctx.toast('ERR ' + String(e.message || e).toUpperCase().slice(0, 50));
 
 // Which channel lists can an output use on a device, without a channel another output on the same device already has?
 // `forName` is the output being edited (its own channels do not clash with themselves; its current value always stays selectable).
@@ -81,85 +80,92 @@ function deviceOptions(name, need, cur) {
 }
 const needOf = name => NEED[name] || [1, 2];
 
+const slug = n => String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^[^a-z]+|_+$/g, '').slice(0, 16).replace(/_+$/, '');
+export const devStatus = d => (!d.connected ? 'NOT CONNECTED' : d.role === 'primary' || outputNames().some(n => outputOf(n)?.device === d.id) ? 'ACTIVE' : 'OFF');
+const devSig = d => [d.id, d.name, d.connected, d.role, d.kind, d.channels, d.rates, d.outputs, d.bridge && [d.bridge.state, d.bridge.reason]];
+
 export function createOutputs(ctx, route) {
-  let sheet = null, saved = 0, draft = null;
-  const parent = sub => (sub === 'outputs' ? null : 'outputs');
+  let notice = null, sheet = null, saved = 0, draft = null, addDev = null, listKeep = null, restoreList = false;
+  // BACK (button or encoder; main.js asks `parent` only when going back): from a device page the list returns to where it was left
+  const parent = sub => {
+    if (sub === 'outputs') return null;
+    if (sub === 'out:+' && addDev) return 'dev:' + addDev;
+    restoreList = true; return 'outputs';
+  };
   const api = { sig, build, back, leave, parent, sheetOpen: () => !!sheet };
 
+  // Refusals and errors show inline on the device page (a status line under ENABLED), never as a toast; cleared by the next action or on leaving.
+  const say = text => { notice = text; ctx.refresh(); };
+  const fail = e => say('ERR ' + String(e.message || e).toUpperCase().slice(0, 50));
   function sig() {
     if (sheet) return 'sheet';                                       // the sheet owns the screen: nothing underneath is rebuilt while it is open
-    if (route.sub === 'out:+') return JSON.stringify(['add', (store.state?.devices || []).map(d => [d.id, d.connected, d.role, d.channels]), outputNames().map(n => [n, outputOf(n)?.device, outputOf(n)?.channels])]);
-    return JSON.stringify([route.sub, store.state?.devices, store.get('outputs'), store.settings.values.outputs ? 1 : 0]);
+    if (route.sub === 'out:+') return JSON.stringify(['add', addDev, (store.state?.devices || []).map(d => [d.id, d.connected, d.role, d.channels]), outputNames().map(n => [n, outputOf(n)?.device, outputOf(n)?.channels])]);
+    // only what the screens show: a push that changes nothing visible (bridge counters, last_seen ...) rebuilds nothing
+    return JSON.stringify([route.sub, notice, (store.state?.devices || []).map(devSig), store.get('outputs'), store.state?.output?.label, store.settings.values.outputs ? 1 : 0]);
   }
   function build(items) {
     if (!store.state) return h('div');
     if (route.sub === 'out:+') return addView(items);
-    if (route.sub.startsWith('out:')) return editView(items, route.sub.slice(4));
+    if (route.sub.startsWith('dev:')) return deviceView(items, route.sub.slice(4));
     return listView(items);
   }
-  function leave() { if (sheet) { sheet.remove(); sheet = null; } draft = null; }
-  function back() { if (sheet) close(); else ctx.go('sys', parent(route.sub)); }
+  function leave() { notice = null; if (sheet) { sheet.remove(); sheet = null; } draft = null; }
+  function back() {
+    if (sheet) return close();
+    ctx.go('sys', parent(route.sub));
+  }
 
   // ---------------------------------------------------------------- list
-  function deviceRow(d) {
-    const parts = [];
+  function deviceRow(d, items, scrollOf) {
+    const parts = [roleText(d)];
     if (d.channels) parts.push(d.channels + 'CH');
-    const rt = ratesText(d.rates); if (rt) parts.push(rt);
-    if (d.bridge) parts.push('BRIDGE ' + up(d.bridge.state) + (d.bridge.reason ? ' · ' + up(d.bridge.reason) : ''));
+    const outs = outputNames().filter(n => outputOf(n)?.device === d.id);
+    if (outs.length) parts.push(outs.map(up).join(' + '));
     const bad = d.bridge && d.bridge.state === 'error';
-    return h('div', { class: 'odev' + (d.connected ? '' : ' missing'), 'data-dev': d.id },
-      h('div', { class: 'l1' }, h('span', { class: 'nm' }, (d.connected ? '● ' : '○ ') + up(d.name)), h('span', { class: 'tag' }, d.connected ? roleText(d) : 'MISSING · ' + roleText(d))),
-      h('div', { class: 'l2 d' + (bad ? ' bad' : '') }, parts.join(' · ')));
-  }
-  function outputRow(name, items) {
-    const o = outputOf(name), extra = !FIXED_NAMES.includes(name), ro = name === 'vu';
-    const dev = devById(o.device), gone = !dev || !dev.connected;
-    const go = () => ctx.go('sys', 'out:' + name);
-    const bdg = [];
-    if (o.trim_db) bdg.push(h('span', { class: 'bdg', 'data-b': 'trim' }, dbText(o.trim_db)));
-    if (o.delay_ms) bdg.push(h('span', { class: 'bdg', 'data-b': 'delay' }, msText(o.delay_ms)));
-    if (o.mute) bdg.push(h('span', { class: 'bdg on', 'data-b': 'mute' }, 'MUTE'));
-    const info = h('div', { class: 'oinfo', onclick: ro ? null : go },
-      h('div', { class: 'nm' }, up(name)), h('div', { class: 'sub d' }, (extra ? [devName(o.device), up(sourceOf(o)) + ' COPY', ...(chText(o.channels) === '1-2' ? [] : [chText(o.channels)])]
-        : [devName(o.device), chText(o.channels)]).join(' · ') + (gone ? ' · MISSING' : '')));
-    const box = h('div', { class: 'orow' + (extra ? ' extra' : '') + (gone ? ' missing' : ''), 'data-out': name }, info, h('div', { class: 'bdgs' }, bdg));
-    if (ro) box.append(h('span', { class: 'fixed d' }, 'FIXED'));
-    else {
-      const eb = h('button', { class: 'edit', onclick: go, 'aria-label': up(name) + ' OUTPUT' }, 'EDIT');
-      items.push({ el: eb, kind: 'press', activate: go });
-      box.append(eb);
-    }
-    return box;
+    if (bad) parts.push('BRIDGE ERROR' + (d.bridge.reason ? ' · ' + up(d.bridge.reason) : ''));
+    const st = devStatus(d), item = { kind: 'press' };
+    const go = () => { listKeep = { scroll: scrollOf().scrollTop, idx: items.indexOf(item) }; ctx.go('sys', 'dev:' + d.id); };
+    const el = h('button', { class: 'dvrow' + (d.connected ? '' : ' missing'), 'data-dev': d.id, onclick: go },
+      h('div', { class: 'oinfo' }, h('div', { class: 'nm' }, up(d.name)), h('div', { class: 'sub d' + (bad ? ' bad' : '') }, parts.join(' · '))),
+      h('span', { class: 'st' + (st === 'ACTIVE' ? ' on' : ''), 'data-st': st }, st), h('span', { class: 'chev' }, '>'));
+    item.el = el; item.activate = go; items.push(item);
+    return el;
   }
   function listView(items) {
-    const devs = listedDevices(), names = outputNames();
+    const devs = listedDevices();
     const lat = store.get('outputs.bridge_latency_ms'), latSc = store.schemaFor('outputs.bridge_latency_ms');
     const n = Object.keys(extrasOf()).length, anyOn = devs.some(d => d.role === 'extra' && d.bridge && d.bridge.state === 'running');
-    const add = () => (n >= MAX_EXTRA ? ctx.toast(`AT MOST ${MAX_EXTRA} EXTRA OUTPUTS`) : !deviceOptions('+', [1, 2], null).length ? ctx.toast('NO FREE USB CARD · PLUG ONE IN') : ctx.go('sys', 'out:+'));
-    const addBtn = h('button', { class: 'btn big wide', 'data-act': 'add', onclick: add }, '+ ADD EXTRA OUTPUT');
     const head = subhead(ctx, items, 'SYS / OUTPUTS', () => back());
-    const rows = names.filter(nm => outputOf(nm)).map(nm => outputRow(nm, items));
-    items.push({ el: addBtn, kind: 'press', activate: add });
+    let view = null;
+    const rows = devs.map(d => deviceRow(d, items, () => view));
+    const goMode = () => ctx.go('sys', 'output');
+    const mode = h('button', { class: 'row pad', 'data-row': 'mode', onclick: goMode }, h('span', { class: 'lbl' }, 'OUTPUT MODE'), h('span', { class: 'd' }, up(store.state.output.label) + '  >'));
+    items.push({ el: mode, kind: 'press', activate: goMode });
     const latency = h('div', { class: 'row pad ro' + (n ? '' : ' d'), 'data-row': 'latency' }, h('span', { class: 'lbl' }, 'MAINS DELAY WHEN EXTRAS ARE ON'),
       h('span', { class: 'd' }, lat == null ? '--' : fmtValue(latSc || { unit: 'ms' }, lat)));
-    return h('div', { class: 'outs scroll' }, head,
-      h('div', { class: 'lab' }, 'DEVICES'), h('div', { class: 'stack' }, devs.length ? devs.map(deviceRow) : h('div', { class: 'note' }, 'NO AUDIO DEVICES')),
-      h('div', { class: 'lab' }, 'OUTPUTS'), h('div', { class: 'stack' }, rows), h('div', { class: 'gap' }, addBtn),
-      latency,
-      h('div', { class: 'note' }, 'EXTRA OUTPUTS CARRY A COPY OF MAINS, SUB OR HEADPHONES AND SHARE ITS EQ AND VOLUME · THEY ADD ABOUT 80 MS OF LATENCY ON EVERY OUTPUT' +
+    view = h('div', { class: 'outs scroll' }, head,
+      h('div', { class: 'lab' }, 'DEVICES'), h('div', { class: 'stack' }, devs.length ? rows : h('div', { class: 'note' }, 'NO AUDIO DEVICES')),
+      h('div', { class: 'lab' }, 'FOR ALL OUTPUTS'), h('div', { class: 'stack' }, mode, latency),
+      h('div', { class: 'note' }, 'TAP A DEVICE FOR ITS SETTINGS · AN EXTRA OUTPUT CARRIES A COPY OF MAINS, SUB OR HEADPHONES AND SHARES ITS EQ AND VOLUME · EXTRAS ADD ABOUT 80 MS OF LATENCY ON EVERY OUTPUT' +
         ' AND TURN ON A BRIDGE FOR EACH CARD' + (anyOn ? ' (RUNNING NOW)' : '') + ' · TRIM, DELAY AND MUTE ARE PER OUTPUT'));
+    if (restoreList && listKeep) {
+      const k = listKeep; restoreList = false;
+      queueMicrotask(() => { if (view.isConnected) { view.scrollTop = k.scroll; focus.setIndex(k.idx); } });
+    }
+    return view;
   }
 
-  // ---------------------------------------------------------------- editor
+  // ---------------------------------------------------------------- device page
   // One output: write `patch` into it. Fixed outputs: settings.set outputs.<name> (whole object). Extras: outputs.set_extra.
   function write(name, patch) {
     const cur = outputOf(name); if (!cur) return;
+    notice = null;
     const next = { ...cur, ...patch };
     if (FIXED_NAMES.includes(name)) return setValue('outputs.' + name, next);
     store.setLocal('outputs.extra.' + name, next);
-    ctx.cmd('outputs.set_extra', { name, ...patch }).catch(e => { store.setLocal('outputs.extra.' + name, cur); fail(ctx)(e); });
+    ctx.cmd('outputs.set_extra', { name, ...patch }).catch(e => { store.setLocal('outputs.extra.' + name, cur); fail(e); });
   }
-  const numRow = (key, label, get, step, fmt, set) => {
+  const numRow = (key, label, get, step, fmt) => {
     const row = h('div', { class: 'row', 'data-key': key }, h('span', { class: 'lbl' }, label),
       h('span', { class: 'val' }, h('button', { class: 'arr', 'aria-label': 'decrease', onclick: () => step(-1) }, '<'), h('span', { class: 'v' }, fmt(get())),
         h('button', { class: 'arr', 'aria-label': 'increase', onclick: () => step(1) }, '>')));
@@ -174,51 +180,77 @@ export function createOutputs(ctx, route) {
         h('span', { class: 'v wide' }, text), multi ? h('button', { class: 'arr', 'aria-label': 'next', onclick: () => step(1) }, '>') : null));
     return { row, item: multi ? { el: row, kind: 'edit', step } : null };
   };
-  function editView(items, name) {
+  const roRow = (key, label, text, bad) => h('div', { class: 'row ro' + (bad ? ' bad' : ''), 'data-key': key }, h('span', { class: 'lbl' }, label), h('span', { class: 'val d' }, h('span', { class: 'v wide' }, text)));
+
+  // The settings of one output as a section of the device page: SIGNAL + CHANNELS (extras; fixed outputs show their channels), TRIM, DELAY, MUTE.
+  function outputSection(items, name, several) {
     const o = outputOf(name), extra = !FIXED_NAMES.includes(name);
-    const head = subhead(ctx, items, 'SYS / OUTPUTS / ' + up(name), () => back());
-    if (!o || name === 'vu') return h('div', { class: 'outs' }, head, h('div', { class: 'center' }, h('div', {}, name === 'vu' ? 'THE VU FEED IS FIXED' : 'THIS OUTPUT NO LONGER EXISTS')));
     const need = needOf(name), stack = [];
     const push = r => { stack.push(r.row); if (r.item) items.push(r.item); };
-    const devText = devName(o.device) + (devById(o.device)?.connected === false ? ' (MISSING)' : '');
+    const title = extra ? `${up(name)} · ${up(sourceOf(o))} COPY` : up(name);
+    if (name === 'vu') return h('div', { class: 'sec', 'data-out': name }, h('div', { class: 'lab' }, title),
+      h('div', { class: 'stack' }, roRow('channels', 'CHANNELS', chText(o.channels) + ' · FIXED')));
     if (extra) {
-      // SIGNAL: which fixed output this card carries a copy of
       push(cycleRow('source', 'SIGNAL', SIGNALS.map(k => ({ k, v: k })), sourceOf(o), up(sourceOf(o)) + ' COPY', v => write(name, { source: v })));
-      const dopts = deviceOptions(name, need, o.device).map(d => ({ k: d.id, v: d.id, d }));
-      push(cycleRow('device', 'DEVICE', dopts, o.device, devText, id => {
-        const chs = channelOptions(id, need, name, null);
-        write(name, { device: id, channels: (chs[0] || o.channels) });
-      }));
       const copts = channelOptions(o.device, need, name, o.channels).map(l => ({ k: l.join(), v: l }));
       push(cycleRow('channels', 'CHANNELS', copts, o.channels.join(), chText(o.channels), v => write(name, { channels: v })));
-    } else {                                                         // locked to the DAC8x's labelled channels: shown, not editable
-      const lock = (key, label, text) => { const row = h('div', { class: 'row ro locked', 'data-key': key }, h('span', { class: 'lbl' }, label), h('span', { class: 'val d' }, h('span', { class: 'v wide' }, text))); stack.push(row); };
-      lock('device', 'DEVICE', devText);
-      lock('channels', 'CHANNELS', chText(o.channels));
-    }
-    // TRIM
-    const trimStep = d => write(name, { trim_db: +clamp(o.trim_db + Math.sign(d) * TRIM.step, TRIM.min, TRIM.max).toFixed(1) });
+    } else stack.push(roRow('channels', 'CHANNELS', chText(o.channels) + ' · FIXED'));
+    const trimStep = dd => write(name, { trim_db: +clamp(o.trim_db + Math.sign(dd) * TRIM.step, TRIM.min, TRIM.max).toFixed(1) });
     push(numRow('trim_db', 'TRIM', () => o.trim_db, trimStep, dbText));
     // DELAY: 0.5 ms steps up to 20 ms, 5 ms above
-    const delayStep = d => {
-      const v = o.delay_ms, s = d > 0 ? (v >= 20 ? 5 : 0.5) : (v > 20 ? 5 : 0.5);
-      write(name, { delay_ms: +clamp(Math.round((v + Math.sign(d) * s) / s) * s, DELAY.min, DELAY.max).toFixed(1) });
+    const delayStep = dd => {
+      const v = o.delay_ms, s = dd > 0 ? (v >= 20 ? 5 : 0.5) : (v > 20 ? 5 : 0.5);
+      write(name, { delay_ms: +clamp(Math.round((v + Math.sign(dd) * s) / s) * s, DELAY.min, DELAY.max).toFixed(1) });
     };
     push(numRow('delay_ms', 'DELAY', () => o.delay_ms, delayStep, msText));
-    // MUTE
     const toggle = () => write(name, { mute: !o.mute });
     const mute = h('button', { class: 'row pad', 'data-key': 'mute', onclick: toggle }, h('span', { class: 'lbl' }, 'MUTE'), h('span', { class: o.mute ? '' : 'd' }, o.mute ? '[X] ON' : '[ ] OFF'));
     items.push({ el: mute, kind: 'press', activate: toggle }); stack.push(mute);
-    if (extra) {                                                     // REMOVE sits in the header row (like PAIR on the Bluetooth screen) so the editor fits without scrolling
-      const rm = h('button', { class: 'btn big rm', 'data-act': 'remove', onclick: () => removeSheet(name) }, 'REMOVE');
-      items.push({ el: rm, kind: 'press', activate: () => removeSheet(name) });
-      head.append(rm);
+    if (extra && several) {                                          // a card with two outputs: each can be removed on its own
+      const rmv = () => removeSheet([name], up(name));
+      const rm = h('button', { class: 'row pad', 'data-act': 'remove', onclick: rmv }, h('span', { class: 'lbl' }, 'REMOVE THIS OUTPUT'), h('span', { class: 'd' }, '>'));
+      items.push({ el: rm, kind: 'press', activate: rmv }); stack.push(rm);
     }
-    const dev = devById(o.device), warn = !dev || !dev.connected ? 'THE CARD IS NOT CONNECTED · THE OUTPUT IS SKIPPED UNTIL IT IS BACK' : null;
-    const note = extra ? `A COPY OF THE ${up(sourceOf(o))} SIGNAL · EQ, VOLUME AND GATING ARE SHARED · TRIM, DELAY AND MUTE ARE PER OUTPUT`
-      : 'DEVICE AND CHANNELS ARE FIXED · LABELLED ON THE ENCLOSURE · TRIM, DELAY AND MUTE ARE PER OUTPUT';
-    return h('div', { class: 'outs osub scroll' }, head, h('div', { class: 'stack' }, stack),
-      h('div', { class: 'note' + (warn ? ' bad' : ''), 'data-row': 'note' }, warn || note));
+    return h('div', { class: 'sec', 'data-out': name }, h('div', { class: 'lab' }, title), h('div', { class: 'stack' }, stack));
+  }
+  function enable(d) {
+    notice = null;
+    if (!d.connected) return say('CARD NOT CONNECTED');
+    const chs = channelOptions(d.id, [1, 2], '+', null)[0];
+    if (!chs) return say('NO FREE CHANNEL ON THIS CARD');
+    if (Object.keys(extrasOf()).length >= MAX_EXTRA) return say(`${MAX_EXTRA} EXTRA OUTPUTS ALREADY`);
+    const base = slug(d.name) || 'extra'; let name = base, i = 1;
+    while (extrasOf()[name] || FIXED_NAMES.includes(name)) name = base.slice(0, 14) + '_' + ++i;
+    ctx.cmd('outputs.set_extra', { name, source: 'mains', device: d.id, channels: chs }).catch(fail);
+  }
+  function deviceView(items, id) {
+    const d = devById(id);
+    const head = subhead(ctx, items, 'SYS / OUTPUTS / ' + up(d ? d.name : '?'), () => back());
+    if (!d) return h('div', { class: 'outs' }, head, h('div', { class: 'center' }, h('div', {}, 'THIS DEVICE NO LONGER EXISTS')));
+    const names = outputNames().filter(n => outputOf(n)?.device === d.id);
+    const extraCard = d.role === 'extra', st = devStatus(d), top = [];
+    const info = [d.channels ? d.channels + 'CH' : null, ratesText(d.rates) || null, roleText(d)].filter(Boolean).join(' · ');
+    top.push(roRow('status', 'STATUS', st), roRow('card', 'CARD', info));
+    if (d.bridge) top.push(roRow('bridge', 'BRIDGE', up(d.bridge.state) + (d.bridge.reason ? ' · ' + up(d.bridge.reason) : ''), d.bridge.state === 'error'));
+    if (extraCard) {                                                 // ENABLED = the card has at least one extra output
+      const on = names.length > 0, tog = () => (on ? removeSheet(names, 'TURN OFF ' + up(d.name)) : enable(d));
+      const row = h('button', { class: 'row pad', 'data-key': 'enabled', onclick: tog }, h('span', { class: 'lbl' }, 'ENABLED'), h('span', { class: on ? '' : 'd' }, on ? '[X] ON' : '[ ] OFF'));
+      items.push({ el: row, kind: 'press', activate: tog }); top.push(row);
+    }
+    const secs = names.map(n => outputSection(items, n, extraCard && names.length > 1));
+    let addBtn = null;
+    if (extraCard && names.length && d.connected && Object.keys(extrasOf()).length < MAX_EXTRA && channelOptions(d.id, [1, 2], '+', null).length) {
+      const add = () => { addDev = d.id; ctx.go('sys', 'out:+'); };
+      addBtn = h('button', { class: 'btn big wide', 'data-act': 'add', onclick: add }, '+ ADD ANOTHER OUTPUT');
+      items.push({ el: addBtn, kind: 'press', activate: add });
+    }
+    const warn = extraCard && names.length && !d.connected ? 'THE CARD IS NOT CONNECTED · THE OUTPUT IS SKIPPED UNTIL IT IS BACK' : null;
+    const note = warn || (d.role === 'primary' ? 'MAINS, SUB, HEADPHONES AND VU SIT ON FIXED CHANNELS · LABELLED ON THE ENCLOSURE · TRIM, DELAY AND MUTE ARE PER OUTPUT'
+      : extraCard ? (names.length ? 'EACH OUTPUT CARRIES A COPY OF MAINS, SUB OR HEADPHONES · EQ, VOLUME AND GATING ARE SHARED · TRIM, DELAY AND MUTE ARE PER OUTPUT' : 'TURN IT ON TO USE THIS CARD AS AN EXTRA OUTPUT · A COPY OF MAINS, SUB OR HEADPHONES')
+        : 'THIS DEVICE CANNOT BE USED AS AN OUTPUT');
+    const nt = notice ? h('div', { class: 'note bad', 'data-row': 'notice' }, notice) : null;
+    return h('div', { class: 'outs osub scroll', 'data-devpage': d.id }, head, h('div', { class: 'stack' }, top), nt, ...secs, addBtn ? h('div', { class: 'gap' }, addBtn) : null,
+      h('div', { class: 'note' + (warn ? ' bad' : ''), 'data-row': 'note' }, note));
   }
 
   // ---------------------------------------------------------------- sheets
@@ -235,21 +267,23 @@ export function createOutputs(ctx, route) {
     ctx.refresh();                                                   // the screen may have changed while it was frozen
     focus.setIndex(saved);
   }
-  function removeSheet(name) {
+  function removeSheet(names, title) {
     if (sheet) return;
     const go = async () => {
-      try { await ctx.cmd('outputs.remove_extra', { name }); sheet?.remove(); sheet = null; ctx.toast('REMOVED ' + up(name)); ctx.go('sys', 'outputs'); }
-      catch (e) { close(); fail(ctx)(e); }
+      try {
+        for (const name of names) await ctx.cmd('outputs.remove_extra', { name });
+        sheet?.remove(); sheet = null; notice = null; ctx.refresh();
+      } catch (e) { close(); fail(e); }
     };
     const cancel = h('button', { class: 'btn big sbtn', 'data-act': 'cancel-remove', onclick: close }, 'CANCEL'), ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'confirm-remove', onclick: go }, 'REMOVE');
-    const box = h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, `REMOVE ${up(name)}?`)),
-      h('div', { class: 'note smsg' }, 'THE SPEAKERS ON THIS OUTPUT GO SILENT'), h('div', { class: 'sgrid' }, cancel, ok));
+    const box = h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, /^TURN OFF/.test(title) ? title + '?' : `REMOVE ${title}?`)),
+      h('div', { class: 'note smsg' }, names.length > 1 ? `REMOVES ${names.map(up).join(' AND ')} · THE SPEAKERS ON THEM GO SILENT` : 'THE SPEAKERS ON THIS OUTPUT GO SILENT'), h('div', { class: 'sgrid' }, cancel, ok));
     mount(box, 0, [{ el: cancel, kind: 'press', activate: close }, { el: ok, kind: 'press', activate: go }]);
   }
 
-  // ---------------------------------------------------------------- add an extra output
+  // ---------------------------------------------------------------- add another output on a card
   function addView(items) {
-    const need = [1, 2], devs = deviceOptions('+', need, null);
+    const need = [1, 2], devs = deviceOptions('+', need, null).filter(d => !addDev || d.id === addDev);
     if (!draft) {
       let n = 1; while (extrasOf()['extra' + n] || FIXED_NAMES.includes('extra' + n)) n++;
       draft = { name: 'extra' + n, device: null, channels: null, source: 'mains' };
@@ -281,10 +315,10 @@ export function createOutputs(ctx, route) {
       try {
         const name = norm(input.value);
         await ctx.cmd('outputs.set_extra', { name, source: draft.source, device: draft.device, channels: draft.channels });
-        input.blur(); draft = null; ctx.toast('ADDED ' + up(name)); ctx.go('sys', 'outputs');
+        input.blur(); draft = null; ctx.go('sys', addDev ? 'dev:' + addDev : 'outputs');
       } catch (e) { msg.textContent = 'ERR ' + String(e.message || e).toUpperCase().slice(0, 60); msg.classList.add('bad'); }
     };
-    const cancelAdd = () => { input.blur(); draft = null; ctx.go('sys', 'outputs'); };
+    const cancelAdd = () => { input.blur(); draft = null; ctx.go('sys', addDev ? 'dev:' + addDev : 'outputs'); };
     const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'save-extra', onclick: save }, 'SAVE'), cancel = h('button', { class: 'btn big sbtn', 'data-act': 'cancel-add', onclick: cancelAdd }, 'CANCEL');
     input.addEventListener('input', refresh);
     input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); save(); } else if (e.key === 'Escape') { e.preventDefault(); input.blur(); } });
@@ -292,7 +326,7 @@ export function createOutputs(ctx, route) {
     const sr = cycleRow('source', 'SIGNAL', SIGNALS.map(k => ({ k, v: k })), draft.source, up(draft.source) + ' COPY', v => { draft.source = v; ctx.refresh(); });
     const dr = cycleRow('device', 'DEVICE', devs.map(d => ({ k: d.id, v: d.id })), draft.device, devName(draft.device), id => { draft.device = id; draft.channels = null; ctx.refresh(); });
     const cr = cycleRow('channels', 'CHANNELS', chs.map(l => ({ k: l.join(), v: l })), (draft.channels || []).join(), draft.channels ? chText(draft.channels) : '--', v => { draft.channels = v; ctx.refresh(); });
-    const head = subhead(ctx, items, 'SYS / OUTPUTS / ADD EXTRA', cancelAdd);
+    const head = subhead(ctx, items, 'SYS / OUTPUTS / ADD OUTPUT', cancelAdd);
     items.push({ el: nameRow, kind: 'press', activate: () => { input.focus(); input.select(); } });
     if (sr.item) items.push(sr.item);
     if (dr.item) items.push(dr.item);
