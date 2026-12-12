@@ -316,3 +316,25 @@ async def test_player_status_wins_over_a_lingering_active_transport(ctrl):
     assert ctrl._bt_now()["playing"] is True                    # not definite: the transport decides
     paused["player"] = None
     assert ctrl._bt_now()["playing"] is True
+
+
+async def test_quantised_phone_echo_never_moves_amber_volume(ctrl, fast_vol):
+    """A 15-step phone rounds every push to its grid (8.5/127 per step) and reports it back."""
+    await bt_source(ctrl)
+    grid = lambda v: round(v / 127 * 15) * 127 / 15
+    for db in (-40.0, -39.0, -38.0, -37.0, -36.0, -35.0):
+        await ctrl.set_volume(db)
+        await settle_vol(ctrl)
+        ctrl.bt.simulate_phone_volume(round(grid(ctrl.bt.volume_writes[-1])))     # the phone's echo
+        await settle_vol(ctrl)
+        assert ctrl.volume.db == db
+
+
+async def test_absolute_volume_setting_off_disables_both_ways(ctrl, fast_vol):
+    ctrl.cfg.setdefault("bluetooth", {})["absolute_volume"] = False
+    await bt_source(ctrl)
+    ctrl.bt.volume_writes.clear()
+    await ctrl.set_volume(-33)
+    ctrl.bt.simulate_phone_volume(120)
+    await settle_vol(ctrl)
+    assert ctrl.bt.volume_writes == [] and ctrl.volume.db == -33

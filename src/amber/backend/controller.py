@@ -62,7 +62,7 @@ BT_ADDR = re.compile(r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
 BT_PAIR_MIN_S, BT_PAIR_MAX_S = 5, 600
 BT_VOL_DEBOUNCE_S = 0.15        # Amber volume -> phone slider: coalesce encoder bursts
 BT_VOL_ECHO_S = 2.0             # a phone volume within BT_VOL_ECHO_TOL of what we just pushed is its quantised echo
-BT_VOL_ECHO_TOL = 2             # (AVRCP steps of 1/127; Android has only 15 steps)
+BT_VOL_ECHO_TOL = 5             # of 127: half a step of a 15-step phone (8.5 units) rounds our value by up to 4.2
 BT_PAUSE_CHECK_S = 2.0          # after an AVRCP pause for another source: still streaming this much later = tell the user
 
 
@@ -1075,6 +1075,9 @@ class Controller:
         if bt is not None and getattr(bt, "on_volume", None) != self._on_bt_volume:
             bt.on_volume = self._on_bt_volume
 
+    def _bt_abs_volume(self) -> bool:
+        return bool((self.cfg.get("bluetooth") or {}).get("absolute_volume", True))
+
     def _bt_v127(self, db: float) -> int:
         v = self.volume
         return max(0, min(127, round(db_to_percent(db, v.min_db(), v.max_db()) * 127 / 100)))
@@ -1082,7 +1085,7 @@ class Controller:
     def bt_volume_push(self) -> None:
         """Amber's volume changed (or a phone appeared): move the phone's slider, debounced, latest value wins."""
         bt = self.bluetooth
-        if bt is None or not getattr(bt, "volume_supported", False):
+        if bt is None or not getattr(bt, "volume_supported", False) or not self._bt_abs_volume():
             return
         if self._bt_skip_push:
             self._bt_skip_push = False
@@ -1120,7 +1123,7 @@ class Controller:
         while self._bt_phone_vol is not None:
             v, self._bt_phone_vol = self._bt_phone_vol, None
             bt = self.bluetooth
-            if bt is None or self.now["source"] != "bluetooth" or not bt.snapshot()["connected"]:
+            if bt is None or self.now["source"] != "bluetooth" or not bt.snapshot()["connected"] or not self._bt_abs_volume():
                 continue                            # the phone's slider only rules while Bluetooth is the source
             pv, pt = self._bt_vol_pushed
             if abs(v - pv) <= BT_VOL_ECHO_TOL and self.clock() - pt < BT_VOL_ECHO_S:

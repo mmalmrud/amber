@@ -637,10 +637,10 @@ Public API (all methods are quiet and return False/None when BlueZ is absent; no
   `max` = the cap of the active output (speakers `audio.max_volume_db`, headphones lower); phone to Amber on a 0.5 dB grid.
   Amber to phone: every `set_volume` (encoder, UI, headphone plug) and a newly appeared volume transport push the value, debounced 150 ms,
   latest wins, skipped when the phone already has it. Phone to Amber: only while the source is `bluetooth` and a phone is connected (otherwise
-  ignored). Loop prevention: the service drops echoes of its own writes; a phone value within 2 steps of what we pushed in the last 2 s is
-  its quantised echo (Android has 15 volume steps); a volume change that came from the phone is not pushed back; if the output cap clamps
+  ignored). Loop prevention: the service drops echoes of its own writes; a phone value within 5/127 (half a step of a 15-step Android phone) of what we pushed in the last 2 s is
+  its quantised echo; a volume change that came from the phone is not pushed back; if the output cap clamps
   the request (headphones: +6 dB per jump) the phone's slider is put back to the real value. Phones without absolute volume have no `Volume`
-  property: nothing is read or written and Amber's volume stays the only one. Mute is not mirrored.
+  property: nothing is read or written and Amber's volume stays the only one. Mute is not mirrored. Setting `bluetooth.absolute_volume` (live, default on; SRC > BLUETOOTH > EDIT) turns the whole thing off.
 - **Transport**: `transport.*` with source `bluetooth` goes to AVRCP (`play/pause/next/prev`; `toggle` follows `now.playing`); no phone: notice `NO PHONE CONNECTED`, no player:
   `PHONE HAS NO PLAYER CONTROL`. The queue of `bluetooth` stays "NO QUEUE FOR THIS SOURCE".
 - **Shell**: `screens/bluetooth.js` (route `bt`, a sub-screen of SRC; SRC > BLUETOOTH selects the source and opens it): header with BACK and PAIR (shows `CANCEL m:ss` while the window is open,
