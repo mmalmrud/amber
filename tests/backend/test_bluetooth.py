@@ -578,3 +578,159 @@ async def test_mock_bluetooth_api():
     await asyncio.sleep(0.05)
     assert m.until is None and changes
     await m.stop()
+
+
+# ---------------------------------------------------------------- sync: position, play/pause, volume
+
+def pos(svc):
+    """The player's position extrapolated to the service clock, the way the shell does."""
+    p = svc.snapshot()["player"]
+    return p["position_s"] + (svc._clock() - p["updated_at"] if p["status"] == "playing" else 0.0)
+
+
+async def test_position_reanchor_keeps_the_trajectory_while_playing():
+    svc, bus, changes = await started({HCI: {ADAPTER: {}}, PHONE: device(connected=True),
+                                       PLAYER_PATH: {PLAYER: {"Status": "playing", "Position": 10000,
+                                                              "Track": {"Title": "T", "Duration": 200000}}}})
+    t0 = svc._clock.t
+    svc._clock.t = t0 + 5
+    n = len(changes)
+    bus.emit("changed", PLAYER_PATH, PLAYER, {"Shuffle": "off"})        # an unrelated property: used to move updated_at only
+    p = svc.snapshot()["player"]
+    assert p["position_s"] == pytest.approx(15.0) and p["updated_at"] == t0 + 5
+    assert pos(svc) == pytest.approx(15.0)
+    assert len(changes) == n                                            # same trajectory: no push to the shell
+    svc._clock.t = t0 + 8
+    bus.emit("changed", PLAYER_PATH, PLAYER, {"Position": 60000})       # a seek on the phone re-anchors (and is pushed)
+    assert pos(svc) == pytest.approx(60.0) and len(changes) == n + 1
+    await stopped(svc)
+
+
+async def test_pause_freezes_the_position_at_the_elapsed_time_and_resume_continues_from_it():
+    svc, bus, _ = await started({HCI: {ADAPTER: {}}, PHONE: device(connected=True),
+                                 PLAYER_PATH: {PLAYER: {"Status": "playing", "Position": 10000}}})
+    t0 = svc._clock.t
+    svc._clock.t = t0 + 4
+    bus.emit("changed", PLAYER_PATH, PLAYER, {"Status": "paused"})      # no Position in the signal (sparse updates)
+    assert svc.snapshot()["player"]["position_s"] == pytest.approx(14.0)
+    svc._clock.t = t0 + 100
+    assert pos(svc) == pytest.approx(14.0)                              # frozen
+    bus.emit("changed", PLAYER_PATH, PLAYER, {"Repeat": "off"})
+    assert svc.snapshot()["player"]["position_s"] == pytest.approx(14.0)
+    bus.emit("changed", PLAYER_PATH, PLAYER, {"Status": "playing"})
+    svc._clock.t = t0 + 103
+    assert pos(svc) == pytest.approx(17.0)
+    await stopped(svc)
+
+
+async def test_track_change_resets_but_a_late_duration_and_a_repeat_of_the_same_track_do_not():
+    svc, bus, _ = await started({HCI: {ADAPTER: {}}, PHONE: device(connected=True),
+                                 PLAYER_PATH: {PLAYER: {"Status": "playing", "Position": 30000,
+                                                        "Track": {"Title": "A", "Artist": "X"}}}})
+    assert svc.snapshot()["player"]["duration_s"] is None               # Duration missing: stays None, nothing breaks
+    svc._clock.t += 2
+    bus.emit("changed", PLAYER_PATH, PLAYER, {"Track": {"Title": "A", "Artist": "X", "Duration": 180000}})
+    p = svc.snapshot()["player"]
+    assert p["duration_s"] == 180.0 and pos(svc) == pytest.approx(32.0)
+    svc._clock.t += 1
+    bus.emit("changed", PLAYER_PATH, PLAYER, {"Track": {"Title": "B", "Artist": "X", "Duration": 100000}})
+    assert svc.snapshot()["player"]["position_s"] == 0.0 and pos(svc) == pytest.approx(0.0)
+    svc._clock.t += 500                                                 # a phone that never reports Position: clamped
+    bus.emit("changed", PLAYER_PATH, PLAYER, {"Shuffle": "on"})
+    assert svc.snapshot()["player"]["position_s"] == 100.0
+    await stopped(svc)
+
+
+async def test_player_path_change_on_reconnect_follows_the_new_player():
+    svc, bus, _ = await started({HCI: {ADAPTER: {}}, PHONE: device(connected=True),
+                                 PLAYER_PATH: {PLAYER: {"Status": "paused", "Track": {"Title": "Old"}}}})
+    bus.emit("removed", PLAYER_PATH, [PLAYER])
+    assert svc.snapshot()["player"] is None and not await svc.play()
+    new = PHONE + "/player1"
+    svc._clock.t += 30
+    bus.emit("added", new, {PLAYER: {"Status": "playing", "Position": 5000, "Track": {"Title": "New"}}})
+    assert svc.snapshot()["player"]["title"] == "New" and svc.snapshot()["player"]["position_s"] == 5.0
+    assert await svc.pause()
+    assert bus.calls[-1][:3] == (new, PLAYER, "Pause")
+    # a stale player of a gone device never wins over the connected phone's
+    svc._clock.t += 5
+    bus.emit("added", PHONE2 + "/player0", {PLAYER: {"Status": "paused", "Track": {"Title": "Ghost"}}})
+    assert svc.snapshot()["player"]["title"] == "New"
+    await stopped(svc)
+
+
+async def test_play_pause_show_at_once_and_are_verified_when_the_phone_stays_silent():
+    svc, bus, changes = await started({HCI: {ADAPTER: {}}, PHONE: device(connected=True),
+                                       PLAYER_PATH: {PLAYER: {"Status": "playing", "Position": 1000}}})
+    svc.verify_s = 0.01
+    n = len(changes)
+    bus.props[(PLAYER_PATH, PLAYER, "Status")] = "playing"              # the phone ignored the Pause
+    assert await svc.pause()
+    assert svc.snapshot()["player"]["status"] == "paused" and len(changes) == n + 1     # prompt, before any signal
+    await asyncio.sleep(0.05)
+    assert svc.snapshot()["player"]["status"] == "playing"              # corrected from the real Status
+    # the phone does answer: the signal confirms, the verification finds nothing to change
+    bus.props[(PLAYER_PATH, PLAYER, "Status")] = "paused"
+    assert await svc.pause()
+    bus.emit("changed", PLAYER_PATH, PLAYER, {"Status": "paused"})
+    await asyncio.sleep(0.05)
+    assert svc.snapshot()["player"]["status"] == "paused"
+    await stopped(svc)
+
+
+TVOL = {TRANSPORT: {"State": "active", "Volume": 64}}
+
+
+async def vol_service(objs=None):
+    svc, bus, changes = await started({HCI: {ADAPTER: {}}, PHONE: device(connected=True),
+                                       TRANSPORT_PATH: {k: dict(v) for k, v in (objs or TVOL).items()}})
+    seen = []
+    svc.on_volume = seen.append
+    return svc, bus, changes, seen
+
+
+async def test_volume_phone_changes_are_forwarded_once_after_the_settle_window():
+    svc, bus, changes, seen = await vol_service()
+    assert svc.volume_supported and svc.volume() == 64
+    bus.emit("changed", TRANSPORT_PATH, TRANSPORT, {"Volume": 70})      # right after it appeared: the phone's own report
+    assert seen == [] and svc.volume() == 70
+    svc._clock.t += 5
+    bus.emit("changed", TRANSPORT_PATH, TRANSPORT, {"Volume": 80})
+    bus.emit("changed", TRANSPORT_PATH, TRANSPORT, {"Volume": 80})      # repeated value
+    assert seen == [80]
+    await stopped(svc)
+
+
+async def test_volume_write_and_its_echo_do_not_come_back():
+    svc, bus, _, seen = await vol_service()
+    svc._clock.t += 5
+    assert await svc.set_volume(100)
+    assert bus.sets[-1] == (TRANSPORT_PATH, TRANSPORT, "Volume", 100) and svc.volume() == 100
+    bus.emit("changed", TRANSPORT_PATH, TRANSPORT, {"Volume": 100})     # BlueZ echoes our own write
+    assert seen == []
+    assert await svc.set_volume(100) and len([s for s in bus.sets if s[2] == "Volume"]) == 1   # nothing to write
+    svc._clock.t += 1
+    bus.emit("changed", TRANSPORT_PATH, TRANSPORT, {"Volume": 90})      # the user then moves the phone slider
+    assert seen == [90]
+    await stopped(svc)
+
+
+async def test_volume_unsupported_phone_and_write_errors():
+    svc, bus, _, seen = await vol_service({TRANSPORT: {"State": "active"}})
+    assert not svc.volume_supported and svc.volume() is None and not await svc.set_volume(50)
+    assert not [s for s in bus.sets if s[2] == "Volume"]
+    await stopped(svc)
+    svc, bus, _, seen = await vol_service()
+    bus.fail["Volume"] = RuntimeError("refused")
+    assert not await svc.set_volume(10) and svc.volume() == 64
+    await stopped(svc)
+
+
+async def test_volume_transport_appearing_notifies_and_new_transport_has_its_own_settle_window():
+    svc, bus, changes = await started({HCI: {ADAPTER: {}}, PHONE: device(connected=True)})
+    n = len(changes)
+    bus.emit("added", TRANSPORT_PATH, {TRANSPORT: dict(TVOL[TRANSPORT])})
+    assert len(changes) == n + 1 and svc.volume_supported                 # the controller learns it can push now
+    bus.emit("removed", TRANSPORT_PATH, [TRANSPORT])
+    assert not svc.volume_supported and len(changes) == n + 2
+    await stopped(svc)

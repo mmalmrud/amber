@@ -357,7 +357,8 @@
     "enabled": true,
     "device_name": "Amber",
     "pair_window_s": 120,
-    "auto_source": true
+    "auto_source": true,
+    "absolute_volume": true
   },
   "system": {
     "auto_update": false

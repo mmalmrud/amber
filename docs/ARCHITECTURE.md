@@ -589,6 +589,21 @@ Public API (all methods are quiet and return False/None when BlueZ is absent; no
   active AVRCP player (the playing one, else the first) or None; `status` is BlueZ's ("playing", "paused",
   "stopped", ...); text/duration are None when unknown; `position_s` was valid at `updated_at`, extrapolate
   while status is "playing". `connected` and `playing` can be true without a `player` (phone without AVRCP).
+  **Position / player sync**: BlueZ sends `Position` rarely (on a state or track change), so the service keeps an *anchor*: on every
+  `PropertiesChanged` of the player, while the old status was `playing`, `position_s` is first advanced by the time since `updated_at`
+  and only then are the new properties merged (an unrelated property such as Shuffle used to move `updated_at` without the position:
+  the bar jumped back; a pause without a `Position` froze the bar at a stale value). A new track (title/artist/album/track number
+  differ) restarts at 0 unless the signal carries `Position`; a late `Duration` or a repeated `Track` does not reset it; the position is
+  clamped to a known duration; a missing duration stays `None` (no bar). Re-anchoring that keeps the same trajectory does not call
+  `on_change` (a seek or a state change does). The active player is: a playing one, else one of a connected device, else the most
+  recently updated, so a phone that reconnects (new player path `.../player1`) is followed at once. `play()`/`pause()` show the new status
+  at once after the phone accepted the call, and `verify_s` (2.5 s) later `Status` is re-read once and corrected when the phone never
+  signalled. The controller takes `now.playing` from the player status when it is definite (`playing`/`paused`: the A2DP transport stays
+  `active` for seconds after a pause) and from the transport (`active`) otherwise or without a player; `pending` is transient and ignored.
+- **Absolute volume** (`MediaTransport1.Volume`, uint16 0..127, present only while the phone supports AVRCP absolute volume):
+  `volume_supported`, `volume()`, `await set_volume(v)` (False when unsupported/refused), `on_volume(v)` (assigned by the controller,
+  sync) for changes made on the phone. Not forwarded: repeated values, the echo of our own write (same value within 1.5 s), and the
+  phone's first report within 1.5 s after the transport appeared. The appearance/disappearance of a volume transport triggers `on_change`.
 - `on_change()` (no arguments, sync) is called when the snapshot changed (not for position-only refreshes);
   the controller re-reads `snapshot()` and broadcasts.
 - `await pair_start(seconds=None)` -> `until` (or None when unavailable): default is `bluetooth.pair_window_s`.
@@ -616,6 +631,16 @@ Public API (all methods are quiet and return False/None when BlueZ is absent; no
     3 s quiet window follows our own MPD pause, so MPD's last poll does not flip the source back).
   - Selecting `bluetooth` by hand pauses MPD when it was playing; the phone is not asked to play. Leaving `bluetooth` clears `now` (no stale phone metadata under another source).
   - Phone disconnects or stops: the source stays `bluetooth` with an empty `now` (the shell shows "CONNECTED: <name>" or the pairing hint).
+- **Volume sync** (controller, `bt_volume_push` / `_bt_apply_phone_volume`): Amber's master volume (dB, the CamillaDSP main volume) is the only
+  gain; WirePlumber keeps `bluez5.enable-hw-volume = false`, so the phone's absolute volume never attenuates the stream, it is only a remote
+  control for Amber's volume. Mapping = the Spotify curve: `dB = min + (max - min) * (v/127)^0.5` (inverse `v = 127 * ((dB-min)/(max-min))^2`),
+  `max` = the cap of the active output (speakers `audio.max_volume_db`, headphones lower); phone to Amber on a 0.5 dB grid.
+  Amber to phone: every `set_volume` (encoder, UI, headphone plug) and a newly appeared volume transport push the value, debounced 150 ms,
+  latest wins, skipped when the phone already has it. Phone to Amber: only while the source is `bluetooth` and a phone is connected (otherwise
+  ignored). Loop prevention: the service drops echoes of its own writes; a phone value within 5/127 (half a step of a 15-step Android phone) of what we pushed in the last 2 s is
+  its quantised echo; a volume change that came from the phone is not pushed back; if the output cap clamps
+  the request (headphones: +6 dB per jump) the phone's slider is put back to the real value. Phones without absolute volume have no `Volume`
+  property: nothing is read or written and Amber's volume stays the only one. Mute is not mirrored. Setting `bluetooth.absolute_volume` (live, default on; SRC > BLUETOOTH > EDIT) turns the whole thing off.
 - **Transport**: `transport.*` with source `bluetooth` goes to AVRCP (`play/pause/next/prev`; `toggle` follows `now.playing`); no phone: notice `NO PHONE CONNECTED`, no player:
   `PHONE HAS NO PLAYER CONTROL`. The queue of `bluetooth` stays "NO QUEUE FOR THIS SOURCE".
 - **Shell**: `screens/bluetooth.js` (route `bt`, a sub-screen of SRC; SRC > BLUETOOTH selects the source and opens it): header with BACK and PAIR (shows `CANCEL m:ss` while the window is open,

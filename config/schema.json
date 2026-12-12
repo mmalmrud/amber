@@ -662,6 +662,12 @@
       "apply": "live",
       "label": "Switch to Bluetooth when a phone starts playing"
     },
+    "bluetooth.absolute_volume": {
+      "type": "bool",
+      "ui": true,
+      "apply": "live",
+      "label": "Phone volume slider follows and controls Amber's volume"
+    },
     "youtube.default_mode": {
       "type": "enum",
       "ui": true,
