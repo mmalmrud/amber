@@ -31,7 +31,11 @@ def _inputs_key(core) -> str:
     """Hash of everything the installer's render depends on: the effective settings and the generator's own source."""
     import hashlib
     import inspect
-    h = hashlib.sha256(json.dumps(core.settings.effective(), sort_keys=True, default=str).encode())
+    eff = json.loads(json.dumps(core.settings.effective(), default=str))
+    for d in (eff.get("devices") or {}).values():      # runtime-only: the backend's DeviceWatcher stamps it at every start and device event;
+        if isinstance(d, dict):                        # camilla_gen never reads it, so it must not make the configs look changed
+            d.pop("last_seen", None)
+    h = hashlib.sha256(json.dumps(eff, sort_keys=True).encode())
     try:
         h.update(Path(inspect.getsourcefile(core.camilla_gen)).read_bytes())
     except (TypeError, OSError):
