@@ -292,7 +292,7 @@ def test_top_bar_wifi_with_signal_and_play_pause(page):
     page.wait_for_function("document.getElementById('st-net').textContent.startsWith('WIFI ')")
     b = bar(page)
     assert re.fullmatch(r"WIFI \d+%", b["net"]) and b["bt"] is None and b["play"] in ("[>]", "[||]")
-    assert page.locator("#st-vol, #st-label").count() == 0                       # no output label, no dB in the top bar
+    assert page.locator("#st-label").count() == 0 and page.locator("#st-vol").is_hidden()      # no output label, no dB in the top bar (the volume readout is hidden unless the volume is changing)
     mock(page, "s.now.playing = true")
     page.wait_for_function("document.getElementById('st-play').textContent === '[>]'")
     mock(page, "s.now.playing = false")
@@ -322,14 +322,38 @@ def test_top_bar_bluetooth_device_and_ellipsis(page):
     page.wait_for_selector("#st-bt", state="hidden")
 
 
-def test_volume_is_not_in_the_top_bar_but_the_overlay_and_mute_remain(page):
-    assert "dB" not in page.inner_text("#status") and "VOL" not in page.inner_text("#status")
+def test_volume_shows_in_the_top_bar_only_while_it_changes_and_makes_no_overlay(page):
+    assert page.locator("#st-vol").is_hidden() and page.locator("#vol").count() == 0
     page.evaluate("window.amberMock.event('volume', {})")
-    page.wait_for_selector("#vol.show")
-    assert "VOL" in page.inner_text("#vol")
+    page.wait_for_selector("#st-vol:not([hidden])")
+    assert re.fullmatch(r"VOL -?[\d.]+ dB", page.inner_text("#st-vol"))
+    assert page.locator("#vol, .toast, #toast").count() == 0
+    app = page.locator("#app").bounding_box()
+    box = page.locator("#st-vol").bounding_box()
+    assert box["y"] + box["height"] <= 80 and box["x"] + box["width"] <= app["x"] + app["width"]         # inside the top bar
+    import os
+    d = os.environ.get("AMBER_SHOTS")
+    if d:
+        os.makedirs(d, exist_ok=True)
+        page.screenshot(path=os.path.join(d, "vol-topbar.png"))
     mock(page, "s.volume.muted = true")
-    page.wait_for_selector("#st-mute:not([hidden])")
-    assert page.inner_text("#st-mute") == "MUTE"
+    page.wait_for_function("document.getElementById('st-vol').textContent === 'MUTE'")
+    assert page.locator("#st-mute").is_hidden()
+
+
+def test_volume_readout_updates_in_place_extends_and_reverts(page):
+    page.evaluate("window.__hid = 0; new MutationObserver(() => { if (document.getElementById('st-vol').hidden) window.__hid++; }).observe(document.getElementById('st-vol'), { attributes: true, attributeFilter: ['hidden'] })")
+    page.evaluate("window.amberMock.event('volume', {})")
+    page.wait_for_selector("#st-vol:not([hidden])")
+    for i in range(6):                                                       # repeated changes every 400 ms: 2.4 s > 1.5 s
+        mock(page, f"s.volume.db = {-40 + i}")
+        page.evaluate("window.amberMock.event('volume', {})")
+        page.wait_for_timeout(300)
+        assert page.is_visible("#st-vol")
+    assert page.inner_text("#st-vol") == "VOL -35 dB"
+    assert page.evaluate("window.__hid") == 0                                # never hidden in between: no flicker
+    page.wait_for_selector("#st-vol", state="hidden", timeout=6000)          # reverts about 1.5 s after the last change
+    assert page.is_visible("#st-net") or page.is_visible("#st-out")
 
 
 def test_top_bar_fits_960x544_with_a_32_char_device_name(page):
