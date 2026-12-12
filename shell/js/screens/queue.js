@@ -8,7 +8,7 @@ import { ditherCover } from '../dither.js';
 import { authBanner, authState } from '../banner.js';
 
 const LABELS = {
-  spotify: 'SPOTIFY QUEUE · SHARED WITH YOUR PHONE', nas: 'NAS QUEUE', bluetooth: 'BLUETOOTH', youtube: 'YOUTUBE',
+  spotify: 'SPOTIFY QUEUE · SHARED WITH YOUR PHONE', nas: 'NAS QUEUE', bluetooth: 'BLUETOOTH', youtube: 'YOUTUBE', usb: 'USB INPUT',
 };
 const HINT = { spotify: 'CHANGE QUEUED TRACKS IN THE SPOTIFY APP' };       // tapping a row that has no action
 const covers = new Map();                                                   // "url|g" -> dithered canvas

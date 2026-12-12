@@ -186,6 +186,7 @@
 /* NOW, Bluetooth source: no cover art over AVRCP, a placeholder in the dithered style */
 .cover.btcover canvas{opacity:.9}
 .now.bt .qbtn{visibility:hidden}
+.now.usb .tb:not(.vb){visibility:hidden}                 /* a USB input has no transport and no queue (the volume stays) */
 .now.bt.nodur .times,.now.bt.nodur .pg{visibility:hidden}
 
 /* SYS > OUTPUTS: device list, output rows with EDIT (as in SRC), editor and add flow; view 960x470, 64 px targets */

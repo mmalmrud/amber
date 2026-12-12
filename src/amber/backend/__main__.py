@@ -16,6 +16,7 @@ from amber.backend.controller import Controller
 from amber.backend.hardware import DeviceWatcher
 from amber.backend.inputs import EvdevInputs, MockInputs
 from amber.backend.wm import Desktop
+from amber.backend import usbin as usbin_mod
 from amber.backend import roomcorr as rc_mod
 from amber.backend.network import MockNetworkBackend, NetworkService, NmcliBackend
 from amber.backend.mpd import MockMpd, MpdService
@@ -44,6 +45,9 @@ def build(mock: bool, network=None) -> Controller:
         ctrl.inputs = EvdevInputs(ctrl.on_input)
         ctrl.devices = DeviceWatcher(ctrl.on_devices)
         ctrl.bridges = BridgeManager()
+    if mock:
+        ctrl.usb = usbin_mod.MockUsbIn(lambda: ctrl.cfg, lambda: ctrl._cards, ctrl._usb_changed, source=lambda: ctrl.now["source"],
+                                            playing=ctrl.is_playing, trigger=ctrl._usb_auto)
     kw = dict(auto=lambda: bool(ctrl.cfg["system"]["auto_update"]), playing=ctrl.is_playing)
     ctrl.updates = MockUpdates(**kw) if mock else UpdateService(**kw)
     if cfg["bluetooth"]["enabled"]:

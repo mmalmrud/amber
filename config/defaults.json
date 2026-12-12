@@ -347,6 +347,7 @@
       "app_id": "^chrome-127\\.0\\.0\\.1__spotify_login-"
     }
   },
+  "usb": {"inputs": {}, "auto_threshold_db": -45, "auto_hold_s": 3, "latency_ms": 20},
   "youtube": {"default_mode": "video", "max_height": 720},
   "spotify": {
     "enabled": true,
