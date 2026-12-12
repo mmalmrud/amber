@@ -7,20 +7,28 @@ import { focus } from '../focus.js';
 import { ditherCover } from '../dither.js';
 import { authBanner, authState, netDown } from '../banner.js';
 
-// What each source's queue supports. Spotify: one Connect queue shared with phones, no remove/reorder. NAS (later): MPD queue, full editing.
+// What each source's queue supports. Spotify: one Connect queue shared with phones, no remove/reorder. NAS: the MPD queue, full editing.
 export const CAPS = {
   spotify: { name: 'SPOTIFY', root: 'spotify:home', ready: true, now: true, next: true, queue: true, shuffle: true, fromHere: true, edit: false },
-  nas: { name: 'NAS', root: 'nas:artists', ready: false, now: true, next: true, queue: true, shuffle: true, fromHere: true, edit: true },
+  youtube: { name: 'YOUTUBE', root: 'youtube:home', search: true, ready: true, now: true, next: true, queue: true, shuffle: false, fromHere: false, edit: true },
+  nas: { name: 'NAS', root: 'nas:home', get ready() { return (store.state?.nas?.servers?.length || 0) > 0; }, now: true, next: true, queue: true, shuffle: true, fromHere: true, edit: true },
 };
 const HOME_ROWS = 5, LONG_MS = 500, DEBOUNCE_MS = 400, SEARCH_PAGE = 10, GROUPS = ['track', 'album', 'artist', 'playlist'];
 const srcOf = uri => String(uri || '').split(':', 1)[0];
-const IN_CONTEXT = /^spotify:(album|playlist):[A-Za-z0-9]+$/;
-const DETAIL = /^spotify:(album|playlist|artist):/;
+const IN_CONTEXT = /^(spotify:(album|playlist):[A-Za-z0-9]+|nas:(album|dir|dlna):.+)$/;
+const DETAIL = /^(spotify:(album|playlist|artist):|nas:(album|artist|dir|dlna):)/;
 const ALL = { 'spotify:recent': 'RECENT', 'spotify:playlists': 'PLAYLISTS', 'spotify:saved_albums': 'SAVED ALBUMS' };   // home section -> full list
+const MAX_REVERSE = 1000;                                   // rows: a longer list is not loaded whole to be reversed
+// REVERSE is remembered per list kind ("spotify:playlist", "nas:dir", ...) in localStorage, not per list.
+const revKey = path => String(path || '').split(':').slice(0, 2).join(':');
+const revGet = path => { try { return !!JSON.parse(localStorage.getItem('amber.reverse') || '{}')[revKey(path)]; } catch { return false; } };
+function revSet(path, on) {
+  try { const m = JSON.parse(localStorage.getItem('amber.reverse') || '{}'); if (on) m[revKey(path)] = true; else delete m[revKey(path)]; localStorage.setItem('amber.reverse', JSON.stringify(m)); } catch { /* private mode */ }
+}
 const covers = new Map();                                   // "url|g" -> dithered canvas (so re-rendered lists do not reload)
 
 export function createBrowse(ctx) {
-  let stack = [], serial = 0, cur = null, focusItems = [], root = null, list = null, crumbEl = null, input = null, sheet = null, obs = null, more = null;
+  let stack = [], serial = 0, cur = null, focusItems = [], root = null, list = null, crumbEl = null, input = null, revBtn = null, sheet = null, obs = null, more = null;
   let searchTimer = 0, searchToken = 0;
   const api = { build, update, sig, back, openRoot, open, search, sheetOpen: () => !!sheet, get stack() { return stack; } };
   ctx.browse = api;
@@ -28,21 +36,22 @@ export function createBrowse(ctx) {
   const frame = o => ({ id: String(++serial), items: [], sections: null, header: null, next: null, loading: false, error: null, signin: false,
     loaded: false, scroll: 0, idx: 0, ...o });
   const signedIn = () => store.state?.spotify?.signed_in;
-  const toast = t => ctx.toast(t);
+  const say = t => ctx.note(t);
 
   // ------------------------------------------------------------------ navigation
   function show(f) { cur = f; ctx.go('browse', f.id); }
   function leave() { if (cur && list) { cur.scroll = list.scrollTop; cur.idx = focus.index(); } closeSheet(true); }
   function openRoot(source = 'spotify') {
     const caps = CAPS[source];
-    if (!caps?.ready) return toast(`${(caps?.name || source).toUpperCase()} NOT CONFIGURED`);
-    if (stack.length && srcOf(stack[0].path) === source) return show(stack.at(-1));          // resume where we left
-    stack = [frame({ kind: 'page', path: caps.root, label: caps.name })];
+    if (!caps?.ready) return say(`${(caps?.name || source).toUpperCase()} NOT CONFIGURED`);
+    if (stack.length && (stack[0].source || srcOf(stack[0].path)) === source) return show(stack.at(-1));          // resume where we left
+    // YOUTUBE has no library to browse: its root is the search
+    stack = [caps.search ? frame({ kind: 'search', source, q: '', groups: null, recent: [], label: 'SEARCH' }) : frame({ kind: 'page', path: caps.root, label: caps.name, rev: revGet(caps.root) })];
     show(stack[0]);
   }
   function open(item) {
     leave();
-    const f = frame({ kind: 'page', path: item.uri, label: item.name });
+    const f = frame({ kind: 'page', path: item.uri, label: item.name, rev: revGet(item.uri) });
     stack.push(f); show(f);
   }
   function search(source = 'spotify') {
@@ -82,17 +91,18 @@ export function createBrowse(ctx) {
       input = h('input', { class: 'sfield', type: 'text', placeholder: 'SEARCH', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: cur.q });
       input.addEventListener('input', () => { cur.q = input.value; clearTimeout(searchTimer); searchTimer = setTimeout(() => runSearch(cur.q), DEBOUNCE_MS); });
       input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); clearTimeout(searchTimer); runSearch(cur.q, true); remember(cur.q); } });
-      const tog = ['spotify', 'nas'].map(s => {
+      const tog = ['spotify', 'nas', 'youtube'].map(s => {
         const ok = CAPS[s].ready;
         return h('button', { class: 'btn stog' + (cur.source === s ? ' on' : '') + (ok ? '' : ' d'), 'data-source': s,
-          onclick: () => (ok ? (cur.source = s, runSearch(cur.q, true), head2()) : toast(`${CAPS[s].name} NOT CONFIGURED`)) }, CAPS[s].name);
+          onclick: () => (ok ? (cur.source = s, runSearch(cur.q, true), head2()) : say(`${CAPS[s].name} NOT CONFIGURED`)) }, CAPS[s].name);
       });
       head = h('div', { class: 'bhead' }, back, input, h('div', { class: 'stoggle' }, tog));
       if (!cur.q && !cur.recentLoaded) loadRecent();
       if (!cur.q && !cur.autofocused) { cur.autofocused = true; setTimeout(() => input?.isConnected && input.focus(), 60); }
     } else {
       crumbEl = h('div', { class: 'crumb' }, crumbText());
-      head = h('div', { class: 'bhead' }, back, crumbEl,
+      revBtn = h('button', { class: 'btn big brev', 'data-act': 'reverse', onclick: () => toggleRev(cur), hidden: true }, 'REVERSE');
+      head = h('div', { class: 'bhead' }, back, crumbEl, revBtn,
         h('button', { class: 'btn big', onclick: () => api.search(srcOf(cur.path)) }, 'SEARCH'));
     }
     root = h('div', { class: 'br' }, head, list);
@@ -116,22 +126,38 @@ export function createBrowse(ctx) {
     if (f === cur) renderBody();
     try {
       const p = await ctx.cmd('browse.open', { path: f.path, offset: append ? f.next : 0 });
-      if (!append) { f.items = []; f.header = p.header || null; f.sections = p.sections || null; f.title = p.title; }
+      if (!append) { f.items = []; f.header = p.header || null; f.sections = p.sections || null; f.title = p.title; f.view = p.view || null; f.addPath = p.add_path || null; f.picker = !!p.picker; }
       f.items.push(...(p.items || []));
       f.next = p.next_offset ?? null; f.unavailable = p.unavailable || [];
       f.loaded = true;
     } catch (e) {
       f.error = String(e.message || e); f.signin = /not signed in/i.test(f.error); f.loaded = true;
-    } finally { f.loading = false; if (f === cur) { if (crumbEl && f.title) crumbEl.textContent = crumbText(); renderBody(); } }
+    } finally {
+      f.loading = false;
+      if (f.rev && f.next != null && !f.error) {                        // REVERSE needs the whole list: keep loading pages (capped)
+        if (f.items.length >= MAX_REVERSE) { f.rev = false; revSet(f.path, false); if (f === cur) say('LIST TOO LONG TO REVERSE'); }
+        else queueMicrotask(() => load(f, true));
+      }
+      if (f === cur) { if (crumbEl && f.title) crumbEl.textContent = crumbText(); renderBody(); }
+    }
   }
+  // REVERSE: the order is flipped in the shell over the whole list. The backend pages (50 Spotify / 100 NAS rows) cannot be sorted from the end,
+  // so the remaining pages are loaded first (up to MAX_REVERSE rows) and the list shows LOADING... meanwhile.
+  function toggleRev(f) {
+    f.rev = !f.rev; revSet(f.path, f.rev);
+    if (list) { list.scrollTop = 0; f.scroll = 0; f.idx = 0; }
+    if (f.rev && f.next != null && !f.loading && !f.error) load(f, true);
+    renderBody(); if (list) focus.setIndex(0);
+  }
+  const reversible = f => f.kind === 'page' && !f.sections && !f.signin && f.items.length > 1;
 
   function runSearch(q, now) {
     const f = cur; if (!f || f.kind !== 'search') return;
     q = (q || '').trim(); const my = ++searchToken;
     f.error = null; f.signin = false;
-    if (!q) { f.groups = null; f.loading = false; renderBody(); return; }
-    if (f.source === 'spotify' && signedIn() === false) { f.signin = true; f.groups = null; renderBody(); return; }
-    f.loading = true; renderBody();
+    if (!q) { f.groups = null; f.loading = false; renderBody(false, true); return; }
+    if (f.source === 'spotify' && signedIn() === false) { f.signin = true; f.groups = null; renderBody(false, true); return; }
+    f.loading = true; renderBody(false, true);
     ctx.cmd('browse.search', { q, source: f.source, offset: 0 }).then(p => {
       if (my !== searchToken || f !== cur) return;
       f.groups = (p.sections || []).map(s => ({ title: s.title, type: s.title.slice(0, -1).toLowerCase(), items: s.items, offset: SEARCH_PAGE, more: s.items.length >= SEARCH_PAGE, loading: false }));
@@ -144,7 +170,7 @@ export function createBrowse(ctx) {
     try {
       const p = await ctx.cmd('browse.search', { q: f.q.trim(), source: f.source, types: [g.type], offset: g.offset });
       g.items.push(...(p.items || [])); g.offset = p.next_offset ?? g.offset; g.more = p.next_offset != null && (p.items || []).length > 0;
-    } catch (e) { toast('ERR ' + (e.message || e)); } finally { g.loading = false; if (f === cur) renderBody(); }
+    } catch (e) { say('ERR ' + (e.message || e)); } finally { g.loading = false; if (f === cur) renderBody(); }
   }
   // Last 8 queries: the backend keeps them (state.json); localStorage is the fallback.
   async function loadRecent() {
@@ -181,17 +207,12 @@ export function createBrowse(ctx) {
     return el;
   }
 
-  // one 72 px list row
-  function rowEl(item, f, index) {
-    const act = () => (item.browsable ? open(item) : item.unplayable ? toast('NOT PLAYABLE') : openSheet(item, f, index));
-    const el = h('div', { class: 'brow' + (item.browsable ? ' br-b' : ' br-t') + (item.unplayable ? ' dim' : ''), role: 'button', 'data-uri': item.uri },
-      cover(item.image, 56),
-      h('div', { class: 'tx' }, h('div', { class: 'nm' }, item.name || ' '), h('div', { class: 'sb d' }, item.subtitle || ' ')),
-      h('div', { class: 'rt d' }, item.browsable ? '>' : item.duration_ms ? mmss(item.duration_ms / 1000) : ''));
+  // Tap = act; a long press (500 ms) opens the action sheet of a playable item. Shared by list rows and tiles.
+  function bindPress(el, item, f, index, act, canSheet = item.playable) {
     let timer = 0, longed = false, sx = 0, sy = 0;
     el.addEventListener('pointerdown', e => {
       longed = false; sx = e.clientX; sy = e.clientY;
-      if (!item.playable) return;
+      if (!canSheet) return;
       timer = setTimeout(() => { longed = true; if (f === cur) openSheet(item, f, index); }, LONG_MS);
     });
     const cancel = () => clearTimeout(timer);
@@ -199,6 +220,66 @@ export function createBrowse(ctx) {
     el.addEventListener('pointerup', cancel); el.addEventListener('pointercancel', cancel); el.addEventListener('pointerleave', cancel);
     el.addEventListener('click', () => { if (longed) { longed = false; return; } if (f.kind === 'search') remember(f.q); act(); });
     el.addEventListener('contextmenu', e => e.preventDefault());
+  }
+
+  // one 72 px list row
+  function rowEl(item, f, index) {
+    const act = () => (item.browsable ? open(item) : item.unplayable ? say('NOT PLAYABLE') : openSheet(item, f, index));
+    const el = h('div', { class: 'brow' + (item.browsable ? ' br-b' : ' br-t') + (item.unplayable ? ' dim' : ''), role: 'button', 'data-uri': item.uri },
+      cover(item.image, 56),
+      h('div', { class: 'tx' }, h('div', { class: 'nm' }, item.name || ' '), h('div', { class: 'sb d' }, item.subtitle || ' ')),
+      h('div', { class: 'rt d' }, item.browsable ? '>' : item.duration_ms ? mmss(item.duration_ms / 1000) : ''));
+    bindPress(el, item, f, index, act);
+    focusItems.push({ el, kind: 'press', activate: act, uri: item.uri });
+    return el;
+  }
+
+  // ---- favourite playlists: tiles (library PLAYLISTS) and the ADD picker (check rows)
+  const favMeta = it => ({ name: it.name, subtitle: it.subtitle, image: it.image });
+  function favChanged() {                         // pages that list favourites reload when we come back to them
+    for (const f of stack) if (f.kind === 'page' && (f.path === 'spotify:playlists' || f.path === 'spotify:home')) f.loaded = false;
+  }
+  async function setFav(item, on) {
+    try {
+      await ctx.cmd('browse.favourite', { uri: item.uri, on, ...favMeta(item) });
+      favChanged();
+      return true;
+    } catch (e) { say('ERR ' + String(e.message || e).slice(0, 50)); return false; }
+  }
+  function tileEl(item, f, index) {
+    const act = () => open(item);
+    const el = h('div', { class: 'tile', role: 'button', 'data-uri': item.uri },
+      cover(item.image, 144), h('div', { class: 'tn' }, item.name || ' '));
+    bindPress(el, item, f, index, act, true);
+    focusItems.push({ el, kind: 'press', activate: act, uri: item.uri });
+    return el;
+  }
+  function addTile(f) {
+    const act = () => open({ uri: f.addPath, name: 'ADD PLAYLISTS' });
+    const el = h('div', { class: 'tile add', role: 'button', 'data-act': 'add', onclick: act }, h('div', { class: 'tplus' }, '+'), h('div', { class: 'tn' }, 'ADD'));
+    focusItems.push({ el, kind: 'press', activate: act });
+    return el;
+  }
+  function tilesBody(f, kids) {
+    const n = f.items.length, wait = f.rev && f.next != null && !f.error;
+    const cells = [];
+    if (f.addPath) cells.push(addTile(f));
+    if (!wait) f.items.forEach((it, i) => { const k = f.rev ? n - 1 - i : i; cells.push(tileEl(f.items[k], f, k)); });
+    kids.push(h('div', { class: 'tgrid' }, cells));
+    if (wait && !f.loading) kids.push(note('LOADING...', 'd'));
+    if (f.loaded && !n && !f.error && !f.loading) kids.push(note('NO FAVOURITE PLAYLISTS YET: TAP + TO CHOOSE SOME', 'd'));
+  }
+  function pickerRow(item, f, index) {
+    const chk = h('span', { class: 'chk' + (item.favourite ? ' on' : '') });
+    const act = async () => {
+      const on = !item.favourite;
+      item.favourite = on; chk.classList.toggle('on', on);
+      if (!(await setFav(item, on))) { item.favourite = !on; chk.classList.toggle('on', !on); }
+    };
+    const el = h('div', { class: 'brow pick br-t', role: 'button', 'data-uri': item.uri, 'aria-checked': String(!!item.favourite), onclick: act },
+      cover(item.image, 56),
+      h('div', { class: 'tx' }, h('div', { class: 'nm' }, item.name || ' '), h('div', { class: 'sb d' }, item.subtitle || ' ')),
+      h('div', { class: 'rt' }, chk));
     focusItems.push({ el, kind: 'press', activate: act, uri: item.uri });
     return el;
   }
@@ -213,26 +294,26 @@ export function createBrowse(ctx) {
   function status(f, empty, banner) {
     const out = [];
     if (f.reauth && !f.signin && !banner) {
-      const go = () => ctx.cmd('spotify.login').catch(e => toast('ERR ' + e.message));
+      const go = () => ctx.cmd('spotify.login').catch(e => say('ERR ' + e.message));
       out.push(pressRow('reauth', 'SIGN IN AGAIN (NEW PERMISSION)', go));
     }
     if (f.signin) {
-      const go = () => ctx.cmd('spotify.login').catch(e => toast('ERR ' + e.message));
+      const go = () => ctx.cmd('spotify.login').catch(e => say('ERR ' + e.message));
       const what = authState() === 'expired' ? 'SPOTIFY SESSION EXPIRED' : 'NOT SIGNED IN';
       out.push(h('div', { class: 'bcenter' }, h('div', {}, what), h('button', { class: 'btn big signin', onclick: go }, 'SIGN IN TO SPOTIFY')));
       focusItems.push({ el: out.at(-1).querySelector('button'), kind: 'press', activate: go });
     } else if (f.error) {
       const off = netDown(f.error);
-      out.push(note(off ? 'NETWORK DOWN: CANNOT REACH SPOTIFY' : 'COULD NOT LOAD: ' + f.error.toUpperCase().slice(0, 60), 'd neterr'));
+      out.push(note(off && (f.kind === 'search' ? f.source : srcOf(f.path)) === 'spotify' ? 'NETWORK DOWN: CANNOT REACH SPOTIFY' : 'COULD NOT LOAD: ' + f.error.toUpperCase().slice(0, 60), 'd neterr'));
       out.push(pressRow('retry', 'TAP TO RETRY', () => (f.kind === 'search' ? runSearch(f.q, true) : load(f, f.items.length > 0 && f.next != null))));
     } else if (f.loading) out.push(note('LOADING...', 'd'));
     else if (empty) out.push(note(empty, 'd'));
     return out;
   }
 
-  function renderBody(initial) {
+  function renderBody(initial, top) {
     if (!cur || !list || (!initial && !list.isConnected)) return;          // a late response for a screen we have left
-    const f = cur, keep = list.scrollTop, keepIdx = focus.index();
+    const f = cur, keep = top ? 0 : list.scrollTop, keepIdx = top ? 0 : focus.index();       // `top`: new content (a new search) starts at the top
     obs?.disconnect(); more?.disconnect();
     obs = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { obs.unobserve(e.target); paintCover(e.target); } }), { root: list, rootMargin: '240px' });
     more = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && f === cur && !f.loading && f.next != null && !f.error) load(f, true); }, { root: list, rootMargin: '320px' });
@@ -241,6 +322,7 @@ export function createBrowse(ctx) {
     if (f.kind === 'search') searchBody(f, kids); else pageBody(f, kids);
     list.replaceChildren(...kids);
     list.scrollTop = keep;
+    if (revBtn) { revBtn.hidden = !reversible(f); revBtn.classList.toggle('on', !!f.rev); }
     if (sheet) return;                                        // the action sheet owns the encoder until it closes (closeSheet restores)
     focus.set(focusItems); focus.setIndex(keepIdx); ctx.syncInput?.();
   }
@@ -251,7 +333,7 @@ export function createBrowse(ctx) {
     if (f.sections) {
       let shown = 0;
       for (const s of f.sections) {
-        if (/NOT CONFIGURED/.test(s.title) && !s.items.length) { kids.push(h('div', { class: 'bcenter' }, h('div', {}, s.title))); shown++; continue; }
+        if ((s.notice || /NOT CONFIGURED/.test(s.title)) && !s.items.length) { kids.push(h('div', { class: 'bcenter' }, h('div', {}, s.title))); shown++; continue; }
         if (!s.items.length) continue;                       // unavailable / empty endpoint: hide the section
         shown++;
         kids.push(section(s.title, true));
@@ -261,22 +343,30 @@ export function createBrowse(ctx) {
       }
       if (f.loaded && !shown && !f.signin && !f.error) kids.push(note('NOTHING HERE YET', 'd'));
     } else {
-      f.items.forEach((it, i) => kids.push(rowEl(it, f, i)));
+      const n = f.items.length, wait = f.rev && f.next != null && !f.error;       // reversed: only once the whole list is here
+      const mk = f.picker ? pickerRow : rowEl;
+      if (f.view === 'tiles') tilesBody(f, kids);
+      else if (!wait) f.items.forEach((it, i) => { const k = f.rev ? n - 1 - i : i; kids.push(mk(f.items[k], f, k)); });
+      else if (!f.loading) kids.push(note('LOADING...', 'd'));
     }
     const unavail = f.loaded && !f.items.length && !f.sections && (f.unavailable || []).length && !f.error;
-    kids.push(...status(f, f.loaded && !f.items.length && !f.sections ? (unavail ? 'NOT AVAILABLE FOR THIS ACCOUNT' : 'NOTHING HERE') : null, banner));
-    if (f.next != null && !f.error) { const s = h('div', { class: 'sentinel' }); kids.push(s); more.observe(s); }
+    kids.push(...status(f, f.loaded && !f.items.length && !f.sections && f.view !== 'tiles' ? (unavail ? 'NOT AVAILABLE FOR THIS ACCOUNT' : 'NOTHING HERE') : null, banner));
+    if (f.next != null && !f.error && !f.rev) { const s = h('div', { class: 'sentinel' }); kids.push(s); more.observe(s); }
   }
 
   function detail(f) {
     const hd = f.header, canPlay = CAPS[srcOf(hd.uri)]?.ready;
     const play = shuffle => () => runAction({ args: { uri: hd.uri, action: 'now', shuffle }, go: true });
     const pb = h('button', { class: 'btn big on', onclick: play(false) }, 'PLAY'), sb = h('button', { class: 'btn big', onclick: play(true) }, 'SHUFFLE');
+    const fav = hd.type === 'playlist' && typeof hd.favourite === 'boolean';
+    const toggle = async () => { const on = !hd.favourite; if (await setFav(hd, on)) { hd.favourite = on; if (f === cur) renderBody(); } };
+    const fb = fav ? h('button', { class: 'btn big favb' + (hd.favourite ? ' on' : ''), 'data-act': 'favourite', onclick: toggle }, hd.favourite ? 'FAVOURITE: ON' : 'FAVOURITE: OFF') : null;
     if (canPlay) { focusItems.push({ el: pb, kind: 'press', activate: play(false) }, { el: sb, kind: 'press', activate: play(true) }); }
+    if (fb) focusItems.push({ el: fb, kind: 'press', activate: toggle });
     const cv = cover(hd.image, 128); cv.classList.add('big');
     return h('div', { class: 'bdetail' }, h('div', { class: 'cover' }, cv),
       h('div', { class: 'dinfo' }, h('div', { class: 'dn' }, hd.name), h('div', { class: 'ds d' }, hd.subtitle || ' '),
-        h('div', { class: 'spacer' }), canPlay ? h('div', { class: 'dbtn' }, pb, sb) : null));
+        h('div', { class: 'spacer' }), canPlay ? h('div', { class: 'dbtn' }, pb, sb, fb) : null));
   }
 
   function searchBody(f, kids) {
@@ -305,7 +395,12 @@ export function createBrowse(ctx) {
   function actionsFor(item, f, index) {
     const caps = CAPS[srcOf(item.uri)] || {}, a = [];
     const add = (label, args, extra = {}) => a.push({ label, args, ...extra });
-    if (item.type === 'track') {
+    if (item.kind === 'video') {                                    // YouTube: the video, or only its sound; the default mode is a setting
+      add('PLAY', { uri: item.uri, action: 'now', audio: false }, { go: true });
+      add('PLAY AUDIO ONLY', { uri: item.uri, action: 'now', audio: true }, { go: true });
+      add('PLAY NEXT', { uri: item.uri, action: 'next' });
+      add('ADD TO QUEUE', { uri: item.uri, action: 'queue' });
+    } else if (item.type === 'track') {
       if (caps.fromHere && IN_CONTEXT.test(f.path || '') && f.kind === 'page') add('PLAY FROM HERE', { path: f.path, action: 'from_here', from_item_id: item.uri, index }, { go: true });
       add('PLAY NOW', { uri: item.uri, action: 'now' }, { go: true });
       if (caps.next) add('PLAY NEXT', { uri: item.uri, action: 'next' });
@@ -315,28 +410,29 @@ export function createBrowse(ctx) {
       if (caps.shuffle) add('SHUFFLE', { uri: item.uri, action: 'now', shuffle: true }, { go: true });
       if (item.type !== 'artist' && caps.next) add('PLAY NEXT', { uri: item.uri, action: 'next' });
       if (item.type !== 'artist' && caps.queue) add('ADD TO QUEUE', { uri: item.uri, action: 'queue' });
+      if (item.type === 'playlist' && item.favourite) add('REMOVE FROM FAVOURITES', null, { fav: item });
     }
     return a;
   }
   function needReauth() {                                          // only when a player action needed the new permission
-    toast('SIGN IN AGAIN (NEW PERMISSION)');
+    say('SIGN IN AGAIN (NEW PERMISSION)');
     if (cur) { cur.reauth = true; if (!sheet) renderBody(); }
   }
   async function runAction(act) {
     closeSheet();
+    if (act.fav) { if (await setFav(act.fav, false) && cur) load(cur); return; }
     try {
       const r = (await ctx.cmd('browse.play', act.args)) || {};
       const a = act.args.action;
       if (a === 'next' || a === 'queue') {
         if (r.needs_reauth) needReauth();
-        ctx.toast(r.capped ? `ADDED FIRST ${r.added} TRACKS ONLY` : r.added > 1 ? `ADDED ${r.added} TRACKS TO QUEUE` : a === 'next' ? 'PLAYING NEXT' : 'ADDED TO QUEUE',
-          { label: 'VIEW QUEUE', fn: () => ctx.openQueue() });
+        ctx.note(r.capped ? `ADDED FIRST ${r.added} TRACKS ONLY` : r.added > 1 ? `ADDED ${r.added} TRACKS TO QUEUE` : a === 'next' ? 'PLAYING NEXT' : 'ADDED TO QUEUE');
       } else {
         if (r.needs_reauth) needReauth();
-        toast(r.mode === 'alone' && a === 'from_here' ? 'PLAYING THE TRACK ALONE' : 'PLAYING');
+        if (r.mode === 'alone' && a === 'from_here') say('PLAYING THE TRACK ALONE');
         if (act.go) { cur.idx = focus.index(); ctx.go('now'); }
       }
-    } catch (e) { toast('ERR ' + String(e.message || e).slice(0, 50)); }
+    } catch (e) { say('ERR ' + String(e.message || e).slice(0, 50)); }
   }
   function openSheet(item, f, index) {
     if (sheet) return;

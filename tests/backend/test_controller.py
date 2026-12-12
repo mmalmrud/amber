@@ -80,7 +80,7 @@ async def test_startup_applies_config_volume_and_speaker_gates(ctrl):
 
 async def test_snapshot_matches_contract(ctrl):
     s = ctrl.snapshot()
-    assert set(s) == {"version", "now", "volume", "output", "dsp", "display", "standby", "services", "spotify", "bluetooth", "devices", "hardware"}
+    assert set(s) == {"version", "now", "volume", "output", "dsp", "display", "standby", "services", "spotify", "bluetooth", "nas", "youtube", "usb", "update", "network", "roomcorr", "devices", "hardware"}
     assert set(s["now"]) == {"source", "title", "artist", "album", "duration", "position", "updated_at", "playing", "cover_url"}
     assert s["volume"] == {"db": -40.0, "min_db": -80.0, "max_db": -6.0, "muted": False, "output": "speakers"}
     assert s["output"] == {"mode": "sub_off", "headphones": False, "label": "STEREO"}
@@ -100,7 +100,7 @@ async def test_headphone_plug_sequence(ctrl):
                    ("main", -45.0),                      # headphone start level
                    ("fader", AUX2, None, False)]         # then the headphones open
     assert cam.faders[AUX1]["mute"] and not cam.faders[AUX2]["mute"]
-    assert (await events(ctrl, "toast"))[-1]["data"] == {"text": "HEADPHONES"}
+    assert (await events(ctrl, "notice"))[-1]["data"] == {"text": "HEADPHONES"}
 
 
 async def test_headphone_unplug_restores_speakers(ctrl):
@@ -368,3 +368,10 @@ async def test_display_wake_command_restarts_the_dim_timer(ctrl):
     assert ctrl.snapshot()["display"]["power"] == "dim"
     await ctrl.handle_cmd(None, "display.wake", {})
     assert ctrl.snapshot()["display"]["power"] == "on" and await events(ctrl, "undim")
+
+
+async def test_no_toast_method_or_event_is_left(ctrl):
+    assert not hasattr(ctrl, "toast")
+    ctrl.notice("X")
+    assert (await events(ctrl, "notice"))[-1]["data"] == {"text": "X"}
+    assert await events(ctrl, "toast") == []

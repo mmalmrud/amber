@@ -2,9 +2,11 @@
 Talks to the core only through amber.settings / amber.camilla_gen (see ARCHITECTURE.md)."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 from .context import Context, StepError
@@ -23,6 +25,41 @@ def load_core(ctx: Context):
     except ImportError:
         return None
     return SimpleNamespace(settings=settings, camilla_gen=camilla_gen)
+
+
+def _inputs_key(core) -> str:
+    """Hash of everything the installer's render depends on: the effective settings and the generator's own source."""
+    import hashlib
+    import inspect
+    eff = json.loads(json.dumps(core.settings.effective(), default=str))
+    for d in (eff.get("devices") or {}).values():      # runtime-only: the backend's DeviceWatcher stamps it at every start and device event;
+        if isinstance(d, dict):                        # camilla_gen never reads it, so it must not make the configs look changed
+            d.pop("last_seen", None)
+    h = hashlib.sha256(json.dumps(eff, sort_keys=True).encode())
+    try:
+        h.update(Path(inspect.getsourcefile(core.camilla_gen)).read_bytes())
+    except (TypeError, OSError):
+        pass                                           # a stand-in generator (tests) has no source file
+    return h.hexdigest()
+
+
+def _generate(ctx: Context, core) -> list:
+    """camilla_gen.write_all(), but only when its inputs changed since the last install (marker data/generated/.install-inputs).
+    The running backend rewrites the same files with the extra-output / room-correction blocks it knows about; the installer
+    renders without them, so comparing bytes would flip the files on every install and restart camilladsp (an audible blip)."""
+    gen = ctx.data / "generated"
+    marker = gen / ".install-inputs"
+    try:
+        key = _inputs_key(core)
+    except Exception:
+        return core.camilla_gen.write_all()
+    wanted = [gen / "active.yml"] + [gen / f"{m}.yml" for m in getattr(core.camilla_gen, "MODES", ())]
+    if marker.exists() and marker.read_text() == key and all(p.exists() for p in wanted):
+        return []
+    written = core.camilla_gen.write_all()
+    gen.mkdir(parents=True, exist_ok=True)
+    marker.write_text(key)
+    return written
 
 
 def effective(ctx: Context) -> dict:
@@ -89,7 +126,7 @@ def run(ctx: Context) -> list[str]:
         s.set_value(item["key"], value, origin="cli")
         changes.append(f"set {item['key']}")
 
-    written = core.camilla_gen.write_all()
+    written = _generate(ctx, core)
     if written:
         ctx.restart.add("camilladsp.service")
         changes.append(f"generated {len(written)} CamillaDSP config(s)")

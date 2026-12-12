@@ -1,4 +1,4 @@
-"""Source-agnostic browse data for the shell's single browser (Spotify now, NAS/MPD in S3).
+"""Source-agnostic browse data for the shell's single browser (Spotify, and the NAS: SMB/NFS over MPD, DLNA over ContentDirectory).
 
 Provider interface (one per source, selected by the path's namespace, the text before the first ":"):
     async def browse(path: str, offset: int = 0) -> Page
@@ -6,9 +6,11 @@ Provider interface (one per source, selected by the path's namespace, the text b
 Page = {"title", "items": [Item], "next_offset": int|None, "sections"?: [{"title", "items"}], "unavailable"?: [str], "header"?: Item}
 Item = {"id", "uri", "type": album|playlist|artist|track|folder|section, "name", "subtitle", "image", "duration_ms",
         "browsable", "playable"}
-Paths: "spotify:home", "spotify:playlists", "spotify:playlist:<id>", "spotify:album:<id>", "spotify:artist:<id>",
+Paths: "spotify:home", "spotify:playlists" (the FAVOURITE playlists only, page view "tiles"), "spotify:playlists_all" (the ADD picker: every playlist,
+each with `favourite`), "spotify:playlist:<id>", "spotify:album:<id>", "spotify:artist:<id>",
 "spotify:saved_tracks", "spotify:saved_albums", "spotify:artists", "spotify:recent", "spotify:search?q=..&types=track,album";
-later "nas:artists", "nas:artist:<name>", "nas:album:<artist>/<album>", "nas:dir:<path>".
+NAS (nas_browse.py): "nas:home", "nas:server:<id>", "nas:artists:<id>", "nas:artist:<id>:<name>", "nas:album:<id>:<artist>:<album>",
+"nas:dir:<id>:<path>", "nas:dlna:<id>:<object>" (components percent-encoded).
 """
 from __future__ import annotations
 
@@ -16,7 +18,8 @@ import re
 from typing import Any, Protocol
 from urllib.parse import parse_qs
 
-from amber.backend.spotify_api import SEARCH_TYPES, SpotifyApiError, SpotifyWeb
+from amber.backend.favourites import FavouritesError, FavouritesStore
+from amber.backend.spotify_api import SEARCH_TYPES, NotSignedIn, SpotifyApiError, SpotifyWeb
 
 CURSOR_MAX = 64
 BROWSABLE = ("album", "playlist", "artist", "folder")
@@ -64,8 +67,9 @@ class SpotifyProvider:
     TITLES = {"home": "SPOTIFY", "playlists": "PLAYLISTS", "saved_tracks": "LIKED SONGS", "saved_albums": "SAVED ALBUMS",
               "artists": "FOLLOWED ARTISTS", "recent": "RECENTLY PLAYED"}
 
-    def __init__(self, web: SpotifyWeb):
+    def __init__(self, web: SpotifyWeb, favourites: FavouritesStore | None = None):
         self.web = web
+        self.favs = favourites                        # None: PLAYLISTS lists every playlist (no favourites)
         self._cursors: dict[int, str] = {}            # followed artists are cursor-paged: map our offset -> `after`
 
     @staticmethod
@@ -77,8 +81,61 @@ class SpotifyProvider:
         what, _, ident = rest.partition(":")
         return what, ident or None, {k: v[0] for k, v in parse_qs(query).items()}
 
+    async def _account(self) -> str:
+        """The Spotify account id the favourites belong to (the last known one when /me cannot be reached)."""
+        try:
+            acc = (await self.web.me()).get("id")
+        except (SpotifyApiError, AttributeError):
+            acc = None
+        if acc:
+            self.favs.remember_account(acc)
+            return acc
+        return self.favs.last_account or "default"
+
+    @staticmethod
+    def _fav_item(f: dict) -> dict:
+        return {**make_item({**f, "type": "playlist"}), "favourite": True}
+
+    async def favourites_page(self) -> dict:
+        if not getattr(self.web, "signed_in", True):
+            raise NotSignedIn("not signed in to Spotify")
+        acc = await self._account()
+        items = [self._fav_item(f) for f in self.favs.list(acc)]
+        return make_page(self.TITLES["playlists"], items, None, view="tiles", add_path="spotify:playlists_all")
+
+    async def picker_page(self, offset: int) -> dict:
+        acc = await self._account()
+        r = await self.web.browse("playlists", None, offset)
+        items = make_items(r["items"])
+        self.favs.refresh(acc, items)
+        have = {f["uri"] for f in self.favs.list(acc)}
+        for i in items:
+            i["favourite"] = i["uri"] in have
+            i["browsable"] = False                    # a row toggles the favourite; it does not open
+        return make_page("ADD PLAYLISTS", items, r.get("next_offset"), picker=True, unavailable=r.get("unavailable") or None)
+
+    async def set_favourite(self, uri: str, on: bool | None = None, meta: dict | None = None) -> dict:
+        """browse.favourite: on=True add, False remove, None toggle. -> {"favourite": bool, "count": n}."""
+        if self.favs is None:
+            raise BrowseError("favourites are not available")
+        acc = await self._account()
+        on = (not self.favs.has(acc, uri)) if on is None else bool(on)
+        try:
+            if on:
+                self.favs.add(acc, uri, meta)
+            else:
+                self.favs.remove(acc, uri)
+        except FavouritesError as e:
+            raise BrowseError(str(e)) from e
+        return {"favourite": on, "count": len(self.favs.list(acc))}
+
     async def browse(self, path: str, offset: int = 0) -> dict:
         what, ident, q = self.parse(path)
+        if self.favs is not None:
+            if what == "playlists":
+                return await self.favourites_page()
+            if what == "playlists_all":
+                return await self.picker_page(offset)
         if what == "search":
             return await self.search(q.get("q", ""), [t for t in q.get("types", "").split(",") if t], offset)
         if what in ("playlist", "album", "artist") and not ident:
@@ -93,6 +150,11 @@ class SpotifyProvider:
         if what == "home":
             # "path" is the full list behind the section (the shell shows a few rows and an ALL row that opens it)
             secs = [{"title": s["title"], "path": f"spotify:{s['id']}", "items": make_items(s["items"])} for s in r["sections"]]
+            if self.favs is not None:                  # YOUR PLAYLISTS = the favourites (an empty list points at the ADD flow)
+                fav = (await self.favourites_page())["items"]
+                for s in secs:
+                    if s["path"] == "spotify:playlists":
+                        s["items"] = fav or [make_folder("spotify:playlists", "ADD FAVOURITE PLAYLISTS", "CHOOSE WHICH PLAYLISTS SHOW HERE")]
             lib = [make_folder("spotify:saved_tracks", "LIKED SONGS", "YOUR SAVED TRACKS")]
             if "followed_artists" not in (unavailable or []):
                 lib.append(make_folder("spotify:artists", "FOLLOWED ARTISTS", "ARTISTS YOU FOLLOW"))
@@ -109,6 +171,8 @@ class SpotifyProvider:
         else:
             items = make_items(r["items"])
         hdr = make_item(r["header"]) if r.get("header") else None
+        if hdr and what == "playlist" and self.favs is not None:
+            hdr["favourite"] = self.favs.has(await self._account(), hdr["uri"])      # the page's FAVOURITE toggle
         title = hdr["name"] if hdr else self.TITLES.get(what, what.upper())
         return make_page(title, items, nxt, header=hdr, unavailable=unavailable)
 
@@ -122,18 +186,6 @@ class SpotifyProvider:
         if len(types) == 1:
             return make_page(title, secs[0]["items"], nxt)
         return make_page(title, [], nxt, sections=[s for s in secs if s["items"]])
-
-
-class NasProvider:
-    """Stub until the NAS milestone: one provider over MPD (paths "nas:artists", "nas:artist:<name>", "nas:album:<artist>/<album>",
-    "nas:dir:<path>"), see docs/ARCHITECTURE.md "NAS design". Until then every page is empty with a "NAS NOT CONFIGURED" section."""
-    NOT_CONFIGURED = "NAS NOT CONFIGURED"
-
-    async def browse(self, path: str, offset: int = 0) -> dict:
-        return make_page("NAS", [], None, sections=[{"title": self.NOT_CONFIGURED, "items": []}])
-
-    async def search(self, q: str, types: list[str], offset: int = 0) -> dict:
-        return make_page("NAS SEARCH", [], None, sections=[{"title": self.NOT_CONFIGURED, "items": []}])
 
 
 class BrowseHub:
@@ -156,12 +208,15 @@ class BrowseHub:
 
 
 def play_uri(path_or_uri: str) -> str:
-    """The Spotify uri to hand to Soloist for a browse path/uri (nas:* arrives in S3)."""
+    """The uri to play for a browse path/uri: a Spotify uri for Soloist, or a nas: uri (NasPlayer resolves it into MPD tracks)."""
     if isinstance(path_or_uri, str) and path_or_uri.startswith("nas:"):
-        raise BrowseError("NAS playback arrives in S3")
+        from amber.backend.nas_browse import NAS_URI
+        if not NAS_URI.match(path_or_uri):
+            raise BrowseError(f"not playable: {path_or_uri!r}")
+        return path_or_uri
     if not isinstance(path_or_uri, str) or not re.match(r"^spotify:[a-z]+(:[A-Za-z0-9_.-]+)+$", path_or_uri):
         raise BrowseError(f"not playable: {path_or_uri!r}")
     return path_or_uri
 
 
-__all__ = ["BrowseHub", "SpotifyProvider", "NasProvider", "BrowseError", "SpotifyApiError", "play_uri", "make_item", "make_page"]
+__all__ = ["BrowseHub", "SpotifyProvider", "BrowseError", "SpotifyApiError", "play_uri", "make_item", "make_page"]

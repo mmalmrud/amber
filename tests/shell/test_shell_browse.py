@@ -58,7 +58,7 @@ def enter_spotify(pg):
 def open_chill(pg):
     enter_spotify(pg)
     pg.get_by_text("SEE ALL PLAYLISTS").click()
-    pg.locator(".brow", has_text="Chill").first.click()
+    pg.locator(".tile", has_text="Chill").first.click()
     pg.wait_for_selector(".bdetail")
 
 
@@ -73,7 +73,7 @@ def test_nas_entry_is_greyed_and_does_nothing(page):
     nas.click()
     page.wait_for_timeout(150)
     assert page.locator(".src").count() == 1 and page.locator(".brow").count() == 0
-    assert "NAS NOT CONFIGURED" in page.inner_text("#toast")
+    assert "NAS NOT CONFIGURED" in page.inner_text("#note")
     assert page.evaluate("window.amberMock.state.now.source") == "nas"          # the source was not changed either
     assert page.errors == []
 
@@ -88,12 +88,12 @@ def test_home_sections_drill_down_and_breadcrumb(page):
     text = page.inner_text(".blist")
     assert "SEE ALL SAVED ALBUMS" in text and "LIKED SONGS" in text and "FOLLOWED ARTISTS" in text
     page.get_by_text("SEE ALL PLAYLISTS").click()
-    page.locator(".brow", has_text="Chill").first.click()
+    page.locator(".tile", has_text="Chill").first.click()
     page.wait_for_selector(".bdetail")
     assert page.inner_text(".crumb") == "SPOTIFY › PLAYLISTS › Chill"
     assert "PLAY" in page.inner_text(".bdetail") and "SHUFFLE" in page.inner_text(".bdetail")
     page.click(".bk")                                                     # BACK, one level
-    page.wait_for_selector(".brow")
+    page.wait_for_selector(".tile")
     assert page.inner_text(".crumb") == "SPOTIFY › PLAYLISTS"
     page.click(".bk")
     page.click(".bk")                                                     # from the root: SRC
@@ -124,7 +124,7 @@ def test_track_tap_opens_action_sheet_with_source_actions(page):
     page.get_by_text("ADD TO QUEUE").click()
     page.wait_for_selector(".sheet", state="detached")
     assert plays(page)[-1] == {"uri": "spotify:track:t2", "action": "queue"}
-    assert "ADDED TO QUEUE" in page.inner_text("#toast")
+    assert "ADDED TO QUEUE" in page.inner_text("#note")
     page.locator(".brow.br-t").nth(4).click()
     page.get_by_text("PLAY FROM HERE").click()
     assert plays(page)[-1] == {"path": "spotify:playlist:chill", "action": "from_here", "from_item_id": "spotify:track:t4", "index": 4}
@@ -144,7 +144,7 @@ def test_long_press_on_album_row_opens_sheet_and_tap_does_not(page):
     assert page.locator(".sbtn").all_inner_texts() == ["PLAY NOW", "SHUFFLE", "PLAY NEXT", "ADD TO QUEUE"]
     page.get_by_text("ADD TO QUEUE").click()
     assert plays(page)[-1] == {"uri": "spotify:album:al0", "action": "queue"}
-    assert "ADDED 9 TRACKS" in page.inner_text("#toast")
+    assert "ADDED 9 TRACKS" in page.inner_text("#note")
     assert page.locator(".bdetail").count() == 0                           # the long-press did not also drill in
     page.locator(".brow", has_text="Chill").first.click(position={"x": 100, "y": 30})   # a short tap on a browsable row drills in
     page.wait_for_selector(".bdetail")
@@ -156,14 +156,14 @@ def test_long_press_on_album_row_opens_sheet_and_tap_does_not(page):
 def test_playlist_queue_cap_message(page):
     enter_spotify(page)
     page.get_by_text("SEE ALL PLAYLISTS").click()
-    row = page.locator(".brow", has_text="Chill").first
+    row = page.locator(".tile", has_text="Chill").first
     box = row.bounding_box()
     page.mouse.move(box["x"] + 200, box["y"] + 30)
     page.mouse.down()
     page.wait_for_timeout(650)
     page.mouse.up()
     page.get_by_text("PLAY NEXT").click()
-    assert "FIRST 50" in page.inner_text("#toast")
+    assert "FIRST 50" in page.inner_text("#note")
 
 
 def focused(pg, selector):
@@ -212,7 +212,7 @@ def test_search_debounce_groups_more_and_recent_queries(page):
     assert "TYPE TO SEARCH" in page.inner_text(".blist")
     assert page.locator(".stog.d").inner_text() == "NAS"
     page.locator(".stog.d").click()
-    assert page.locator(".stog.on").inner_text() == "SPOTIFY" and "NOT CONFIGURED" in page.inner_text("#toast")
+    assert page.locator(".stog.on").inner_text() == "SPOTIFY" and "NOT CONFIGURED" in page.inner_text("#note")
     page.click(".sfield")
     page.keyboard.type("miles", delay=40)                                  # typing must not trigger back/home keys
     page.wait_for_timeout(250)
@@ -322,4 +322,26 @@ def test_cursor_is_not_reset_by_a_late_frame_after_drilling_in(page):
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     }""")
     assert page.locator(".bdetail .focus").inner_text() == "SHUFFLE"
+    assert page.errors == []
+
+
+def test_new_folder_and_new_search_start_at_the_top(page):
+    enter_spotify(page)
+    page.locator(".blist").evaluate("e => e.scrollTop = e.scrollHeight")
+    page.get_by_text("SEE ALL PLAYLISTS").click()                          # a new folder: top, whatever the list above was scrolled to
+    page.wait_for_selector(".tile")
+    page.wait_for_timeout(150)
+    assert page.evaluate("document.querySelector('.blist').scrollTop") == 0
+    page.click(".bk")
+    page.wait_for_selector(".crumb")
+    page.click("text=SEARCH")
+    page.wait_for_selector(".sfield")
+    page.click(".sfield")
+    page.keyboard.type("miles", delay=30)
+    page.wait_for_selector(".bsec")
+    page.locator(".blist").evaluate("e => e.scrollTop = e.scrollHeight")
+    page.fill(".sfield", "davis")                                          # a new search replaces the results: top again
+    page.wait_for_function("window.amberMock.dev.searches.at(-1)?.q === 'davis'")
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.querySelector('.blist').scrollTop") == 0
     assert page.errors == []

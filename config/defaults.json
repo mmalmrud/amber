@@ -11,7 +11,16 @@
     "bass_management": true
   },
   "room_correction": {
-    "enabled": true
+    "enabled": true,
+    "target": "flat",
+    "max_boost_db": 3.0,
+    "min_hz": 25,
+    "max_hz": 300,
+    "positions": 4,
+    "sweep_db": -20.0,
+    "mic_device": "",
+    "cal_file": "",
+    "upload_port": 8081
   },
   "dsp": {
     "bypass": false,
@@ -232,6 +241,7 @@
     "dim_after_min": 2,
     "dim_level": 35,
     "off_after_min": 10,
+    "blank_mode": "dim",
     "standby_after_min": 30
   },
   "services": {
@@ -338,6 +348,8 @@
       "app_id": "^chrome-127\\.0\\.0\\.1__spotify_login-"
     }
   },
+  "usb": {"inputs": {}, "auto_threshold_db": -45, "auto_hold_s": 3, "latency_ms": 20},
+  "youtube": {"default_mode": "video", "max_height": 720},
   "spotify": {
     "enabled": true,
     "device_name": "Amber",
@@ -347,6 +359,10 @@
     "enabled": true,
     "device_name": "Amber",
     "pair_window_s": 120,
-    "auto_source": true
+    "auto_source": true,
+    "absolute_volume": true
+  },
+  "system": {
+    "auto_update": false
   }
 }

@@ -274,11 +274,28 @@ def gpio_duplicates(tree: dict) -> list[str]:
     return errors
 
 
+def _check_usb_inputs(v: Any) -> str | None:
+    """usb.inputs: registry id -> {trim_db (-12..12), auto_switch}. Nothing checks that the card is plugged in."""
+    if not isinstance(v, dict):
+        return "must be an object of device id -> {trim_db, auto_switch}"
+    for did, d in v.items():
+        if not isinstance(did, str) or not DEVICE_ID_RE.match(did):
+            return f"bad device id {did!r}"
+        if not isinstance(d, dict) or not set(d) <= {"trim_db", "auto_switch"}:
+            return f"{did}: only trim_db and auto_switch are allowed"
+        t = d.get("trim_db", 0.0)
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t) or not -12 <= t <= 12:
+            return f"{did}: trim_db must be a number in -12..12"
+        if not isinstance(d.get("auto_switch", False), bool):
+            return f"{did}: auto_switch must be true or false"
+    return None
+
+
 CHECKS: dict[str, Callable[[Any], str | None]] = {
     "gpio_pin": _check_gpio_pin, "gpio_pwm_pin": _check_gpio_pwm_pin,
     "eq_bands": _check_eq_bands, "presets": _check_presets, "devices": _check_devices,
     "output2": lambda v: _check_output(v, 2, 2), "output12": lambda v: _check_output(v, 1, 2),
-    "extra_outputs": _check_extra_outputs}
+    "extra_outputs": _check_extra_outputs, "usb_inputs": _check_usb_inputs}
 
 
 def _check_value(key: str, spec: dict, value: Any) -> str | None:
@@ -300,6 +317,14 @@ def _check_value(key: str, spec: dict, value: Any) -> str | None:
     elif t == "string":
         if not isinstance(value, str):
             return "must be a string"
+        if "min_len" in spec and len(value.strip()) < spec["min_len"]:
+            return f"must be at least {spec['min_len']} character(s)"
+        if "max_len" in spec and len(value) > spec["max_len"]:
+            return f"must be at most {spec['max_len']} characters"
+        if "pattern" in spec and not re.fullmatch(spec["pattern"], value):
+            return "contains characters that are not allowed"
+        if "values" in spec and value not in spec["values"]:
+            return f"must be one of {spec['values']}"
     elif t == "enum":
         if isinstance(value, bool) or value not in spec["values"]:
             return f"must be one of {spec['values']}"

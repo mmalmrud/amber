@@ -135,12 +135,11 @@ async def test_jump_without_web_api_does_not_restart_the_context(ctrl):
     assert ctrl.spotify.cmds == []                              # no Soloist `play` fallback
 
 
-async def test_nas_stub_and_sources_without_a_queue(ctrl):
+async def test_nas_queue_is_mpds_and_sources_without_a_queue(ctrl):
     q = await ctrl.handle_cmd(None, "queue.get", {"source": "nas"})
     assert q["capabilities"] == {"remove": True, "move": True, "clear": True, "jump": True, "add": True}
-    assert q["upcoming"] == [] and q["note"]
-    with pytest.raises(CommandError, match="not built"):
-        await ctrl.handle_cmd(None, "queue.clear", {"source": "nas"})
+    assert q["upcoming"] == [] and q["current"] is None and q["modes"] == {"random": False, "repeat": "off"}
+    await ctrl.handle_cmd(None, "queue.clear", {"source": "nas"})              # an empty MPD queue clears fine
     q = await ctrl.handle_cmd(None, "queue.get", {"source": "bluetooth"})
     assert not any(q["capabilities"].values()) and q["note"] == "NO QUEUE FOR THIS SOURCE"
 

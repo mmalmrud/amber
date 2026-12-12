@@ -76,8 +76,10 @@ connection, else NetworkManager drops the address after each 45 s DHCP timeout.
 3. **Needs the user:** phone tests for Bluetooth and the Spotify play-here takeover (checklist in the
    Bluetooth section of ARCHITECTURE and in the chat), a real unplug/replug of the CODEC while playing, speakers
    on the Behringer to listen for clicks, the DAC8x (8-channel primary, meters, sub measurement cases).
-4. **LINE IN** as a source (USB capture via a card-specific WirePlumber rule + pw-loopback into the Amber sink;
-   design notes in the spike doc, section 3/LINE IN). Not started.
+4. **USB inputs** (SRC > USB; was "LINE IN"): implemented on branch, backend `usbin.py`, WirePlumber rule
+   `53-amber-usbin.conf`, shell `screens/usb.js` (ARCHITECTURE "USB inputs"). Needs the Pi: deploy (WirePlumber restarts), then
+   check the plumbing with the CODEC (nodes in `pw-dump`, `pw-top` latency and xruns, clean start/stop/unplug, trim) and, with a cable
+   (panel headphone out -> CODEC LINE IN), the audio, the level meter and the auto-switch. Open list: the "not verified" bullet there.
 5. **Milestone 8:** VU meter animations (startup calibration sweep with speakers hard-muted, drop to zero on
    standby/power-off, sweep on wake, no idle animation) and the VU backlight following the screen
    (GPIO12 PWM, `hardware.vu_backlight_present`). See the design plan.
