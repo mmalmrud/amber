@@ -144,7 +144,7 @@ def test_long_press_on_album_row_opens_sheet_and_tap_does_not(page):
     assert page.locator(".sbtn").all_inner_texts() == ["PLAY NOW", "SHUFFLE", "PLAY NEXT", "ADD TO QUEUE"]
     page.get_by_text("ADD TO QUEUE").click()
     assert plays(page)[-1] == {"uri": "spotify:album:al0", "action": "queue"}
-    assert "ADDED 9 TRACKS" in page.inner_text("#note")
+    assert "ADDING 9 TRACKS" in page.inner_text("#note")
     assert page.locator(".bdetail").count() == 0                           # the long-press did not also drill in
     page.locator(".brow", has_text="Chill").first.click(position={"x": 100, "y": 30})   # a short tap on a browsable row drills in
     page.wait_for_selector(".bdetail")
@@ -358,4 +358,24 @@ def test_contextmenu_is_blocked_and_long_press_still_opens_the_sheet(page):
     assert page.evaluate("document.querySelector('.brow.br-t').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true})) === false")
     page.mouse.up()
     page.wait_for_selector(".sheet")
+    assert page.errors == []
+
+
+def test_adding_a_whole_playlist_to_the_queue_shows_progress_not_an_error(page):
+    """The backend replies at once (tracks are queued in the background, notices follow): no timeout or error in the shell."""
+    enter_spotify(page)
+    row = page.locator(".brow", has_text="Chill").first
+    box = row.bounding_box()
+    page.mouse.move(box["x"] + 200, box["y"] + 30)
+    page.mouse.down()
+    page.wait_for_timeout(650)
+    page.mouse.up()
+    page.wait_for_selector(".sheet")
+    page.get_by_text("ADD TO QUEUE").click()
+    page.wait_for_selector(".sheet", state="detached")
+    assert plays(page)[-1] == {"uri": "spotify:playlist:chill", "action": "queue"}
+    assert "ADDING FIRST 50 TRACKS" in page.inner_text("#note")
+    body = page.inner_text("body").upper()
+    assert "TIMEOUT" not in body and "ERR " not in body
+    page.wait_for_timeout(300)
     assert page.errors == []

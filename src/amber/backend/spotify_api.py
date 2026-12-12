@@ -600,6 +600,10 @@ class SpotifyWeb:
             cls = NeedsReauth if status == 403 and reauth_403(reason, msg) else SpotifyApiError
             e = cls(f"Spotify API {name} failed ({status}) {reason or msg}".strip(), status)
             e.reason = reason
+            try:
+                e.retry_after = float(retry_after) if status == 429 and retry_after else None    # seconds Spotify still asks for
+            except ValueError:
+                e.retry_after = None
             raise e
 
     async def device_id(self, name: str, refresh: bool = False) -> str:

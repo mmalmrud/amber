@@ -428,7 +428,8 @@ export function createBrowse(ctx) {
       const a = act.args.action;
       if (a === 'next' || a === 'queue') {
         if (r.needs_reauth) needReauth();
-        ctx.note(r.capped ? t('ADDED FIRST {n} TRACKS ONLY', { n: r.added }) : r.added > 1 ? t('ADDED {n} TRACKS TO QUEUE', { n: r.added }) : a === 'next' ? t('PLAYING NEXT') : t('ADDED TO QUEUE'));
+        // several tracks are added in the background (the backend reply is immediate; it sends QUEUED n OF m and ADDED n TRACKS notices)
+        ctx.note(r.duplicate ? t('ALREADY ADDING THESE TRACKS') : r.capped ? t('ADDING FIRST {n} TRACKS ONLY', { n: r.added }) : r.added > 1 ? t('ADDING {n} TRACKS TO QUEUE', { n: r.added }) : a === 'next' ? t('PLAYING NEXT') : t('ADDED TO QUEUE'));
       } else {
         if (r.needs_reauth) needReauth();
         if (r.mode === 'alone' && a === 'from_here') say(t('PLAYING THE TRACK ALONE'));
