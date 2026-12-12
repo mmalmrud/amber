@@ -229,6 +229,7 @@
     "glow": "medium",
     "scanlines": "low",
     "motion": "full",
+    "cover_style": "dither",
     "dim_after_min": 2,
     "dim_level": 35,
     "off_after_min": 10,

@@ -5,7 +5,7 @@ import { settingRow, segmented } from '../controls.js';
 import { subhead } from './dsp.js';
 import { createOutputs, outputsSummary } from './outputs.js';
 
-const DISPLAY_KEYS = ['display.brightness', 'display.glow', 'display.scanlines', 'display.motion'];
+const DISPLAY_KEYS = ['display.brightness', 'display.glow', 'display.scanlines', 'display.motion', 'display.cover_style'];
 const col = (title, rows) => h('div', {}, h('div', { class: 'lab' }, title), h('div', { class: 'stack' }, rows));
 
 function menu(ctx, items) {

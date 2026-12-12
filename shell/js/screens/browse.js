@@ -4,7 +4,7 @@
 import { store } from '../store.js';
 import { h, mmss } from '../dom.js';
 import { focus } from '../focus.js';
-import { ditherCover } from '../dither.js';
+import { ditherCover, coverStyle } from '../dither.js';
 import { authBanner, authState, netDown } from '../banner.js';
 
 // What each source's queue supports. Spotify: one Connect queue shared with phones, no remove/reorder. NAS (later): MPD queue, full editing.
@@ -163,7 +163,7 @@ export function createBrowse(ctx) {
 
   // ------------------------------------------------------------------ rendering
   function paintCover(cv) {
-    const url = cv.dataset.url || '', g = +cv.dataset.g, key = url + '|' + g;
+    const url = cv.dataset.url || '', g = +cv.dataset.g, key = coverStyle() + '|' + url + '|' + g;
     const draw = src => cv.getContext('2d').drawImage(src, 0, 0);
     if (covers.has(key)) return draw(covers.get(key));
     ditherCover(url, g).then(src => { if (covers.size > 400) covers.delete(covers.keys().next().value); if (!src.isPlaceholder) covers.set(key, src); draw(src); });

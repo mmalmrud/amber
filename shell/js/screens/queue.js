@@ -4,7 +4,7 @@
 import { store } from '../store.js';
 import { h, mmss } from '../dom.js';
 import { focus } from '../focus.js';
-import { ditherCover } from '../dither.js';
+import { ditherCover, coverStyle } from '../dither.js';
 import { authBanner, authState } from '../banner.js';
 
 const LABELS = {
@@ -61,7 +61,7 @@ export function createQueue(ctx) {
     obs.observe(cv); return cv;
   }
   function paintCover(cv) {
-    const url = cv.dataset.url || '', g = +cv.dataset.g, k = url + '|' + g;
+    const url = cv.dataset.url || '', g = +cv.dataset.g, k = coverStyle() + '|' + url + '|' + g;
     const draw = src => cv.getContext('2d').drawImage(src, 0, 0);
     if (covers.has(k)) return draw(covers.get(k));
     ditherCover(url, g).then(src => { if (covers.size > 400) covers.delete(covers.keys().next().value); if (!src.isPlaceholder) covers.set(k, src); draw(src); });

@@ -751,3 +751,17 @@ installation, `nas.mode` setting):
 
 Until built, `NasProvider` returns an empty Page with a single "NAS NOT CONFIGURED" section, the SRC row is greyed with that text and
 the search source toggle's NAS button is disabled; `play_uri` refuses `nas:` paths.
+
+## Cover art (`shell/js/dither.js`)
+All covers go through one module: `showCover(canvas, url, progressive, kind)` for NOW and `ditherCover(url, g)` (a promise of a g x g canvas, never rejects,
+`isPlaceholder` set when the real cover was not used) for the lists in `browse.js` and `queue.js`. Signatures are stable; the look is the live setting
+`display.cover_style` (SYS > DISPLAY & IDLE, `apply: live`, default `dither`):
+- `dither`: Rec.709 luminance in linear light, auto-levels (1% / 99% percentiles), a mild S-curve and gamma, a 5 level amber ramp (black, deep amber, amber,
+  pale amber) with serpentine Floyd-Steinberg error diffusion at 1:1 pixels (NOW renders at 276 px, no longer 140 px doubled), so it reads as a fine halftone.
+  The old look was a 3 level Bayer 8x8 on plain Rec.601 luma with no levels, drawn at 140 px and doubled: flat covers collapsed to one level and the pattern was coarse.
+- `duotone`: the same tone mapping, mapped smoothly onto the black to amber ramp, no dither.
+- `color`: the cover in full colour with a thin amber frame (the one exception to the amber UI).
+NOW keeps the coarse to fine reveal on a track change (14, 28, 56, full px, blocky upscale) in every style. Caches: the decoded square crop (max 280 px)
+per url (48 entries) so a style change never reloads an image, and the converted canvases per `style|g|url` (LRU, 6 M pixel budget); nothing runs per frame.
+The lists' own maps are keyed with `coverStyle()` too. A style change redraws NOW and every on-screen `canvas.cv[data-g]` (the class/dataset the lists use).
+Tests: `tests/shell/test_shell_cover.py`.
