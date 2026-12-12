@@ -221,6 +221,7 @@ class Desktop:
         shown); the page reports `shell.ready` after its first paint and this makes it visible."""
         pattern = self.cfg()["apps"]["shell"]["app_id"]
         await self.sway.msg(f'[app_id="{pattern}"] opacity 1')
+        log.info("shell window revealed")
         return True
 
     async def display(self, on: bool) -> bool:
