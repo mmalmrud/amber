@@ -31,6 +31,10 @@ POLL_S = 5.0
 STUCK_POLLS = 3                  # polls (POLL_S apart) a bridge may sit inactive/stalled before it is restarted
 SYSTEMCTL_TIMEOUT_S = 15.0
 XRUN_RESTART = (3, 60.0)         # this many underruns within this many seconds: the rate adjust has run away, restart the bridge (it settles again)
+XRUN_GRACE_S = 30.0              # underruns this soon after a (re)start are the start-up's own and never count towards a restart
+XRUN_BACKOFF_S = 60.0            # the n-th restart in a row for underruns waits XRUN_BACKOFF_S * 2**(n-1) since the last one (a restart itself underruns)
+XRUN_BACKOFF_MAX_S = 480.0              # below XRUN_QUIET_S, which counts from the last restart
+XRUN_QUIET_S = 600.0             # this long without an underrun-restart and the backoff starts over
 XRUN_WORDS = ("underrun", "xrun", "overrun", "Capture device is stalled")
 
 
@@ -125,6 +129,7 @@ class BridgeManager:
         self._texts: dict[str, dict[str, str]] = {}    # device id -> files last written
         self._lock = asyncio.Lock()
         self._xr_hist: dict[str, list[tuple[float, int]]] = {}   # device id -> (time, xruns) of the recent polls
+        self._xr_restarts: dict[str, tuple[float, int]] = {}   # device id -> (time of the last underrun-restart, how many in a row)
         self._stuck: dict[str, int] = {}                 # device id -> consecutive polls with the bridge active but not processing
         self.settle_s = 2.0                              # sync() waits this long for the bridges to run (the caller unmutes behind them)
 
@@ -217,6 +222,14 @@ class BridgeManager:
                 return False
             await asyncio.sleep(0.1)
 
+    def xrun_restart_wait(self, dev: str) -> float:
+        """Seconds until an underrun-restart of this bridge is allowed again (<= 0: now). Each restart in a row doubles the wait
+        (a restart underruns by itself, so restarting at every burst only feeds the next one); a quiet spell resets it."""
+        last, n = self._xr_restarts.get(dev, (0.0, 0))
+        if n == 0 or self.wall() - last >= XRUN_QUIET_S:
+            return 0.0
+        return last + min(XRUN_BACKOFF_S * 2 ** (n - 1), XRUN_BACKOFF_MAX_S) - self.wall()
+
     async def poll(self) -> None:
         """Refresh the status of every bridge that should run."""
         async with self._lock:
@@ -248,12 +261,15 @@ class BridgeManager:
                 hist.append((self.wall(), xruns))
                 del hist[:-int(XRUN_RESTART[1] / POLL_S) - 2]
                 recent = [x for t, x in hist if self.wall() - t <= XRUN_RESTART[1]]
-                if sh["active"] == "active" and recent and xruns - recent[0] >= XRUN_RESTART[0] and self.wall() - self.started.get(dev, 0) > 30:
-                    log.warning("bridge %s underran %d times in %d s; restarting it", plan.slug, xruns - recent[0], XRUN_RESTART[1])
-                    await self.systemd.restart(unit)
-                    self.started[dev] = self.wall()
-                    hist.clear()
-                    xruns = 0
+                if sh["active"] == "active" and recent and xruns - recent[0] >= XRUN_RESTART[0] and self.wall() - self.started.get(dev, 0) > XRUN_GRACE_S:
+                    if self.xrun_restart_wait(dev) <= 0:
+                        log.warning("bridge %s underran %d times in %d s; restarting it", plan.slug, xruns - recent[0], XRUN_RESTART[1])
+                        last, n = self._xr_restarts.get(dev, (0.0, 0))
+                        self._xr_restarts[dev] = (self.wall(), n + 1 if self.wall() - last < XRUN_QUIET_S else 1)
+                        await self.systemd.restart(unit)
+                        self.started[dev] = self.wall()
+                        hist.clear()
+                        xruns = 0
                 info = {"state": state, "unit": unit, "rate": plan.rate, "format": plan.format, "resample": plan.resample,
                         "restarts": sh["restarts"], "xruns": xruns}
                 if probe:

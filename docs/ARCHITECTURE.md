@@ -390,7 +390,7 @@ timer, nothing to drift against) of the free-running card `Loopback2` (`snd-aloo
 unchanged), the rate shift is never used, and each bridge follows its card with CamillaDSP's asynchronous resampler. Cost: about 78 ms more latency on
 every output while extras run, and the primary depends on its bridge process then.
 
-**Bridge** = `amber-bridge@<slug>.service` (system template, `User=` login user, `Nice=-10`, `LimitRTPRIO=95`, `Restart=on-failure`, never enabled),
+**Bridge** = `amber-bridge@<slug>.service` (system template, `User=` login user, `Nice=-10`, `CPUSchedulingPolicy=fifo` priority 40 (the bridge underran about once a minute as plain SCHED_OTHER), `LimitRTPRIO=95`, `Restart=on-failure`, never enabled),
 running `arecord -D <leg PCM> | camilladsp -p <port> data/generated/bridge-<slug>.yml` (CamillaDSP exits 0 at the end of stdin, so the unit's shell exits 1 and systemd restarts it). The slug is the device id lowercased (`usb-08bb-2902-usb1-1-2`, `alsa-sndrpihifiberry`).
 The backend writes `bridge-<slug>.yml` and `bridge-<slug>.env` (`AMBER_BRIDGE_PORT`, from 1241 up, stable per device, plus the capture PCM, format, channels and rate arecord needs) from `camilla_gen.bridge_plans` /
 `render_bridge`, then starts the unit (a polkit rule, `51-amber-bridges.rules`, lets only `amber-bridge@*` be managed). Config: capture `Stdin` (the leg, S32LE, or S16LE for a 16-bit output / the test output), playback the card in the best of S32/S24/S24_3/S16,

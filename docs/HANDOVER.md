@@ -66,9 +66,16 @@ connection, else NetworkManager drops the address after each 45 s DHCP timeout.
    The test venv lives in `/tmp` (tmpfs) and is gone after every reboot; rebuild it with
    `python3 -m venv /tmp/amber-test-venv && /tmp/amber-test-venv/bin/pip install -r deps/requirements-dev.txt playwright`.
 2. **Bridges, follow-ups:**
-   - The primary (HDMI) bridge's async resampler ran away once (about 19 min into a soak; 27 underruns until a
-     restart). Cause unknown; mitigated by restarting a bridge after 3 underruns in 60 s (not yet exercised live).
-     Needs a long soak (hours) with extras mapped.
+   - Bridge underruns (investigated 2026-12-12 on the Pi, idle, DAC8x absent so the primary bridge feeds HDMI `vc4hdmi0`
+     on purpose, the default fallback): steady, not only at start, about 0.6 per minute on the HDMI bridge (6 in 10 min,
+     the CODEC one 0 in that window; right after a boot both underran in bursts every 2 s). Buffers are small (chunk 1024,
+     arecord 512/4096, bridge buffer level 800-1500 frames) and bridges and main ran as SCHED_OTHER (nice -10 only;
+     `LimitRTPRIO` alone sets nothing). The old restart rule (3 underruns/60 s) then restarted a bridge, which itself underruns
+     while starting: a restart cascade (4 restarts in 12 min). Fix: bridge unit `CPUSchedulingPolicy=fifo` priority 40
+     (no added latency or buffering; tested with `chrt -f 40` on the live processes, not yet as the deployed unit: 18:44:30-18:53:54, SCHED_OTHER, 6 underruns; 18:54:10-19:04:10, FIFO, 2, one of them from the switch itself, none after 18:55:21; the kernel RT throttle is 950000/1000000 us, so a FIFO bridge cannot starve the system),
+     and underrun-restarts back off (60 s doubling to 8 min, reset after 10 quiet minutes; none in the first 30 s after a
+     start). Still open: the main CamillaDSP is SCHED_OTHER too and reports a processing load of 0.8-1.2 at idle (not
+     tried as FIFO); the old "async resampler ran away" case (27 underruns) needs a long soak (hours) with extras mapped.
    - While extras are on, the MAINS leg is resampled too (AsyncSinc Balanced) and gains about 80 ms (estimate, not
      measured end to end). Without extras the mains are direct and bit-exact. Preferred alternative to evaluate:
      primary as clock master (mains bit-exact, only extra cards resampled), and a lighter resampler profile.
