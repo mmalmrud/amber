@@ -292,7 +292,7 @@ def test_top_bar_wifi_with_signal_and_play_pause(page):
     page.wait_for_function("document.getElementById('st-net').textContent.startsWith('WIFI ')")
     b = bar(page)
     assert re.fullmatch(r"WIFI \d+%", b["net"]) and b["bt"] is None and b["play"] in ("[>]", "[||]")
-    assert page.locator("#st-vol, #st-label").count() == 0                       # no output label, no dB in the top bar
+    assert page.locator("#st-label").count() == 0 and page.locator("#st-vol").is_hidden()      # no output label, no dB in the top bar (the volume readout is hidden unless the volume is changing)
     mock(page, "s.now.playing = true")
     page.wait_for_function("document.getElementById('st-play').textContent === '[>]'")
     mock(page, "s.now.playing = false")
