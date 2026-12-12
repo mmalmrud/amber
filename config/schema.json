@@ -328,6 +328,22 @@
       ],
       "label": "Motion"
     },
+    "display.cover_style": {
+      "type": "enum",
+      "ui": true,
+      "apply": "live",
+      "values": [
+        "dither",
+        "duotone",
+        "color"
+      ],
+      "value_labels": {
+        "dither": "AMBER DITHER",
+        "duotone": "AMBER DUOTONE",
+        "color": "FULL COLOUR"
+      },
+      "label": "Cover art"
+    },
     "display.dim_after_min": {
       "type": "enum",
       "ui": true,
