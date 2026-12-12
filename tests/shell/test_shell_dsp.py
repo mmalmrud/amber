@@ -96,7 +96,7 @@ def test_save_as_flow(page):
     page.click("[data-act=confirm-save]")
     page.wait_for_selector(".sheetwrap", state="detached")
     assert calls(page) == [{"cmd": "preset_save", "name": "MY ROOM"}]
-    assert "SAVED MY ROOM" in page.inner_text("#toast")
+    assert page.locator("#note").is_hidden()                                # the preset name on screen is the confirmation
     page.wait_for_function("() => document.querySelector('.pname').textContent === 'PRESET: MY ROOM'")
     # the saved preset joins the arrows; DELETE is now live
     page.click("[data-act=save]")
@@ -155,12 +155,12 @@ def test_save_sheet_survives_state_pushes_and_dies_with_the_tab(page):
 
 def test_delete_flow_and_builtin_protection(page):
     page.click("[data-act=delete]")                                    # "custom": nothing to delete
-    assert "NOTHING TO DELETE" in page.inner_text("#toast") and page.locator(".sheetwrap").count() == 0
+    assert "NOTHING TO DELETE" in page.inner_text("#note") and page.locator(".sheetwrap").count() == 0
     page.click(".arr[aria-label='next preset']")                       # a built-in
     page.wait_for_function("() => document.querySelector('.pname').textContent !== 'PRESET: CUSTOM'")
     assert "dis" in page.get_attribute("[data-act=delete]", "class").split()
     page.click("[data-act=delete]")
-    assert "BUILT-IN" in page.inner_text("#toast") and page.locator(".sheetwrap").count() == 0
+    assert "BUILT-IN" in page.inner_text("#note") and page.locator(".sheetwrap").count() == 0
     mock(page, "m.settings.values.dsp.presets['MINE'] = structuredClone(m.settings.values.dsp.presets.flat); s.dsp.user_presets = ['MINE']; s.dsp.preset = 'MINE'; m.pushSettings(); m.push();")
     page.wait_for_function("() => document.querySelector('.pname').textContent === 'PRESET: MINE'")
     page.click("[data-act=delete]")
@@ -205,7 +205,7 @@ def test_crossover_is_disabled_with_a_hint_in_stereo_mode(page):
     page.wait_for_function("() => document.querySelector('[data-row=crossover]').classList.contains('inactive')")
     assert "N/A: STEREO" in page.inner_text("[data-row=crossover]")
     page.click("[data-row=crossover]")
-    assert "NO SUB" in page.inner_text("#toast") and page.locator(".dspsub").count() == 0
+    assert "NO SUB" in page.inner_text("#note") and page.locator(".dspsub").count() == 0
     mock(page, "s.output.mode = v.output.mode = 'sub_stereo'; m.push(); m.pushSettings();")
     page.wait_for_function("() => !document.querySelector('[data-row=crossover]').classList.contains('inactive')")
 

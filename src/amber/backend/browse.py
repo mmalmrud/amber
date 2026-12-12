@@ -1,4 +1,4 @@
-"""Source-agnostic browse data for the shell's single browser (Spotify now, NAS/MPD in S3).
+"""Source-agnostic browse data for the shell's single browser (Spotify, and the NAS: SMB/NFS over MPD, DLNA over ContentDirectory).
 
 Provider interface (one per source, selected by the path's namespace, the text before the first ":"):
     async def browse(path: str, offset: int = 0) -> Page
@@ -8,7 +8,8 @@ Item = {"id", "uri", "type": album|playlist|artist|track|folder|section, "name",
         "browsable", "playable"}
 Paths: "spotify:home", "spotify:playlists", "spotify:playlist:<id>", "spotify:album:<id>", "spotify:artist:<id>",
 "spotify:saved_tracks", "spotify:saved_albums", "spotify:artists", "spotify:recent", "spotify:search?q=..&types=track,album";
-later "nas:artists", "nas:artist:<name>", "nas:album:<artist>/<album>", "nas:dir:<path>".
+NAS (nas_browse.py): "nas:home", "nas:server:<id>", "nas:artists:<id>", "nas:artist:<id>:<name>", "nas:album:<id>:<artist>:<album>",
+"nas:dir:<id>:<path>", "nas:dlna:<id>:<object>" (components percent-encoded).
 """
 from __future__ import annotations
 
@@ -124,18 +125,6 @@ class SpotifyProvider:
         return make_page(title, [], nxt, sections=[s for s in secs if s["items"]])
 
 
-class NasProvider:
-    """Stub until the NAS milestone: one provider over MPD (paths "nas:artists", "nas:artist:<name>", "nas:album:<artist>/<album>",
-    "nas:dir:<path>"), see docs/ARCHITECTURE.md "NAS design". Until then every page is empty with a "NAS NOT CONFIGURED" section."""
-    NOT_CONFIGURED = "NAS NOT CONFIGURED"
-
-    async def browse(self, path: str, offset: int = 0) -> dict:
-        return make_page("NAS", [], None, sections=[{"title": self.NOT_CONFIGURED, "items": []}])
-
-    async def search(self, q: str, types: list[str], offset: int = 0) -> dict:
-        return make_page("NAS SEARCH", [], None, sections=[{"title": self.NOT_CONFIGURED, "items": []}])
-
-
 class BrowseHub:
     def __init__(self, providers: dict[str, BrowseProvider]):
         self.providers = providers
@@ -156,12 +145,15 @@ class BrowseHub:
 
 
 def play_uri(path_or_uri: str) -> str:
-    """The Spotify uri to hand to Soloist for a browse path/uri (nas:* arrives in S3)."""
+    """The uri to play for a browse path/uri: a Spotify uri for Soloist, or a nas: uri (NasPlayer resolves it into MPD tracks)."""
     if isinstance(path_or_uri, str) and path_or_uri.startswith("nas:"):
-        raise BrowseError("NAS playback arrives in S3")
+        from amber.backend.nas_browse import NAS_URI
+        if not NAS_URI.match(path_or_uri):
+            raise BrowseError(f"not playable: {path_or_uri!r}")
+        return path_or_uri
     if not isinstance(path_or_uri, str) or not re.match(r"^spotify:[a-z]+(:[A-Za-z0-9_.-]+)+$", path_or_uri):
         raise BrowseError(f"not playable: {path_or_uri!r}")
     return path_or_uri
 
 
-__all__ = ["BrowseHub", "SpotifyProvider", "NasProvider", "BrowseError", "SpotifyApiError", "play_uri", "make_item", "make_page"]
+__all__ = ["BrowseHub", "SpotifyProvider", "BrowseError", "SpotifyApiError", "play_uri", "make_item", "make_page"]

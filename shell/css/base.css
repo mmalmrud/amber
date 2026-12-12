@@ -6,7 +6,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;user-select:none;
 #app{position:relative;width:960px;height:544px;overflow:hidden;background:#000;color:var(--a);
   font:26px/1.1 VT323,monospace;text-shadow:0 0 6px rgba(255,176,0,var(--glow-a))}
 #screen,#shift{position:absolute;inset:0}
-/* own stacking context: the z-indexed parts inside (tabs, volume, toast, sheets) must stay under #scan, #bright and #dim, which come later */
+/* own stacking context: the z-indexed parts inside (tabs, volume, sheets) must stay under #scan, #bright and #dim, which come later */
 #screen{isolation:isolate}
 #shift{transition:transform 4s linear}
 .d{color:var(--d)}
@@ -22,12 +22,16 @@ button:active{border-color:var(--a)}
 .tab.active{color:#000;text-shadow:none;border-color:var(--a)}
 #tabhl{position:absolute;left:12px;top:8px;width:128px;height:56px;background:var(--a);transition:transform .22s cubic-bezier(.3,.7,.2,1);will-change:transform}
 #status{margin-left:auto;min-width:0;overflow:hidden;display:flex;gap:12px;color:var(--d);font-size:24px;white-space:nowrap}
-/* the output label gives way (ellipsis) so the volume and the alerts are never cut */
-#st-out{display:flex;min-width:0}
+/* top bar: network, Bluetooth device (gives way with an ellipsis), play/pause; alerts and the note are never cut */
+#st-out{display:flex;gap:12px;min-width:0}
 #st-out[hidden]{display:none}
-#st-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
-#st-vol{white-space:pre}
-#st-vol,#st-link,#st-clip,#st-dsp{flex:none}
+#st-bt{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#st-net,#st-play,#st-link,#st-clip,#st-dsp,#st-mute,#st-engine{flex:none}
+#st-play{white-space:pre;color:var(--a)}
+#st-play[data-state=pause]{color:var(--d)}
+#st-clip,#st-mute,#st-engine,#st-dsp{color:var(--a)}
+#note{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--a);border:2px solid var(--a);padding:0 10px;line-height:36px}
+#note[hidden]{display:none}
 #kbd{flex:none;width:72px;height:56px;font-size:26px;border-color:var(--b)}
 #st-link,#st-dsp{color:var(--a);animation:blink 1s steps(1) infinite}
 #st-clip{background:var(--a);color:#000;padding:0 6px;text-shadow:none}

@@ -22,12 +22,19 @@ export function createNow(ctx) {
   const tl = h('span'), td = h('span');
   const playBtn = h('button', { class: 'btn big tb on', 'aria-label': 'play/pause', onclick: () => ctx.cmd('transport.toggle').catch(() => {}) });
   const volTxt = h('div', { class: 'volbox' });
+  // an error of this screen (STREAM STALLED from the YouTube player, a refused video command) sits under the title, in the layout
+  const errLine = h('div', { class: 'errline', hidden: true }); let cmdErr = '', errT = 0;
+  function showErr(t) { cmdErr = t; clearTimeout(errT); errT = setTimeout(() => { cmdErr = ''; paintErr(); }, 5000); paintErr(); }
+  let lastState = null;
+  function paintErr() { const t = cmdErr || lastState?.youtube?.error || ''; errLine.textContent = t; errLine.hidden = !t; }
+  // YouTube: HOME (encoder long-press) turned the video off but the sound goes on; this brings the video back
+  const vidBtn = h('button', { class: 'btn big vidbtn', style: 'display:none', onclick: () => ctx.cmd('youtube.video').catch(e => showErr('ERR ' + String(e.message || e).toUpperCase().slice(0, 50))) }, 'SHOW VIDEO');
   const el = h('div', { class: 'now' },
     h('div', { class: 'top' },
       h('div', { class: 'cover' }, canvas),
       h('div', { class: 'info' },
-        h('div', { class: 'lbl' }, glyph, ' NOW PLAYING · ', srcLab), title, artist.el, album.el, h('div', { class: 'spacer' }), pg,
-        h('div', { class: 'times' }, tl, td))),
+        h('div', { class: 'lbl' }, glyph, ' NOW PLAYING · ', srcLab), title, artist.el, album.el, errLine, h('div', { class: 'spacer' }), pg,
+        h('div', { class: 'times' }, tl, td), vidBtn)),
     // bottom control band, anchored to the bottom edge: prev/play/next | QUEUE | volume -/value/+ (every button >= 64 px high and wide)
     h('div', { class: 'transport' },
       h('button', { class: 'btn big tb', 'aria-label': 'previous', onclick: () => ctx.cmd('transport.prev').catch(() => {}) }, '<<'), playBtn,
@@ -107,6 +114,8 @@ export function createNow(ctx) {
     glyph.textContent = n.playing ? '[>]' : '[||]';
     glyph.className = 'glyph ' + (n.playing ? 'pulse' : 'paused');
     playBtn.textContent = n.playing ? '||' : '>';
+    vidBtn.style.display = n.source === 'youtube' && s.youtube?.video_hidden ? '' : 'none';
+    lastState = s; paintErr();
     const v = s.volume;
     volTxt.textContent = v.muted ? 'MUTE' : fmtDb(v.db);
     tick();

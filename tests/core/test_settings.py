@@ -163,3 +163,21 @@ def test_corrupt_settings_without_bak_still_raises(env):
     paths.SETTINGS.write_text("{nope")
     with pytest.raises(ValueError):
         settings.effective()
+
+
+def test_string_setting_length_rules(env):
+    from amber import settings
+    with pytest.raises(settings.SettingsError):
+        settings.set_value("bluetooth.device_name", "")
+    with pytest.raises(settings.SettingsError):
+        settings.set_value("bluetooth.device_name", "   ")
+    with pytest.raises(settings.SettingsError):
+        settings.set_value("bluetooth.device_name", "x" * 33)
+    assert settings.set_value("bluetooth.device_name", "Living room") == "live"
+
+
+def test_string_values_and_pattern_rules(env):
+    spec = {"type": "string", "pattern": "[a-z]+", "values": ["abc", "x"]}
+    assert settings._check_value("k", spec, "abc") is None
+    assert settings._check_value("k", spec, "abc1")
+    assert settings._check_value("k", {"type": "string", "values": ["x"]}, "y")

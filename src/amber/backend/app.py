@@ -8,6 +8,7 @@ import logging
 from aiohttp import WSMsgType, web
 
 from amber import paths
+from amber.backend import roomcorr as rc_mod
 from amber.backend.controller import Client, CommandError, Controller
 from amber.backend.spotify_api import SpotifyApiError
 
@@ -61,9 +62,25 @@ async def spotify_callback(request: web.Request) -> web.Response:
     return _page("Signed in — returning…") if ok else _page("Sign-in failed", msg)
 
 
+async def nas_art(request: web.Request) -> web.Response:
+    """Cover art of a NAS track: MPD albumart/readpicture for a share, the albumArtURI (same host as the server only) for DLNA."""
+    q = request.query
+    try:
+        got = await request.app[CTRL].nas.art(q.get("s", ""), q.get("u", ""))
+    except Exception as e:                       # unknown server, foreign host, MPD down: no cover
+        log.info("nas art: %s", e)
+        got = None
+    if not got:
+        return web.Response(status=404)
+    return web.Response(body=got[0], content_type=got[1], headers={"Cache-Control": "max-age=3600"})
+
+
 async def cal(request: web.Request) -> web.Response:
-    # Milestone 5: room-correction upload window. Stub: no window is ever open yet.
-    return web.Response(status=404, text="calibration upload window is not open")
+    """Room-correction mic calibration upload on the local server too (the phone uses the LAN listener, see roomcorr.py)."""
+    rc = request.app[CTRL].roomcorr
+    if rc is None:
+        return web.Response(status=404, text="calibration upload window is not open")
+    return await rc.cal_http(request)
 
 
 async def index(request: web.Request) -> web.StreamResponse:
@@ -148,6 +165,7 @@ def create_app(ctrl: Controller, *, mock: bool = False, allowed_origins: tuple =
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/spotify/login", spotify_login)
     app.router.add_get("/spotify/callback", spotify_callback)
+    app.router.add_get("/nas/art", nas_art)
     app.router.add_route("*", "/cal", cal)
     app.router.add_route("*", "/cal/{tail:.*}", cal)
     if mock:
