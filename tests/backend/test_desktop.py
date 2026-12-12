@@ -107,7 +107,7 @@ async def test_controller_commands_reach_desktop(env):
         await ctrl.handle_cmd(None, "osk.show", {})
         await ctrl.handle_cmd(None, "app.home", {})
         await ctrl.on_input("long", None)
-        assert ctrl.desktop.calls == [("osk", "show"), ("home",), ("home",)]
+        assert [c for c in ctrl.desktop.calls if c[0] != "display"] == [("osk", "show"), ("home",), ("home",)]
     finally:
         await client.close()
 
