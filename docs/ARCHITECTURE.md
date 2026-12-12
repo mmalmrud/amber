@@ -163,7 +163,7 @@ Server -> client:
   (throttled to <= 10/s; position is interpolated client-side from `position` + `updated_at`).
 - `{"type":"settings","data":{"schema":{...},"values":{...}}}` on connect and after any change.
 - `{"type":"event","name":"...","data":{...}}` transient events:
-  `volume` (overlay), `wake`, `sleep`, `dim`, `undim`, `notice` `{text}` (a short global message for the top bar; there are no toasts), `home`,
+  `volume` (the top bar shows `VOL -32 dB` or `MUTE` in `#st-vol` for 1.5 s after the last change, updated in place; no overlay; while mpv is fullscreen the shell is hidden, so there is no volume feedback on screen during video), `wake`, `sleep`, `dim`, `undim`, `notice` `{text}` (a short global message for the top bar; there are no toasts), `home`,
   `encoder` `{delta}` (only forwarded when the shell has "grabbed" the encoder, see `input.grab`),
   `encoder_push`, `encoder_long`.
 - `{"type":"queue","data":Queue}` the queue of one source changed (S4; see "Queue screen"); sent to every client, not part of the state
