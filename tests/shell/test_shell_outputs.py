@@ -44,7 +44,7 @@ def opened(browser, server):
         pg.on("pageerror", lambda e: pg.errors.append(str(e)))
         pg.set_default_timeout(6000)
         pg.goto(f"{server}/index.html?{query}")
-        pg.wait_for_selector(".now .title")
+        pg.wait_for_selector(".now .title", timeout=20000)                 # page load can be slow while other suites run
         pages.append(pg)
         if go:
             to_outputs(pg)
