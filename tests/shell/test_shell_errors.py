@@ -330,3 +330,16 @@ def test_volume_is_not_in_the_top_bar_but_the_overlay_and_mute_remain(page):
     mock(page, "s.volume.muted = true")
     page.wait_for_selector("#st-mute:not([hidden])")
     assert page.inner_text("#st-mute") == "MUTE"
+
+
+def test_top_bar_fits_960x544_with_a_32_char_device_name(page):
+    mock(page, "s.bluetooth.devices = [{ addr: 'AA', name: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ012345', connected: true }]; s.now.playing = true; s.network.ethernet.connected = false; s.network.wifi.state = 'connected'; s.network.wifi.signal = 72")
+    page.wait_for_function("document.getElementById('st-bt').textContent.startsWith('BT ABCDEF')")
+    app = page.locator("#app").bounding_box()
+    assert (app["width"], app["height"]) == (960, 544)
+    assert page.evaluate("() => { const e = document.getElementById('st-bt'); return e.scrollWidth > e.clientWidth; }")      # truncated with an ellipsis
+    assert page.inner_text("#st-net") == "WIFI 72%" and page.inner_text("#st-play") == "[>]"
+    out, kbd, st = page.locator("#st-out").bounding_box(), page.locator("#kbd").bounding_box(), page.locator("#status").bounding_box()
+    assert out["x"] + out["width"] <= kbd["x"] and out["x"] + out["width"] <= st["x"] + st["width"] + 0.5
+    mock(page, "s.network.wifi.state = 'disconnected'; s.now.playing = false")
+    page.wait_for_function("document.getElementById('st-net').textContent === 'OFFLINE' && document.getElementById('st-play').textContent === '[||]'")
