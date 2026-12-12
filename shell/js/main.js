@@ -92,17 +92,17 @@ function wipe() {
 $('kbd').addEventListener('click', () => ctx.cmd('osk.toggle').catch(() => {}));
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => go(b.dataset.tab, b.dataset.tab === route.tab ? null : null)));
 
-// Header status + volume overlay
-const out = $('st-out'), stNet = $('st-net'), stBt = $('st-bt'), stPlay = $('st-play'), volEl = $('vol'); let volT;
-const volPct = () => { const v = store.state.volume; return Math.round((v.db - v.min_db) / (v.max_db - v.min_db) * 100); };
-function volText() { const v = store.state.volume; return v.muted ? 'MUTE' : `VOL [${'█'.repeat(Math.round(volPct() / 100 * 12)).padEnd(12, '░')}] ${fmtDb(v.db)}`; }
+// Header status: while the volume changes (encoder, buttons, backend `volume` event) #st-vol shows VOL <dB> / MUTE in the top bar, in
+// place, and goes away 1.5 s after the last change (no overlay, no toast).
+const out = $('st-out'), stNet = $('st-net'), stBt = $('st-bt'), stPlay = $('st-play'), stVol = $('st-vol'); let volT;
+function volText() { const v = store.state.volume; return v.muted ? 'MUTE' : `VOL ${fmtDb(v.db)}`; }
 function showVolume() {
   if (!store.state) return;
-  volEl.textContent = volText(); volEl.classList.add('show');
-  clearTimeout(volT); volT = setTimeout(() => volEl.classList.remove('show'), 1500);
+  stVol.hidden = false; setText(stVol, volText()); header();
+  clearTimeout(volT); volT = setTimeout(() => { stVol.hidden = true; header(); }, 1500);
 }
-// Top bar: network (WIFI n% / ETH / OFFLINE), the connected Bluetooth device and play/pause of the current source. Volume has its own
-// overlay (turning the encoder) and the NOW screen; only MUTE shows here.
+// Top bar: network (WIFI n% / ETH / OFFLINE), the connected Bluetooth device and play/pause of the current source. Volume shows here only
+// briefly while it changes (#st-vol) and on the NOW screen; MUTE stays.
 function netText(n) {
   if (n?.ethernet?.connected) return 'ETH';
   if (n?.wifi?.state === 'connected') return n.wifi.signal == null ? 'WIFI' : `WIFI ${n.wifi.signal}%`;
@@ -116,15 +116,15 @@ function header() {
   $('st-clip').hidden = !s.dsp.clipped;
   const dspDown = s.services?.camilladsp === false;                      // CamillaDSP is not reachable: the volume shown would be a guess
   $('st-dsp').hidden = !dspDown;
-  $('st-mute').hidden = !s.volume.muted || dspDown;
+  $('st-mute').hidden = !s.volume.muted || dspDown || !stVol.hidden;
   const showNoteNow = !noteEl.hidden;
-  out.hidden = showNoteNow || !store.connected;                          // without a link the status text is stale
+  out.hidden = showNoteNow || !stVol.hidden || !store.connected;                          // without a link the status text is stale
   setText(stNet, netText(s.network));
   const bt = (s.bluetooth?.devices || []).find(d => d.connected);
   stBt.hidden = !bt; if (bt) setText(stBt, 'BT ' + String(bt.name || bt.addr).toUpperCase());
   stPlay.hidden = !s.now?.source || (!s.now.playing && !s.now.title); if (s.now?.source) setText(stPlay, s.now.playing ? '[>]' : '[||]');
   stPlay.dataset.state = s.now?.playing ? 'play' : 'pause';
-  if (volEl.classList.contains('show')) volEl.textContent = volText();
+  if (!stVol.hidden) setText(stVol, volText());
 }
 
 // Soloist (Spotify engine) builds expire 90 days after their build date: a chip in the top bar while fewer than 14 days are left or the
