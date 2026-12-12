@@ -988,6 +988,18 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   `set_shuffle {shuffle: bool}`, `skip_next`. The last two argument names are unverified against Soloist (see the constants in the
   code and check on the Pi). "Play next" is `add_to_queue`, because Spotify's queue always plays before the rest of the context.
   Album/playlist queueing adds each track (one command each), capped at `QUEUE_CAP` = 50; the reply says `capped` and the shell tells the user.
+- **Multi-track queueing (`backend/queue_feed.py`, `QueueFeeder`).** Neither Spotify's queue endpoint nor Soloist has a batch add (one uri
+  per call), so 50 tracks can outlast the panel's 8 s request timeout. `browse.play` (`next`/`queue`) therefore resolves the track list
+  (reads only), replies at once with `{added, capped}` and hands the uris to the feeder, which adds them in order in a background task:
+  one call every `PACE_S` = 0.25 s; a 429 (after the API client's own Retry-After retries; `SpotifyApiError.retry_after`) waits the
+  Retry-After and retries the same track up to 3 times, doubling the pace up to 2 s, without falling back to Soloist; after that the
+  rest is dropped. Progress goes out as `notice` events: `QUEUED 10 OF 50` every 10 tracks, then `ADDED 50 TRACKS TO QUEUE`, or
+  `QUEUED 12 OF 50 - SPOTIFY RATE LIMIT` / `... - SPOTIFY NOT CONNECTED` / `... - SPOTIFY REFUSED` on a partial failure. A single track is
+  still added before the reply (errors and `needs_reauth` in the reply). A different add while one runs is appended behind it (order kept);
+  the same uri again while running, or within 2 s after, is a repeated tap: the reply carries `duplicate: true` and nothing is added.
+  `_play_uri` (play now, from here, queue jump) cancels what is still pending (notice `QUEUE: n OF m ADDED, REST CANCELLED`); Spotify
+  has no other queue edit. The shell shows `ADDING n TRACKS TO QUEUE` from the reply, the notices follow. NAS (MPD, local socket) and
+  YouTube (mpv) queue adds are fast local commands and stay synchronous.
 - **Play here (taking over from another Connect device).** Soloist commands (`play`, `skip_next`, ...) only act on Soloist's own session,
   and a Web API `PUT /me/player/play?device_id=` does not make an idle device the active one, so with the phone as the active player
   Amber used to do nothing. `SpotifyWeb.ensure_active(device, play)` is the "ensure Amber is the active device" step: one

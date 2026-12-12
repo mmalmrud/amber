@@ -31,6 +31,7 @@ from amber.backend.idle import IdleConfig, IdleMachine
 from amber.backend.mpd import MpdError, empty_now
 from amber.backend.spotify import empty_spotify_now
 from amber.backend.queue import QueueError, QueueHub, SpotifyQueue
+from amber.backend.queue_feed import QueueFeeder, RateLimited
 from amber.backend.favourites import FavouritesStore
 from amber.backend.browse import BrowseError, BrowseHub, SpotifyProvider, play_uri
 from amber.backend import nas as nas_mod
@@ -224,9 +225,7 @@ class Controller:
         self._dsp_handle: asyncio.TimerHandle | None = None
         self._tasks: list[asyncio.Task] = []
         self._bg: set[asyncio.Task] = set()
-        self._queue_pending: collections.deque[str] = collections.deque()   # tracks still to add to the Spotify queue, in order
-        self._queue_busy = False                                            # a queue add (inline first track or worker) is running
-        self._queue_task: asyncio.Task | None = None
+        self.queue_feed = QueueFeeder(self._queue_one, self.notice, self._spawn_task, clock=self.clock)   # multi-track adds, in the background
 
     # ------------------------------------------------------------ lifecycle
     async def start(self) -> None:
@@ -1813,7 +1812,7 @@ class Controller:
     def _device_name(self) -> str:
         return str(getattr(self.spotify, "device_name", None) or (self.cfg.get("spotify") or {}).get("device_name") or "Amber")
 
-    async def _web_player(self, label: str, call: Callable[[SpotifyWeb, str], Any]) -> tuple[bool, bool]:
+    async def _web_player(self, label: str, call: Callable[[SpotifyWeb, str], Any], keep_429: bool = False) -> tuple[bool, bool]:
         """Run a Web API player call on the Soloist device. Returns (done, needs_reauth); done=False means the caller must fall back
         to Soloist commands (not signed in, missing scope, a player refusal (403 with a reason), or any other API failure; all logged)."""
         web = self.spotify_web
@@ -1827,6 +1826,8 @@ class Controller:
             log.warning("spotify %s: needs the new playback permission (%s), falling back to Soloist", label, e)
             return False, True
         except SpotifyApiError as e:
+            if keep_429 and e.status == 429:          # rate limited: the caller waits and retries, Soloist would only add to the load
+                raise RateLimited(getattr(e, "retry_after", None) or 2.0) from e
             log.warning("spotify %s: Web API failed (%s), falling back to Soloist", label, e)
             return False, web.needs_reauth
 
@@ -1839,8 +1840,9 @@ class Controller:
         now        shuffle off (or `shuffle`), then play the uri (album/playlist/artist context, or a track alone).
         next/queue Spotify has one queue that plays before the rest of the context, so both add to the queue; tracks only for the
                    item itself, albums/playlists add their tracks (first QUEUE_CAP). Result {added, capped}. The first track is
-                   added before the reply (errors and needs_reauth are reported); the rest are added in order by a
-                   background worker (_queue_worker), so a 50-track album does not hold the reply for 50 API calls.
+                   added in the reply when it is a single track (errors and needs_reauth are reported); several tracks go to the
+                   QueueFeeder (queue_feed.py): the reply comes at once, the feeder adds them in order, paced, with top-bar
+                   notices; `duplicate: true` = a repeated tap, ignored. A play now/from_here or a queue edit cancels it.
         from_here  path = the album/playlist (the context), from_item_id = the track, index = its position: shuffle off, then play
                    the context with offset {uri: track} (fallback {position: index}).
         Without `action`, `from_item_id` keeps its old meaning (play that track alone)."""
@@ -1871,32 +1873,33 @@ class Controller:
         out: dict = {"action": action, "added": len(uris), "capped": capped}
         if not uris:
             return out
-        if self._queue_busy:                        # an earlier add is still running: append behind it, keeping the order
-            self._queue_pending.extend(uris)
+        feed = self.queue_feed
+        if len(uris) == 1 and not feed.busy:         # one track: a single call, so errors and needs_reauth go in the reply
+            if not feed.mark(uri):
+                out["duplicate"] = True              # a repeated tap
+                return out
+            try:
+                _, reauth = await self._queue_one(uris[0], True)
+            except BaseException as e:
+                feed.unmark(uri)                     # a failed add may be tapped again at once
+                if isinstance(e, RateLimited):
+                    raise CommandError("SPOTIFY IS BUSY: TRY AGAIN IN A MOMENT") from e
+                raise
+            if reauth:
+                out["needs_reauth"] = True
             return out
-        self._queue_busy = True
-        try:
-            use_web, reauth = await self._queue_one(uris[0], True)
-        except BaseException:
-            self._queue_busy = False
-            raise
-        if reauth:
-            out["needs_reauth"] = True
-        self._queue_pending.extend(uris[1:])
-        if self._queue_pending:
-            self._queue_task = asyncio.get_running_loop().create_task(self._queue_worker(use_web))
-            self._bg.add(self._queue_task)
-            self._queue_task.add_done_callback(self._bg_done)
-        else:
-            self._queue_busy = False
+        # several tracks (or behind a running add): reply now, the feeder adds them in order and reports with notices
+        if not feed.submit(uris, uri):
+            out["duplicate"] = True                  # a repeated tap on the same album/playlist: nothing added twice
         return out
 
     async def _queue_one(self, uri: str, use_web: bool) -> tuple[bool, bool]:
         """Add one track to the Spotify queue: Web API while `use_web`, else (or when it fails) Soloist add_to_queue.
-        Returns (use_web for the next track, needs_reauth). Raises CommandError when Soloist is needed but not connected."""
+        Returns (use_web for the next track, needs_reauth). Raises CommandError when Soloist is needed but not connected,
+        RateLimited when Spotify says 429 (the feeder waits and tries again)."""
         reauth = False
         if use_web:
-            done, reauth = await self._web_player("queue", lambda w, d: w.queue(d, uri))
+            done, reauth = await self._web_player("queue", lambda w, d: w.queue(d, uri), keep_429=True)
             if done:
                 return True, reauth
         sp = self.spotify
@@ -1904,27 +1907,18 @@ class Controller:
             raise CommandError("Spotify (Soloist) is not connected")
         return False, reauth
 
-    async def _queue_worker(self, use_web: bool) -> None:
-        """Add the pending tracks one by one (Spotify's queue endpoint takes one uri per call), after the browse.play reply.
-        Once the Web API fails, the rest go through Soloist without trying the Web API again for each track."""
-        try:
-            while self._queue_pending:
-                u = self._queue_pending.popleft()
-                try:
-                    use_web, _ = await self._queue_one(u, use_web)
-                except CommandError as e:
-                    log.warning("spotify queue: %s; dropping %d pending tracks", e, len(self._queue_pending) + 1)
-                    self._queue_pending.clear()
-        finally:
-            self._queue_pending.clear()             # only non-empty when the worker failed or was cancelled
-            self._queue_busy = False
-            self._queue_task = None
+    def _spawn_task(self, coro) -> asyncio.Task:
+        t = asyncio.get_running_loop().create_task(coro)
+        self._bg.add(t)
+        t.add_done_callback(self._bg_done)
+        return t
 
     async def _play_uri(self, uri: str, *, shuffle: bool | None, action: str, offset: dict | None = None,
                         fallback_offset: dict | None = None, soloist_fallback: bool = True, **extra: Any) -> dict:
         """Play `uri` (a context, or a track alone) through the Web API, else Soloist `play` (context only, no offset)."""
         await self._spotify_play(uri, dry=True)
         await self.activity()
+        self.queue_feed.cancel()                  # play now / from here / queue jump supersedes tracks still waiting to be added
         await self._select_source("spotify")
         is_track = uri.startswith(("spotify:track:", "spotify:episode:"))
         kw: dict = {"uris": [uri]} if is_track else {"context_uri": uri}

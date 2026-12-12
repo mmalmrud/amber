@@ -70,6 +70,13 @@ async def ctrl(env, monkeypatch):
     c.spotify = Solo()
     c.browse = Hub()
     c.spotify_web = Web()
+    c.sleeps, c.notices = [], []
+
+    async def nosleep(t):                       # the feeder's pacing and 429 waits: recorded, not waited
+        c.sleeps.append(t)
+        await asyncio.sleep(0)
+    c.queue_feed._sleep = nosleep
+    c.queue_feed._notify = c.notices.append
     yield c
     c.spotify = None
     await c.writer.flush()
@@ -81,8 +88,8 @@ async def play(c, **a):
 
 async def drained(c):
     """Wait for the background queue worker (tracks after the first of an album/playlist add)."""
-    if c._queue_task is not None:
-        await c._queue_task
+    if c.queue_feed.task is not None:
+        await c.queue_feed.task
 
 
 async def test_now_plays_context_through_the_web_api(ctrl):
@@ -124,26 +131,26 @@ async def test_queue_falls_back_to_soloist_and_is_capped(ctrl):
         await play(ctrl, uri="spotify:track:t1", action="queue")
 
 
-async def test_queue_replies_after_the_first_track_and_keeps_the_order(ctrl):
+async def test_queue_replies_before_any_track_and_keeps_the_order(ctrl):
     gate = asyncio.Event()
     web = ctrl.spotify_web
     orig = web.queue
 
     async def slow(device, uri):
         await orig(device, uri)
-        if len(web.calls) == 2:                           # hold the worker after its first track
+        if len(web.calls) == 1:                           # hold the feeder on its first track
             await gate.wait()
     web.queue = slow
     r = await play(ctrl, uri="spotify:playlist:big", action="queue")
     assert r == {"action": "queue", "added": 50, "capped": True}
-    await asyncio.sleep(0)
-    assert len(web.calls) == 2                            # replied after one track; the worker is held on the second
+    await asyncio.sleep(0.01)
+    assert len(web.calls) == 1                            # replied before the feeder added anything, it is held on the first
     r = await play(ctrl, uri="spotify:track:t79", action="next")
     assert r == {"action": "next", "added": 1, "capped": False}   # queued behind the pending tracks, not before them
     gate.set()
     await drained(ctrl)
     assert [c[2] for c in web.calls] == [*TRACKS[:50], TRACKS[79]]
-    assert not ctrl._queue_busy and not ctrl._queue_pending
+    assert not ctrl.queue_feed.busy and not ctrl.queue_feed.pending
 
 
 async def test_queue_worker_drops_the_rest_when_soloist_goes_away(ctrl):
@@ -157,7 +164,7 @@ async def test_queue_worker_drops_the_rest_when_soloist_goes_away(ctrl):
     r = await play(ctrl, uri="spotify:album:al1", action="queue")
     assert r["added"] == 3
     await drained(ctrl)
-    assert len(sent) == 3 and not ctrl._queue_busy and not ctrl._queue_pending
+    assert len(sent) == 3 and not ctrl.queue_feed.busy and not ctrl.queue_feed.pending
 
 
 async def test_from_here_plays_context_with_offset(ctrl):
