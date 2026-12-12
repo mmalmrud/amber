@@ -244,7 +244,7 @@ def test_enable_creates_an_extra_output_and_disable_removes_it(opened):
     assert calls(pg) == [{"cmd": "set_extra", "name": "behringer_codec", "source": "mains", "device": CODEC, "channels": [0, 1]}]
     assert "[X] ON" in pg.inner_text("[data-key=enabled]") and pg.inner_text("[data-key=status] .v") == "ACTIVE"
     assert pg.inner_text("[data-key=bridge] .v") == "RUNNING"
-    assert "ENABLED" in pg.inner_text("#toast")
+    assert pg.locator("[data-row=notice]").count() == 0 and pg.inner_text("#toast") == ""
     pg.click("[data-key=enabled]")                                                    # off: a confirm first
     pg.wait_for_selector(".sheet")
     assert "TURN OFF BEHRINGER CODEC?" in pg.inner_text(".sheet .stitle")
@@ -289,12 +289,13 @@ def test_extra_page_signal_picker(opened):
     assert pg.evaluate("window.amberMock.settings.values.outputs.extra.rear.source") == "sub"
 
 
-def test_extra_page_error_is_toasted_and_reverted(opened):
+def test_extra_page_error_is_shown_inline_and_reverted(opened):
     pg = opened("mock=1&outputs=extra")
     dev(pg, CODEC)
     mock(pg, "m.handlers['outputs.set_extra'] = () => { throw new Error('boom'); };")
     pg.click(sec("rear", "trim_db") + " .arr[aria-label=increase]")
-    pg.wait_for_function("document.getElementById('toast').textContent.includes('ERR BOOM')")
+    pg.wait_for_function("document.querySelector('[data-row=notice]')?.textContent.includes('ERR BOOM')")
+    assert pg.inner_text("#toast") == ""
     pg.wait_for_function("document.querySelector('[data-out=rear] [data-key=trim_db] .v').textContent === '-3 dB'")
 
 
@@ -319,7 +320,21 @@ def test_enabling_a_missing_card_is_refused(opened):
     mock(pg, "delete v.outputs.extra.rear; m.pushSettings();")
     dev(pg, CODEC)
     pg.click("[data-key=enabled]")
-    assert "NOT CONNECTED" in pg.inner_text("#toast") and calls(pg) == []
+    assert "CARD NOT CONNECTED" in pg.inner_text("[data-row=notice]") and pg.inner_text("#toast") == "" and calls(pg) == []
+
+
+def test_enable_refusals_are_inline_and_clear_on_the_next_success(opened):
+    pg = opened("mock=1&outputs=extra")
+    mock(pg, "s.devices.push({ id: 'usb:1234:5678@usb1/1-3', name: 'New Card', card_id: 'New', channels: 2, rates: [48000], formats: ['S16_LE'], connected: true, role: 'extra', kind: 'usb', capture: false, outputs: [], bridge: null });"
+             " for (const n of ['a', 'b', 'c']) v.outputs.extra[n] = { device: '" + CODEC + "', channels: [0], trim_db: 0, delay_ms: 0, mute: false }; m.push(); m.pushSettings();")
+    dev(pg, "usb:1234:5678@usb1/1-3")
+    pg.click("[data-key=enabled]")
+    pg.wait_for_selector("[data-row=notice]")
+    assert pg.inner_text("[data-row=notice]") == "4 EXTRA OUTPUTS ALREADY" and calls(pg) == [] and pg.inner_text("#toast") == ""
+    mock(pg, "delete v.outputs.extra.a; delete v.outputs.extra.b; delete v.outputs.extra.c; delete v.outputs.extra.rear; m.pushSettings(); s.devices[3].channels = 2;")
+    pg.click("[data-key=enabled]")                                                     # a successful enable clears the line
+    pg.wait_for_selector("[data-out]")
+    assert pg.locator("[data-row=notice]").count() == 0
 
 
 def test_unknown_device_page(opened):

@@ -43,7 +43,6 @@ export const ratesText = rates => {
 const roleText = d => (d.kind === 'hdmi' ? 'HDMI' : d.role === 'primary' ? 'PRIMARY' : d.role === 'extra' ? 'EXTRA' : 'NEW');
 const dbText = v => (v > 0 ? '+' : '') + (Math.round(v * 100) / 100) + ' dB';
 const msText = v => (Math.round(v * 100) / 100) + ' ms';
-const fail = ctx => e => ctx.toast('ERR ' + String(e.message || e).toUpperCase().slice(0, 50));
 
 // Which channel lists can an output use on a device, without a channel another output on the same device already has?
 // `forName` is the output being edited (its own channels do not clash with themselves; its current value always stays selectable).
@@ -86,7 +85,7 @@ export const devStatus = d => (!d.connected ? 'NOT CONNECTED' : d.role === 'prim
 const devSig = d => [d.id, d.name, d.connected, d.role, d.kind, d.channels, d.rates, d.outputs, d.bridge && [d.bridge.state, d.bridge.reason]];
 
 export function createOutputs(ctx, route) {
-  let sheet = null, saved = 0, draft = null, addDev = null, listKeep = null, restoreList = false;
+  let notice = null, sheet = null, saved = 0, draft = null, addDev = null, listKeep = null, restoreList = false;
   // BACK (button or encoder; main.js asks `parent` only when going back): from a device page the list returns to where it was left
   const parent = sub => {
     if (sub === 'outputs') return null;
@@ -95,11 +94,14 @@ export function createOutputs(ctx, route) {
   };
   const api = { sig, build, back, leave, parent, sheetOpen: () => !!sheet };
 
+  // Refusals and errors show inline on the device page (a status line under ENABLED), never as a toast; cleared by the next action or on leaving.
+  const say = text => { notice = text; ctx.refresh(); };
+  const fail = e => say('ERR ' + String(e.message || e).toUpperCase().slice(0, 50));
   function sig() {
     if (sheet) return 'sheet';                                       // the sheet owns the screen: nothing underneath is rebuilt while it is open
     if (route.sub === 'out:+') return JSON.stringify(['add', addDev, (store.state?.devices || []).map(d => [d.id, d.connected, d.role, d.channels]), outputNames().map(n => [n, outputOf(n)?.device, outputOf(n)?.channels])]);
     // only what the screens show: a push that changes nothing visible (bridge counters, last_seen ...) rebuilds nothing
-    return JSON.stringify([route.sub, (store.state?.devices || []).map(devSig), store.get('outputs'), store.state?.output?.label, store.settings.values.outputs ? 1 : 0]);
+    return JSON.stringify([route.sub, notice, (store.state?.devices || []).map(devSig), store.get('outputs'), store.state?.output?.label, store.settings.values.outputs ? 1 : 0]);
   }
   function build(items) {
     if (!store.state) return h('div');
@@ -107,7 +109,7 @@ export function createOutputs(ctx, route) {
     if (route.sub.startsWith('dev:')) return deviceView(items, route.sub.slice(4));
     return listView(items);
   }
-  function leave() { if (sheet) { sheet.remove(); sheet = null; } draft = null; }
+  function leave() { notice = null; if (sheet) { sheet.remove(); sheet = null; } draft = null; }
   function back() {
     if (sheet) return close();
     ctx.go('sys', parent(route.sub));
@@ -157,10 +159,11 @@ export function createOutputs(ctx, route) {
   // One output: write `patch` into it. Fixed outputs: settings.set outputs.<name> (whole object). Extras: outputs.set_extra.
   function write(name, patch) {
     const cur = outputOf(name); if (!cur) return;
+    notice = null;
     const next = { ...cur, ...patch };
     if (FIXED_NAMES.includes(name)) return setValue('outputs.' + name, next);
     store.setLocal('outputs.extra.' + name, next);
-    ctx.cmd('outputs.set_extra', { name, ...patch }).catch(e => { store.setLocal('outputs.extra.' + name, cur); fail(ctx)(e); });
+    ctx.cmd('outputs.set_extra', { name, ...patch }).catch(e => { store.setLocal('outputs.extra.' + name, cur); fail(e); });
   }
   const numRow = (key, label, get, step, fmt) => {
     const row = h('div', { class: 'row', 'data-key': key }, h('span', { class: 'lbl' }, label),
@@ -211,13 +214,14 @@ export function createOutputs(ctx, route) {
     return h('div', { class: 'sec', 'data-out': name }, h('div', { class: 'lab' }, title), h('div', { class: 'stack' }, stack));
   }
   function enable(d) {
-    if (!d.connected) return ctx.toast('NOT CONNECTED · PLUG THE CARD IN');
+    notice = null;
+    if (!d.connected) return say('CARD NOT CONNECTED');
     const chs = channelOptions(d.id, [1, 2], '+', null)[0];
-    if (!chs) return ctx.toast('NO FREE CHANNELS ON THIS CARD');
-    if (Object.keys(extrasOf()).length >= MAX_EXTRA) return ctx.toast(`AT MOST ${MAX_EXTRA} EXTRA OUTPUTS`);
+    if (!chs) return say('NO FREE CHANNEL ON THIS CARD');
+    if (Object.keys(extrasOf()).length >= MAX_EXTRA) return say(`${MAX_EXTRA} EXTRA OUTPUTS ALREADY`);
     const base = slug(d.name) || 'extra'; let name = base, i = 1;
     while (extrasOf()[name] || FIXED_NAMES.includes(name)) name = base.slice(0, 14) + '_' + ++i;
-    ctx.cmd('outputs.set_extra', { name, source: 'mains', device: d.id, channels: chs }).then(() => ctx.toast('ENABLED ' + up(d.name))).catch(fail(ctx));
+    ctx.cmd('outputs.set_extra', { name, source: 'mains', device: d.id, channels: chs }).catch(fail);
   }
   function deviceView(items, id) {
     const d = devById(id);
@@ -244,7 +248,8 @@ export function createOutputs(ctx, route) {
     const note = warn || (d.role === 'primary' ? 'MAINS, SUB, HEADPHONES AND VU SIT ON FIXED CHANNELS · LABELLED ON THE ENCLOSURE · TRIM, DELAY AND MUTE ARE PER OUTPUT'
       : extraCard ? (names.length ? 'EACH OUTPUT CARRIES A COPY OF MAINS, SUB OR HEADPHONES · EQ, VOLUME AND GATING ARE SHARED · TRIM, DELAY AND MUTE ARE PER OUTPUT' : 'TURN IT ON TO USE THIS CARD AS AN EXTRA OUTPUT · A COPY OF MAINS, SUB OR HEADPHONES')
         : 'THIS DEVICE CANNOT BE USED AS AN OUTPUT');
-    return h('div', { class: 'outs osub scroll', 'data-devpage': d.id }, head, h('div', { class: 'stack' }, top), ...secs, addBtn ? h('div', { class: 'gap' }, addBtn) : null,
+    const nt = notice ? h('div', { class: 'note bad', 'data-row': 'notice' }, notice) : null;
+    return h('div', { class: 'outs osub scroll', 'data-devpage': d.id }, head, h('div', { class: 'stack' }, top), nt, ...secs, addBtn ? h('div', { class: 'gap' }, addBtn) : null,
       h('div', { class: 'note' + (warn ? ' bad' : ''), 'data-row': 'note' }, note));
   }
 
@@ -267,8 +272,8 @@ export function createOutputs(ctx, route) {
     const go = async () => {
       try {
         for (const name of names) await ctx.cmd('outputs.remove_extra', { name });
-        sheet?.remove(); sheet = null; ctx.toast('REMOVED ' + names.map(up).join(', ')); ctx.refresh();
-      } catch (e) { close(); fail(ctx)(e); }
+        sheet?.remove(); sheet = null; notice = null; ctx.refresh();
+      } catch (e) { close(); fail(e); }
     };
     const cancel = h('button', { class: 'btn big sbtn', 'data-act': 'cancel-remove', onclick: close }, 'CANCEL'), ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'confirm-remove', onclick: go }, 'REMOVE');
     const box = h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, /^TURN OFF/.test(title) ? title + '?' : `REMOVE ${title}?`)),
@@ -310,7 +315,7 @@ export function createOutputs(ctx, route) {
       try {
         const name = norm(input.value);
         await ctx.cmd('outputs.set_extra', { name, source: draft.source, device: draft.device, channels: draft.channels });
-        input.blur(); draft = null; ctx.toast('ADDED ' + up(name)); ctx.go('sys', addDev ? 'dev:' + addDev : 'outputs');
+        input.blur(); draft = null; ctx.go('sys', addDev ? 'dev:' + addDev : 'outputs');
       } catch (e) { msg.textContent = 'ERR ' + String(e.message || e).toUpperCase().slice(0, 60); msg.classList.add('bad'); }
     };
     const cancelAdd = () => { input.blur(); draft = null; ctx.go('sys', addDev ? 'dev:' + addDev : 'outputs'); };
