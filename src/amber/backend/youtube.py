@@ -271,7 +271,6 @@ class YoutubeService:
         self.on_stop: Callable[[], Awaitable] | None = None   # STOP in the bar: quit mpv and go home
         self.on_gone: Callable[[], Awaitable] | None = None   # mpv's window disappeared (exit, crash, stop, end of video): refocus the shell
         self.gone_delay = 0.4                                  # a video -> video change may unmap the window for a moment
-        self.on_error: Callable[[str], Any] | None = None     # a toast for the user (the controller's)
         self.watch_s, self.stall_s = 1.0, STALL_S
         self.error: str | None = None                          # STREAM STALLED after the retries; cleared by the next play, transport or progress
         self._last_adv = 0.0                                   # clock of the last time-pos change or unpause: stall detection
@@ -610,8 +609,6 @@ class YoutubeService:
             log.warning("stream of %s stalled for good after %d reloads", vid, n)
             self.error, self._stall_pos = STALL_TEXT, self._good.get(vid, self._pos)
             self.on_change()
-            if self.on_error is not None:
-                self.on_error(STALL_TEXT)
             return
         self._retries[vid] = n + 1
         log.warning("stream of %s stalled at %.0f s: reload %d of %d", vid, self._good.get(vid, self._pos), n + 1, STALL_RETRIES)

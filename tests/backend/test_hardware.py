@@ -186,8 +186,8 @@ async def ctrl(env, tree):
     await c.writer.flush()
 
 
-def toasts(c):
-    return [m["data"]["text"] for m in c.client.ws.sent if m.get("type") == "event" and m["name"] == "toast"]
+def notices(c):
+    return [m["data"]["text"] for m in c.client.ws.sent if m.get("type") == "event" and m["name"] == "notice"]
 
 
 async def settle(c):
@@ -222,13 +222,13 @@ async def test_new_usb_card_is_registered_as_unassigned_extra(ctrl, tree):
     assert reg["role"] == "extra" and reg["last_seen"] == "2027-01-15T08:00:00Z"
     assert "alsa:vc4hdmi0" not in ctrl.cfg["devices"]
     assert ctrl.cfg["outputs"] == settings.load_defaults()["outputs"]        # no auto-routing
-    assert toasts(ctrl) == []                                               # first scan: no toast
+    assert notices(ctrl) == []                                               # first scan: no notice
     await ctrl.flush_settings()
     assert "usb:08bb:2902@usb1/1-2" in json.loads(paths.SETTINGS.read_text())["values"]["devices"]
 
 
 @pytest.mark.asyncio
-async def test_disconnect_of_a_routed_device_toasts_and_keeps_the_chain(ctrl, tree):
+async def test_disconnect_of_a_routed_device_notifies_and_keeps_the_chain(ctrl, tree):
     codec(tree)
     await ctrl.devices.rescan()
     await settle(ctrl)
@@ -239,7 +239,7 @@ async def test_disconnect_of_a_routed_device_toasts_and_keeps_the_chain(ctrl, tr
     tree.unplug(2)
     await ctrl.devices.rescan()
     await settle(ctrl)
-    assert toasts(ctrl) == ["USB AUDIO CODEC DISCONNECTED"]
+    assert notices(ctrl) == ["USB AUDIO CODEC DISCONNECTED"]
     d = {d["id"]: d for d in ctrl.snapshot()["devices"]}[cid]
     assert d["connected"] is False and d["outputs"] == ["extra1"] and d["name"] == "USB Audio CODEC"
     assert ctrl.cfg["outputs"]["extra"]["extra1"]["device"] == cid and ctrl.cfg["devices"][cid]["last_seen"] == "2027-01-15T08:00:00Z"
@@ -247,7 +247,7 @@ async def test_disconnect_of_a_routed_device_toasts_and_keeps_the_chain(ctrl, tr
     codec(tree)
     await ctrl.devices.rescan()
     await settle(ctrl)
-    assert toasts(ctrl)[-1] == "USB AUDIO CODEC CONNECTED"
+    assert notices(ctrl)[-1] == "USB AUDIO CODEC CONNECTED"
 
 
 @pytest.mark.asyncio
@@ -257,7 +257,7 @@ async def test_unrouted_device_disconnect_is_silent(ctrl, tree):
     tree.unplug(2)
     await ctrl.devices.rescan()
     await settle(ctrl)
-    assert toasts(ctrl) == []
+    assert notices(ctrl) == []
     assert [d["connected"] for d in ctrl.snapshot()["devices"] if d["id"].startswith("usb:")] == [False]
 
 
@@ -398,7 +398,7 @@ async def test_unplug_mid_play_keeps_the_main_config_stops_the_bridge_and_revert
     tree.unplug(2)
     await bctrl.devices.rescan()
     await settle(bctrl)
-    assert toasts(bctrl) == ["USB AUDIO CODEC DISCONNECTED"]
+    assert notices(bctrl) == ["USB AUDIO CODEC DISCONNECTED"]
     assert bctrl._applied == applied and bctrl._active == {CID}        # mains untouched, the leg just has no reader
     assert calls(bctrl)[-1] == ("stop", CUNIT) and ("stop", PUNIT) not in calls(bctrl)      # only the card's bridge went
     assert {d["id"]: d for d in bctrl.snapshot()["devices"]}[CID]["bridge"]["state"] == "stopped"

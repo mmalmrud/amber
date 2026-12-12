@@ -73,7 +73,7 @@ def test_nas_entry_is_greyed_and_does_nothing(page):
     nas.click()
     page.wait_for_timeout(150)
     assert page.locator(".src").count() == 1 and page.locator(".brow").count() == 0
-    assert "NAS NOT CONFIGURED" in page.inner_text("#toast")
+    assert "NAS NOT CONFIGURED" in page.inner_text("#note")
     assert page.evaluate("window.amberMock.state.now.source") == "nas"          # the source was not changed either
     assert page.errors == []
 
@@ -124,7 +124,7 @@ def test_track_tap_opens_action_sheet_with_source_actions(page):
     page.get_by_text("ADD TO QUEUE").click()
     page.wait_for_selector(".sheet", state="detached")
     assert plays(page)[-1] == {"uri": "spotify:track:t2", "action": "queue"}
-    assert "ADDED TO QUEUE" in page.inner_text("#toast")
+    assert "ADDED TO QUEUE" in page.inner_text("#note")
     page.locator(".brow.br-t").nth(4).click()
     page.get_by_text("PLAY FROM HERE").click()
     assert plays(page)[-1] == {"path": "spotify:playlist:chill", "action": "from_here", "from_item_id": "spotify:track:t4", "index": 4}
@@ -144,7 +144,7 @@ def test_long_press_on_album_row_opens_sheet_and_tap_does_not(page):
     assert page.locator(".sbtn").all_inner_texts() == ["PLAY NOW", "SHUFFLE", "PLAY NEXT", "ADD TO QUEUE"]
     page.get_by_text("ADD TO QUEUE").click()
     assert plays(page)[-1] == {"uri": "spotify:album:al0", "action": "queue"}
-    assert "ADDED 9 TRACKS" in page.inner_text("#toast")
+    assert "ADDED 9 TRACKS" in page.inner_text("#note")
     assert page.locator(".bdetail").count() == 0                           # the long-press did not also drill in
     page.locator(".brow", has_text="Chill").first.click(position={"x": 100, "y": 30})   # a short tap on a browsable row drills in
     page.wait_for_selector(".bdetail")
@@ -163,7 +163,7 @@ def test_playlist_queue_cap_message(page):
     page.wait_for_timeout(650)
     page.mouse.up()
     page.get_by_text("PLAY NEXT").click()
-    assert "FIRST 50" in page.inner_text("#toast")
+    assert "FIRST 50" in page.inner_text("#note")
 
 
 def focused(pg, selector):
@@ -212,7 +212,7 @@ def test_search_debounce_groups_more_and_recent_queries(page):
     assert "TYPE TO SEARCH" in page.inner_text(".blist")
     assert page.locator(".stog.d").inner_text() == "NAS"
     page.locator(".stog.d").click()
-    assert page.locator(".stog.on").inner_text() == "SPOTIFY" and "NOT CONFIGURED" in page.inner_text("#toast")
+    assert page.locator(".stog.on").inner_text() == "SPOTIFY" and "NOT CONFIGURED" in page.inner_text("#note")
     page.click(".sfield")
     page.keyboard.type("miles", delay=40)                                  # typing must not trigger back/home keys
     page.wait_for_timeout(250)

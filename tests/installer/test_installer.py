@@ -318,6 +318,16 @@ def test_second_install_does_not_regenerate_or_restart_camilladsp(env, capsys):
     assert not [c for c in env.runner.log[mark:] if c[:2] == ["systemctl", "restart"] and c[-1] == "camilladsp.service"]
 
 
+def test_runtime_only_setting_change_does_not_regenerate(env, capsys):
+    env.settings.last_seen = "2026-12-12T04:41:07Z"
+    run(env.make(), capsys)
+    env.settings.last_seen = "2026-12-12T09:00:00Z"    # the backend stamped the device again between installs
+    mark, calls = len(env.runner.log), env.gen.calls
+    rc, out = run(env.make(), capsys)
+    assert rc == 0 and "generated" not in out and env.gen.calls == calls     # the generator is not even run
+    assert not [c for c in env.runner.log[mark:] if c[:2] == ["systemctl", "restart"] and c[-1] == "camilladsp.service"]
+
+
 def test_changed_settings_regenerate_camilladsp_configs(env, capsys):
     run(env.make(), capsys)
     env.settings.test_output = True                    # changes settings.effective()

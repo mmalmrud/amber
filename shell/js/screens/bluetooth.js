@@ -22,7 +22,7 @@ export function btStatus(s) {
 export function createBluetooth(ctx) {
   let root = null, items = null, sheet = null, statusEl = null, pairBtn = null, timer = 0;
   const api = { build, update, sig, back, sheetOpen: () => !!sheet };
-  const fail = e => ctx.toast('ERR ' + String(e.message || e).toUpperCase().slice(0, 50));
+  const fail = e => ctx.note('ERR ' + String(e.message || e).toUpperCase().slice(0, 50));
 
   // everything that changes the layout; the countdown is not in it
   function sig() {
@@ -37,7 +37,7 @@ export function createBluetooth(ctx) {
 
   function togglePair() {
     const b = store.state?.bluetooth;
-    if (!b?.available) return ctx.toast('BLUETOOTH NOT AVAILABLE');
+    if (!b?.available) return ctx.note('BLUETOOTH NOT AVAILABLE');
     if (b.pairing?.active) ctx.cmd('bt.pair_cancel').catch(fail);
     else ctx.cmd('bt.pair_start').catch(fail);
   }
@@ -83,7 +83,7 @@ export function createBluetooth(ctx) {
   function confirmForget(d) {
     if (sheet) return;
     const idx = focus.index(), its = [];
-    const ok = async () => { closeSheet(); try { await ctx.cmd('bt.forget', { addr: d.addr }); ctx.toast('FORGOTTEN'); } catch (e) { fail(e); } };
+    const ok = async () => { closeSheet(); try { await ctx.cmd('bt.forget', { addr: d.addr }); } catch (e) { fail(e); } };
     const cancel = () => closeSheet();
     const b1 = h('button', { class: 'btn big sbtn', onclick: cancel }, 'CANCEL'), b2 = h('button', { class: 'btn big sbtn btok', onclick: ok }, 'FORGET');
     its.push({ el: b1, kind: 'press', activate: cancel }, { el: b2, kind: 'press', activate: ok });

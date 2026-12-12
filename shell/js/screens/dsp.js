@@ -27,7 +27,7 @@ function eqBands(items, ui) {
 const NAME_MAX = 16, NAME_OK = /^[A-Z0-9][A-Z0-9 .+_-]*$/;                  // same rules as settings.normalize_preset_name
 const normName = v => String(v).trim().replace(/ +/g, ' ').toUpperCase();
 const ago = t => { const s = Math.max(0, Math.floor(Date.now() / 1000 - t)); return s < 60 ? s + 'S' : s < 3600 ? Math.floor(s / 60) + 'M' : Math.floor(s / 3600) + 'H'; };
-const fail = ctx => e => ctx.toast('ERR ' + String(e.message || e).toUpperCase().slice(0, 50));
+const fail = ctx => e => ctx.note('ERR ' + String(e.message || e).toUpperCase().slice(0, 50));
 
 function presetRow(ctx, items) {
   const cur = store.state.dsp.preset, list = Object.keys(store.get('dsp.presets') || {});
@@ -59,7 +59,7 @@ function mainView(ctx, items, ui, sheets) {
   const s = store.state, d = s.dsp;
   const bypass = () => ctx.cmd('dsp.bypass', { on: !store.state.dsp.bypass }).catch(fail(ctx));
   const mine = (d.user_presets || []).includes(d.preset);
-  const del = () => (mine ? sheets.del(d.preset) : ctx.toast(d.preset === 'custom' ? 'NOTHING TO DELETE' : 'BUILT-IN PRESETS STAY'));
+  const del = () => (mine ? sheets.del(d.preset) : ctx.note(d.preset === 'custom' ? 'NOTHING TO DELETE' : 'BUILT-IN PRESETS STAY'));
   const bBtn = h('button', { class: 'btn big' + (d.bypass ? '' : ' on'), 'data-act': 'bypass', onclick: bypass }, d.bypass ? 'BYPASS' : 'DSP ON');
   const saveBtn = h('button', { class: 'btn big', 'data-act': 'save', onclick: () => sheets.save() }, 'SAVE AS');
   const delBtn = h('button', { class: 'btn big' + (mine ? '' : ' dis'), 'data-act': 'delete', onclick: del }, 'DELETE');
@@ -72,7 +72,7 @@ function mainView(ctx, items, ui, sheets) {
   const right = h('div', { class: 'right stack' }, toneRows);
   right.append(clipRow(ctx, items, d));
   const goXo = () => ctx.go('dsp', 'crossover'), off = s.output.mode === 'sub_off';
-  const xo = h('button', { class: 'row pad' + (off ? ' inactive' : ''), 'data-row': 'crossover', onclick: off ? () => ctx.toast('NO SUB IN STEREO MODE') : goXo },
+  const xo = h('button', { class: 'row pad' + (off ? ' inactive' : ''), 'data-row': 'crossover', onclick: off ? () => ctx.note('NO SUB IN STEREO MODE') : goXo },
     h('span', {}, 'CROSSOVER / SUB'), off ? h('span', { class: 'd' }, 'N/A: STEREO') : h('span', {}, '>'));   // no sub output in stereo mode: shown, not reachable, with the reason
   if (!off) items.push({ el: xo, kind: 'press', activate: goXo });
   right.append(xo);
@@ -172,7 +172,7 @@ export function createDsp(ctx, route, ui) {
     };
     const save = async () => {
       const p = problem(); if (p) { msg.textContent = p; msg.classList.add('bad'); return; }
-      try { const r = await ctx.cmd('dsp.preset_save', { name: normName(input.value) }); input.blur(); close(); ctx.toast((r?.replaced ? 'REPLACED ' : 'SAVED ') + (r?.name || '')); }
+      try { const r = await ctx.cmd('dsp.preset_save', { name: normName(input.value) }); input.blur(); close(); }
       catch (e) { msg.textContent = 'ERR ' + String(e.message || e).toUpperCase().slice(0, 60); msg.classList.add('bad'); }
     };
     ok.onclick = save;
@@ -186,7 +186,7 @@ export function createDsp(ctx, route, ui) {
 
   function deleteSheet(name) {
     if (sheet) return;
-    const go = async () => { try { await ctx.cmd('dsp.preset_delete', { name }); close(); ctx.toast('DELETED ' + String(name).toUpperCase()); } catch (e) { close(); fail(ctx)(e); } };
+    const go = async () => { try { await ctx.cmd('dsp.preset_delete', { name }); close(); } catch (e) { close(); fail(ctx)(e); } };
     const cancel = h('button', { class: 'btn big sbtn', onclick: close }, 'CANCEL'), ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'confirm-delete', onclick: go }, 'DELETE');
     const box = h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, `DELETE ${String(name).toUpperCase()}?`)), h('div', { class: 'sgrid' }, cancel, ok));
     mount(box, 0, [{ el: cancel, kind: 'press', activate: close }, { el: ok, kind: 'press', activate: go }]);

@@ -244,7 +244,7 @@ def test_enable_creates_an_extra_output_and_disable_removes_it(opened):
     assert calls(pg) == [{"cmd": "set_extra", "name": "behringer_codec", "source": "mains", "device": CODEC, "channels": [0, 1]}]
     assert "[X] ON" in pg.inner_text("[data-key=enabled]") and pg.inner_text("[data-key=status] .v") == "ACTIVE"
     assert pg.inner_text("[data-key=bridge] .v") == "RUNNING"
-    assert pg.locator("[data-row=notice]").count() == 0 and pg.inner_text("#toast") == ""
+    assert pg.locator("[data-row=notice]").count() == 0 and pg.evaluate("document.getElementById('note').textContent") == ""
     pg.click("[data-key=enabled]")                                                    # off: a confirm first
     pg.wait_for_selector(".sheet")
     assert "TURN OFF BEHRINGER CODEC?" in pg.inner_text(".sheet .stitle")
@@ -295,7 +295,7 @@ def test_extra_page_error_is_shown_inline_and_reverted(opened):
     mock(pg, "m.handlers['outputs.set_extra'] = () => { throw new Error('boom'); };")
     pg.click(sec("rear", "trim_db") + " .arr[aria-label=increase]")
     pg.wait_for_function("document.querySelector('[data-row=notice]')?.textContent.includes('ERR BOOM')")
-    assert pg.inner_text("#toast") == ""
+    assert pg.evaluate("document.getElementById('note').textContent") == ""
     pg.wait_for_function("document.querySelector('[data-out=rear] [data-key=trim_db] .v').textContent === '-3 dB'")
 
 
@@ -320,7 +320,7 @@ def test_enabling_a_missing_card_is_refused(opened):
     mock(pg, "delete v.outputs.extra.rear; m.pushSettings();")
     dev(pg, CODEC)
     pg.click("[data-key=enabled]")
-    assert "CARD NOT CONNECTED" in pg.inner_text("[data-row=notice]") and pg.inner_text("#toast") == "" and calls(pg) == []
+    assert "CARD NOT CONNECTED" in pg.inner_text("[data-row=notice]") and pg.evaluate("document.getElementById('note').textContent") == "" and calls(pg) == []
 
 
 def test_enable_refusals_are_inline_and_clear_on_the_next_success(opened):
@@ -330,7 +330,7 @@ def test_enable_refusals_are_inline_and_clear_on_the_next_success(opened):
     dev(pg, "usb:1234:5678@usb1/1-3")
     pg.click("[data-key=enabled]")
     pg.wait_for_selector("[data-row=notice]")
-    assert pg.inner_text("[data-row=notice]") == "4 EXTRA OUTPUTS ALREADY" and calls(pg) == [] and pg.inner_text("#toast") == ""
+    assert pg.inner_text("[data-row=notice]") == "4 EXTRA OUTPUTS ALREADY" and calls(pg) == [] and pg.evaluate("document.getElementById('note').textContent") == ""
     mock(pg, "delete v.outputs.extra.a; delete v.outputs.extra.b; delete v.outputs.extra.c; delete v.outputs.extra.rear; m.pushSettings(); s.devices[3].channels = 2;")
     pg.click("[data-key=enabled]")                                                     # a successful enable clears the line
     pg.wait_for_selector("[data-out]")

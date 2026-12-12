@@ -36,14 +36,14 @@ export function createBrowse(ctx) {
   const frame = o => ({ id: String(++serial), items: [], sections: null, header: null, next: null, loading: false, error: null, signin: false,
     loaded: false, scroll: 0, idx: 0, ...o });
   const signedIn = () => store.state?.spotify?.signed_in;
-  const toast = t => ctx.toast(t);
+  const say = t => ctx.note(t);
 
   // ------------------------------------------------------------------ navigation
   function show(f) { cur = f; ctx.go('browse', f.id); }
   function leave() { if (cur && list) { cur.scroll = list.scrollTop; cur.idx = focus.index(); } closeSheet(true); }
   function openRoot(source = 'spotify') {
     const caps = CAPS[source];
-    if (!caps?.ready) return toast(`${(caps?.name || source).toUpperCase()} NOT CONFIGURED`);
+    if (!caps?.ready) return say(`${(caps?.name || source).toUpperCase()} NOT CONFIGURED`);
     if (stack.length && (stack[0].source || srcOf(stack[0].path)) === source) return show(stack.at(-1));          // resume where we left
     // YOUTUBE has no library to browse: its root is the search
     stack = [caps.search ? frame({ kind: 'search', source, q: '', groups: null, recent: [], label: 'SEARCH' }) : frame({ kind: 'page', path: caps.root, label: caps.name, rev: revGet(caps.root) })];
@@ -94,7 +94,7 @@ export function createBrowse(ctx) {
       const tog = ['spotify', 'nas', 'youtube'].map(s => {
         const ok = CAPS[s].ready;
         return h('button', { class: 'btn stog' + (cur.source === s ? ' on' : '') + (ok ? '' : ' d'), 'data-source': s,
-          onclick: () => (ok ? (cur.source = s, runSearch(cur.q, true), head2()) : toast(`${CAPS[s].name} NOT CONFIGURED`)) }, CAPS[s].name);
+          onclick: () => (ok ? (cur.source = s, runSearch(cur.q, true), head2()) : say(`${CAPS[s].name} NOT CONFIGURED`)) }, CAPS[s].name);
       });
       head = h('div', { class: 'bhead' }, back, input, h('div', { class: 'stoggle' }, tog));
       if (!cur.q && !cur.recentLoaded) loadRecent();
@@ -135,7 +135,7 @@ export function createBrowse(ctx) {
     } finally {
       f.loading = false;
       if (f.rev && f.next != null && !f.error) {                        // REVERSE needs the whole list: keep loading pages (capped)
-        if (f.items.length >= MAX_REVERSE) { f.rev = false; revSet(f.path, false); if (f === cur) toast('LIST TOO LONG TO REVERSE'); }
+        if (f.items.length >= MAX_REVERSE) { f.rev = false; revSet(f.path, false); if (f === cur) say('LIST TOO LONG TO REVERSE'); }
         else queueMicrotask(() => load(f, true));
       }
       if (f === cur) { if (crumbEl && f.title) crumbEl.textContent = crumbText(); renderBody(); }
@@ -170,7 +170,7 @@ export function createBrowse(ctx) {
     try {
       const p = await ctx.cmd('browse.search', { q: f.q.trim(), source: f.source, types: [g.type], offset: g.offset });
       g.items.push(...(p.items || [])); g.offset = p.next_offset ?? g.offset; g.more = p.next_offset != null && (p.items || []).length > 0;
-    } catch (e) { toast('ERR ' + (e.message || e)); } finally { g.loading = false; if (f === cur) renderBody(); }
+    } catch (e) { say('ERR ' + (e.message || e)); } finally { g.loading = false; if (f === cur) renderBody(); }
   }
   // Last 8 queries: the backend keeps them (state.json); localStorage is the fallback.
   async function loadRecent() {
@@ -209,7 +209,7 @@ export function createBrowse(ctx) {
 
   // one 72 px list row
   function rowEl(item, f, index) {
-    const act = () => (item.browsable ? open(item) : item.unplayable ? toast('NOT PLAYABLE') : openSheet(item, f, index));
+    const act = () => (item.browsable ? open(item) : item.unplayable ? say('NOT PLAYABLE') : openSheet(item, f, index));
     const el = h('div', { class: 'brow' + (item.browsable ? ' br-b' : ' br-t') + (item.unplayable ? ' dim' : ''), role: 'button', 'data-uri': item.uri },
       cover(item.image, 56),
       h('div', { class: 'tx' }, h('div', { class: 'nm' }, item.name || ' '), h('div', { class: 'sb d' }, item.subtitle || ' ')),
@@ -239,11 +239,11 @@ export function createBrowse(ctx) {
   function status(f, empty, banner) {
     const out = [];
     if (f.reauth && !f.signin && !banner) {
-      const go = () => ctx.cmd('spotify.login').catch(e => toast('ERR ' + e.message));
+      const go = () => ctx.cmd('spotify.login').catch(e => say('ERR ' + e.message));
       out.push(pressRow('reauth', 'SIGN IN AGAIN (NEW PERMISSION)', go));
     }
     if (f.signin) {
-      const go = () => ctx.cmd('spotify.login').catch(e => toast('ERR ' + e.message));
+      const go = () => ctx.cmd('spotify.login').catch(e => say('ERR ' + e.message));
       const what = authState() === 'expired' ? 'SPOTIFY SESSION EXPIRED' : 'NOT SIGNED IN';
       out.push(h('div', { class: 'bcenter' }, h('div', {}, what), h('button', { class: 'btn big signin', onclick: go }, 'SIGN IN TO SPOTIFY')));
       focusItems.push({ el: out.at(-1).querySelector('button'), kind: 'press', activate: go });
@@ -353,7 +353,7 @@ export function createBrowse(ctx) {
     return a;
   }
   function needReauth() {                                          // only when a player action needed the new permission
-    toast('SIGN IN AGAIN (NEW PERMISSION)');
+    say('SIGN IN AGAIN (NEW PERMISSION)');
     if (cur) { cur.reauth = true; if (!sheet) renderBody(); }
   }
   async function runAction(act) {
@@ -363,14 +363,13 @@ export function createBrowse(ctx) {
       const a = act.args.action;
       if (a === 'next' || a === 'queue') {
         if (r.needs_reauth) needReauth();
-        ctx.toast(r.capped ? `ADDED FIRST ${r.added} TRACKS ONLY` : r.added > 1 ? `ADDED ${r.added} TRACKS TO QUEUE` : a === 'next' ? 'PLAYING NEXT' : 'ADDED TO QUEUE',
-          { label: 'VIEW QUEUE', fn: () => ctx.openQueue() });
+        ctx.note(r.capped ? `ADDED FIRST ${r.added} TRACKS ONLY` : r.added > 1 ? `ADDED ${r.added} TRACKS TO QUEUE` : a === 'next' ? 'PLAYING NEXT' : 'ADDED TO QUEUE');
       } else {
         if (r.needs_reauth) needReauth();
-        toast(r.mode === 'alone' && a === 'from_here' ? 'PLAYING THE TRACK ALONE' : 'PLAYING');
+        if (r.mode === 'alone' && a === 'from_here') say('PLAYING THE TRACK ALONE');
         if (act.go) { cur.idx = focus.index(); ctx.go('now'); }
       }
-    } catch (e) { toast('ERR ' + String(e.message || e).slice(0, 50)); }
+    } catch (e) { say('ERR ' + String(e.message || e).slice(0, 50)); }
   }
   function openSheet(item, f, index) {
     if (sheet) return;

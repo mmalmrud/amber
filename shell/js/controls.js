@@ -8,7 +8,7 @@ export const bindControls = c => { ctl = c; };
 
 export function setValue(key, value) {
   store.setLocal(key, value);
-  return ctl.cmd('settings.set', { key, value }).then(level => { noteApply(level); return level; }, e => { ctl.toast?.('ERR ' + e.message); });
+  return ctl.cmd('settings.set', { key, value }).then(level => { noteApply(level); return level; }, e => { ctl.note?.('ERR ' + e.message); });
 }
 
 // ---- RESTART NEEDED / REBOOT NEEDED: a setting with apply restart|reboot takes effect only after that. The banner stays (bottom of the
@@ -34,7 +34,7 @@ let confirmEl = null;
 function closeConfirm() { if (!confirmEl) return; const c = confirmEl; confirmEl = null; c.el.remove(); ctl.refresh?.(); focus.setIndex(c.idx); ctl.syncInput?.(); }
 function confirmApply(lv, word) {
   if (confirmEl) return;
-  const run = () => { closeConfirm(); bar?.remove(); bar = null; needed = null; ctl.cmd('system.' + lv).catch(e => ctl.toast?.('ERR ' + e.message)); };
+  const run = () => { closeConfirm(); bar?.remove(); bar = null; needed = null; ctl.cmd('system.' + lv).catch(e => ctl.note?.('ERR ' + e.message)); };
   const cancel = h('button', { class: 'btn big sbtn', 'data-act': 'apply-cancel', onclick: closeConfirm }, 'CANCEL');
   const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'apply-confirm', onclick: run }, word);
   const el = h('div', { class: 'sheetwrap', 'data-sheet': 'apply' }, h('div', { class: 'scrim', onclick: closeConfirm }),
@@ -65,7 +65,7 @@ export function editText(key) {
   const save = async () => {
     const p = textProblem(sc, input.value); if (p) { msg.textContent = p; msg.classList.add('bad'); return; }
     const v = input.value.trim();
-    try { await ctl.cmd('settings.set', { key, value: v }); store.setLocal(key, v); input.blur(); closeTextSheet(); noteApply(sc.apply); ctl.toast?.('SAVED'); }
+    try { await ctl.cmd('settings.set', { key, value: v }); store.setLocal(key, v); input.blur(); closeTextSheet(); noteApply(sc.apply); }
     catch (e) { msg.textContent = 'ERR ' + String(e.message || e).toUpperCase().slice(0, 60); msg.classList.add('bad'); }
   };
   ok.onclick = save;

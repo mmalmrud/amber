@@ -163,7 +163,7 @@ Server -> client:
   (throttled to <= 10/s; position is interpolated client-side from `position` + `updated_at`).
 - `{"type":"settings","data":{"schema":{...},"values":{...}}}` on connect and after any change.
 - `{"type":"event","name":"...","data":{...}}` transient events:
-  `volume` (overlay), `wake`, `sleep`, `dim`, `undim`, `toast` `{text}`, `home`,
+  `volume` (overlay), `wake`, `sleep`, `dim`, `undim`, `notice` `{text}` (a short global message for the top bar; there are no toasts), `home`,
   `encoder` `{delta}` (only forwarded when the shell has "grabbed" the encoder, see `input.grab`),
   `encoder_push`, `encoder_long`.
 - `{"type":"queue","data":Queue}` the queue of one source changed (S4; see "Queue screen"); sent to every client, not part of the state
@@ -225,7 +225,7 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
 | `osk.show` / `osk.hide` / `osk.toggle` | | on-screen keyboard (squeekboard) |
 | `system.poweroff` | `{confirm:true}` | mute, stop, `systemctl poweroff` |
 | `system.reboot` | | same steps as poweroff, then `systemctl reboot` (login1, polkit rule `50-amber-power.rules`); the shell asks first (SYS > UPDATE > REBOOT) |
-| `system.restart` | | reply and toast first, then (0.5 s later) the backend stops itself with SIGTERM; `amber-backend.service` has `Restart=always`, so systemd brings it back (a plain `on-failure` would not restart a clean exit). The shell reconnects |
+| `system.restart` | | reply first, then (0.5 s later) the backend stops itself with SIGTERM; `amber-backend.service` has `Restart=always`, so systemd brings it back (a plain `on-failure` would not restart a clean exit). The shell reconnects |
 | `rc.start` | | enter the room-correction wizard at SETUP (also REDO); starts the mic level meter |
 | `rc.next` | | SETUP -> first sweep; MOVE MIC -> the next position's sweep. Refused while other audio plays, muted, headphones in, standby, no capture device |
 | `rc.measure` | `{position?}` | (re)measure one position (after an error, an outlier, or from the result screen) |
@@ -344,7 +344,7 @@ rates, formats union; capture flag) and `/sys/class/sound/cardN/device/..` (idVe
 3 s, and at once when a netlink uevent socket (udev group, no root) sees a `sound`/`usb` event; pyudev was not added (same trigger without a new
 dependency; without the socket the rescan alone works). The Loopback card is ignored, HDMI is listed with `kind: hdmi`. The controller (`on_devices`)
 registers every new USB card as an unassigned `extra` (no auto-routing), updates name/card_id/capabilities of extras, stamps `last_seen`, and emits
-the snapshot. If a device that has outputs routed (or the primary) disappears: toast `<NAME> DISCONNECTED` (`... CONNECTED` on return), `connected`
+the snapshot. If a device that has outputs routed (or the primary) disappears: notice `<NAME> DISCONNECTED` (`... CONNECTED` on return), `connected`
 false; what else happens is in "Output bridges". The OUTPUTS screen is in the shell section ("SYS > OUTPUTS"); main-playback error handling for a vanished primary and LINE IN are later steps.
 
 ### Output bridges (extra USB cards)
@@ -389,7 +389,7 @@ else the lowest rate above it, `capture_samplerate` = main rate), TPDF dither (`
 - Further changes of the active set reopen the legs, so all bridges restart behind the new main config. Trim, delay and mute changes are filter
   parameters, applied in place (10 to 30 ms) without touching any bridge.
 - A card unplugged: the hot-plug scan stops ITS bridge. While audio plays the main config stays as it is (the leg has no reader, the primary and the
-  other bridges run on, the toast `<NAME> DISCONNECTED` already exists); at the next idle moment (`tick`) the block is dropped. Replug: the bridge starts.
+  other bridges run on, the notice `<NAME> DISCONNECTED` already exists); at the next idle moment (`tick`) the block is dropped. Replug: the bridge starts.
 - A bridge that is active but `inactive`/`stalled` for 3 polls (15 s), or underruns 3 times within 60 s (a runaway resampler ratio, seen once), is restarted; a dead unit restarts by systemd (`Restart=on-failure`).
 - `outputs.bridge_latency_ms` (default 15, the measured lag of the CODEC's playback buffer behind the HDMI test output) is added as a Delay to every
   output of the primary device while extras run; per-output `delay_ms` trims the rest.
@@ -523,7 +523,7 @@ Source `youtube` (`backend/youtube.py`, shell `screens/youtube_settings.js`, the
   time-pos change, unpause and new file; an entry that has not started yet is left alone): `playlist-play-index <current>` + `pause=no`, which makes mpv
   re-run ytdl and get a fresh stream URL (the queue and the entry's options stay); on `file-loaded` the saved position is restored with
   `seek <pos> absolute`. At most `STALL_RETRIES` 2 reloads per entry (counted per video, forgotten on a new PLAY); then `youtube.error` =
-  `STREAM STALLED`, a toast and `now.playing` false, no loop; any new time-pos movement, transport or play clears it. Resuming (`play`/toggle)
+  `STREAM STALLED` (the NOW screen shows it under the title; no event) and `now.playing` false, no loop; any new time-pos movement, transport or play clears it. Resuming (`play`/toggle)
   after a pause longer than `RELOAD_AFTER_PAUSE_S` 60 s reloads first (the URL may have expired), without using up a retry. The stall check uses the
   Position: the last good time-pos of each video is kept (`_good`); every reload of the entry returns to it, never to the 0 / unavailable time-pos of
   a reload that has not played yet (while reloading, time-pos below the saved position is ignored, NOW keeps showing it, `path` blinking to null does
@@ -611,12 +611,12 @@ Public API (all methods are quiet and return False/None when BlueZ is absent; no
     `bluetooth`, `now` is filled from the AVRCP player and `activity()` wakes the screen / leaves soft standby (the idle machine sees `now.playing`). With `auto_source` off a phone never
     preempts (select the source by hand in SRC > BLUETOOTH; the audio itself is mixed by PipeWire whatever the source says).
   - Spotify starts (Soloist playback, browse/queue actions, the "play here" takeover through `ensure_active`) or MPD starts while the source is `bluetooth`: everything goes through
-    `_select_source`, which sends AVRCP `pause` to the phone (no disconnect) and selects the new source. If the transport is still active `bt_pause_check_s` (2 s) later, the toast
+    `_select_source`, which sends AVRCP `pause` to the phone (no disconnect) and selects the new source. If the transport is still active `bt_pause_check_s` (2 s) later, the notice
     `PHONE STILL PLAYING - PAUSE IT ON THE PHONE` is sent (phones without AVRCP control cannot be paused from here). MPD starting is recognised as a not-playing to playing change (a
     3 s quiet window follows our own MPD pause, so MPD's last poll does not flip the source back).
   - Selecting `bluetooth` by hand pauses MPD when it was playing; the phone is not asked to play. Leaving `bluetooth` clears `now` (no stale phone metadata under another source).
   - Phone disconnects or stops: the source stays `bluetooth` with an empty `now` (the shell shows "CONNECTED: <name>" or the pairing hint).
-- **Transport**: `transport.*` with source `bluetooth` goes to AVRCP (`play/pause/next/prev`; `toggle` follows `now.playing`); no phone: toast `NO PHONE CONNECTED`, no player:
+- **Transport**: `transport.*` with source `bluetooth` goes to AVRCP (`play/pause/next/prev`; `toggle` follows `now.playing`); no phone: notice `NO PHONE CONNECTED`, no player:
   `PHONE HAS NO PLAYER CONTROL`. The queue of `bluetooth` stays "NO QUEUE FOR THIS SOURCE".
 - **Shell**: `screens/bluetooth.js` (route `bt`, a sub-screen of SRC; SRC > BLUETOOTH selects the source and opens it): header with BACK and PAIR (shows `CANCEL m:ss` while the window is open,
   tap again cancels), a status line (`NOT AVAILABLE` / `PAIRING — VISIBLE AS AMBER 1:43` / `CONNECTED: <name>` / `NO PHONE CONNECTED`), one row per paired device (64 px; tap = connect or
@@ -625,7 +625,7 @@ Public API (all methods are quiet and return False/None when BlueZ is absent; no
   or "PAIR A PHONE: SRC > BLUETOOTH" while nothing is loaded. SRC > BLUETOOTH > EDIT (SRC / BLUETOOTH SETTINGS, `bluetoothSettings` in `screens/bluetooth.js`): enabled, pairing window, auto source (the device name is shown, not edited: the settings rows have no text entry).
   Mock: `?mock=1&source=bluetooth` (phone connected and playing), `&bt=none` (nothing connected), `&bt=off` (no adapter); calls land in `window.amberMock.dev.btCalls`.
   Tests: `tests/backend/test_bluetooth_controller.py`, `tests/shell/test_shell_bluetooth.py`.
-- **Stacking**: `#screen` has `isolation:isolate` so its z-indexed children (tabs, volume overlay, toast, sheets) stay under `#scan`, `#bright` and `#dim` (brightness and idle dim cover the tabs too).
+- **Stacking**: `#screen` has `isolation:isolate` so its z-indexed children (tabs, volume overlay, sheets) stay under `#scan`, `#bright` and `#dim` (brightness and idle dim cover the tabs too).
 - **Installer**: the WirePlumber 0.4 Lua config (`main.lua.d/51-amber.lua`) is installed on Bookworm only; on newer releases (WirePlumber 0.5 warns about the directory) the installer removes that exact file.
 
 ## DSP screen and apply strategy (milestone 4)
@@ -650,7 +650,7 @@ faders survive); anything under `devices:` reopens the devices (about 1 s STARTI
   90 ms while dragging and flushes the final value on pointer-up; encoder steps go out per detent and are coalesced by the backend.
 * **Latency.** Every `set_config` is timed and logged at debug (`set_config inplace: 12.3 ms`, or `restart`); `dsp_stats` (sent, skipped,
   restarts, ducks, last_ms) is kept on the controller (not in the state snapshot; `GET /api/dsp-stats`).
-* **Rejected configs** are reported once (toast `DSP CONFIG REJECTED`), the previous config keeps running.
+* **Rejected configs** are reported once (notice `DSP CONFIG REJECTED`), the previous config keeps running.
 
 ### Clicks and what is done about them
 
@@ -777,7 +777,7 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   (no header is fine: local tools). The backend binds to 127.0.0.1 by default.
 - **LAN upload listener.** The main app stays on 127.0.0.1:8080. `rc.cal_open` starts a second `aiohttp` app (`AppRunner` + `TCPSite` on 0.0.0.0,
   port `room_correction.upload_port`, default 8081, config-only) whose only route is `/cal` (no `/ws`, no `/api`, no shell, 404 for everything
-  else, same 200 KB limit). It is stopped when the window closes: upload done, `rc.cal_close`, an oversize POST, the 2-minute timeout, or `stop()`.
+  else, same 200 KB limit). It is stopped when the window closes: an ACCEPTED upload, `rc.cal_close`, the 2-minute timeout, or `stop()`. A rejected file (not numbers, too large) leaves window and listener open with the same timeout and puts the reason in `cal.error`, so the phone can retry. The capture devices are scanned at backend start and again by the shell (`rc.devices`) when the screen opens and every 10 s while it sits at the idle page.
   The URL the panel shows is `state.roomcorr.cal.lan`: `http://<LAN IPv4>:<port>/cal` (the Ethernet address first, else Wi-Fi, from
   `state.network`; link-local and disconnected interfaces are skipped) plus `http://<hostname>.local:<port>/cal` when the avahi socket exists.
   There is no token: any host on the LAN can upload during the 2-minute window (one file, parsed as numbers only, never executed). Without a LAN address `rc.cal_open` refuses with NO NETWORK ADDRESS and the panel says so. A busy port gives PORT IN USE.
@@ -837,7 +837,7 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   (>= 56 px, sized to the visible fraction) that is dragged with pointer events, a track tap centres the thumb on the finger, it is hidden
   while the list does not overflow, follows lazy loading (ResizeObserver / MutationObserver) and shows the first letter of the top row
   while dragging. REVERSE (browse header, page lists without sections, not the play queue) flips the order in the shell; no backend
-  argument: pages cannot be read from the end, so the remaining pages are loaded first (cap 1000 rows, then a toast and no reversal).
+  argument: pages cannot be read from the end, so the remaining pages are loaded first (cap 1000 rows, then a top-bar note and no reversal).
   The choice is remembered per list kind (`spotify:playlist`, `nas:dir`, ...) in `localStorage['amber.reverse']`. PLAY FROM HERE on a
   reversed list still plays the context in its original order.
 - **Spotify actions (backend `controller._browse_play`).** Soloist command names/arguments used: `play {uri}`, `add_to_queue {uri}`,
@@ -861,7 +861,7 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   then `skip_next` until `now.uri` equals the wanted track (at most `index + 5` skips when the position is known, never more than
   `FROM_HERE_MAX_SKIPS` = 50; ~0.15 s settle between skips; runs in the background, the reply is immediate). Limits: tracks further in
   than 50, or lists that are not an album/playlist (liked songs, search results), are played alone (`mode: alone`); a playlist with
-  duplicates stops at the first occurrence; if a skip never changes the track the attempt gives up with a toast.
+  duplicates stops at the first occurrence; if a skip never changes the track the attempt gives up with the error `STREAM STALLED`.
 - **Mock mode** (`?mock=1`, add `&signed=0` for the signed-out state) fakes the whole library (`mock.js`: home, a 60-track playlist,
   albums, artists, liked songs, search) and records calls in `window.amberMock.dev` for tests (`tests/shell/test_shell_browse.py`).
 
@@ -890,15 +890,19 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   The controller broadcasts the NAS queue when MPD's playlist version, current song or play modes change while the source is `nas` (`MpdService.queue_sig`,
   also for changes made from another MPD client).
 - **Shell** (`shell/js/screens/queue.js`, route `que`): a sub-screen of NOW (S5; it was a fifth tab in S4). NOW's bottom control band (anchored to the bottom edge)
-  holds prev / play / next (88 x 64), QUEUE (152 x 64) and volume - / value / + (72 x 64); the queue opens from there (`ctx.openQueue()`), or from the VIEW QUEUE
-  toast of the browser (any tab), with the NOW tab lit either way. The tab bar is back to four 128 px tabs (NOW SRC DSP SYS). Layout: a 72 px row (64 px BACK,
+  holds prev / play / next (88 x 64), QUEUE (152 x 64) and volume - / value / + (72 x 64); the queue opens from there (`ctx.openQueue()`), (the browser's PLAYING NEXT / ADDED TO QUEUE only show a top-bar note), with the NOW tab lit either way. The tab bar is back to four 128 px tabs (NOW SRC DSP SYS). Layout: a 72 px row (64 px BACK,
   source label `SPOTIFY QUEUE · SHARED WITH YOUR PHONE`, CLEAR when supported), the current track strip (88 px: 64 px cover, NOW tag, title, artist), then the
   browse's 72 px rows with 36 px group headers; a Spotify account banner (with SIGN IN) tops the list when the account needs attention.
   Tap = action sheet built from `capabilities` and `jumpable` (JUMP HERE; MOVE UP/DOWN, REMOVE for editable queues; a CLEAR confirmation sheet when
-  `clear`); a row without actions shows a hint toast. Empty: `QUEUE IS EMPTY — BROWSE TO ADD MUSIC` and a BROWSE button (Spotify browser, or SRC for NAS). Encoder:
+  `clear`); a row without actions shows a hint note. Empty: `QUEUE IS EMPTY — BROWSE TO ADD MUSIC` and a BROWSE button (Spotify browser, or SRC for NAS). Encoder:
   rotate = highlight, push = action sheet, long-press = close the sheet, else back to where the queue was opened from (NOW, or the browser frame).
-  `ctx.toast(text, {label, fn})` shows a toast with a 64 px button; browse uses it for PLAYING NEXT / ADDED TO QUEUE with VIEW QUEUE; `ctx.warn(text, label, key)`
-  is a toast that stays until dismissed (the Soloist expiry warning). Queue payloads carry `rev` (taken when the backend started computing them); `store.setQueue`
+  **No toasts.** `ctx.note(text)` puts a short global message in the top bar's status area (`#note`, 3.5 s, replaces the status items meanwhile); the backend's
+  `notice` event does the same (device connected/disconnected, DSP config rejected, phone has no player...). Errors of one screen go inline in its layout (NOW:
+  `STREAM STALLED` / a refused command in `.errline` under the title; the text-edit sheet's message line). Pure confirmations (SAVED, ADDED, REMOVED...) are gone: the
+  changed screen is the confirmation. **Top bar** (`#status`, right of the tabs): `NO LINK`,
+  `CLIP`, `DSP OFFLINE`, `MUTE`, a Soloist chip (`ENGINE 9D` / `ENGINE EXPIRED` / `ENGINE CHECK FAILED`, while the condition holds), then network (`WIFI 72%`, `ETH`, `OFFLINE`
+  from `state.network`), `BT <DEVICE>` (the connected Bluetooth device; ellipsis when long) and `[>]` / `[||]` (play state of `now`, hidden without a source). The output
+  label and the volume dB are no longer in the bar; volume shows in the overlay (encoder / `volume` event) and on NOW. Queue payloads carry `rev` (taken when the backend started computing them); `store.setQueue`
   ignores a payload older than the one it has, so a slow `queue.get` reply cannot overwrite a newer broadcast. While Soloist's queue is older than the playing
   track, its first entry (the track that just started) is hidden.
 - **Mock mode**: `?mock=1&source=spotify` has a fake queue with all three groups (`&queue=empty`: empty), `queue.jump` works in the mock,
@@ -989,7 +993,7 @@ Cover art: MPD `albumart` then `readpicture` through `/nas/art`; the same url is
 
 **State** `nas`: `{servers: [{id, name, type, host, detail, status: ok|offline|error, error?}], scanning, discovering, discovered: [{type, name, host, udn?, location?}]}`.
 
-**Shell.** SRC > NAS LIBRARY is enabled once a server exists (otherwise it toasts and EDIT is the way in); its small text is `n SERVERS` (+ `OFFLINE`/`SCANNING`). EDIT opens
+**Shell.** SRC > NAS LIBRARY is enabled once a server exists (otherwise it notes it in the top bar and EDIT is the way in); its small text is `n SERVERS` (+ `OFFLINE`/`SCANNING`). EDIT opens
 `SRC / NAS SERVERS` (`screens/nas.js`, route `src` sub `nas`): a row per server (status badge, RESCAN, REMOVE with a confirm sheet) and `+ ADD NAS`. The flow (sub `nas:+`):
 SAMBA | NFS | DLNA > the discovered servers (+ ENTER MANUALLY, SEARCH AGAIN) > a form (NAME, HOST, SHARE/EXPORT with PICK from `nas.shares`, USERNAME, PASSWORD; DLNA needs only the device
 or its description url), TEST (`nas.test`), SAVE (`nas.add`). BACK walks the steps up. Text fields use the on-screen keyboard like the DSP and outputs forms.

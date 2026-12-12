@@ -10,7 +10,7 @@ import { subhead } from './dsp.js';
 export const isRoom = sub => sub === 'room' || (sub || '').startsWith('room:');
 const R = () => store.state?.roomcorr || { available: false, step: 'idle' };
 const up = s => String(s ?? '').toUpperCase();
-const fail = ctx => e => ctx.toast('ERR ' + up(e.message || e).slice(0, 50));
+const fail = ctx => e => ctx.note('ERR ' + up(e.message || e).slice(0, 50));
 const RUNNING = ['setup', 'measure', 'move', 'design', 'result'];
 const STEP_OF = { setup: 1, measure: 2, move: 2, design: 3, result: 3, applied: 4 };
 const HINTS = ['MAIN LISTENING SPOT', 'LEFT OF THE SPOT', 'RIGHT OF THE SPOT', 'FORWARD', 'BACK'];
@@ -51,7 +51,15 @@ function graph(r) {
 export function createRoom(ctx, route) {
   let tick = null, orient = null, orientFor = null;
   const err = fail(ctx);
+  let devTimer = null;
   const stopTick = () => { if (tick) { clearInterval(tick); tick = null; } };
+  // the capture devices are rescanned when the screen opens and every 10 s while it stays at the idle page
+  const stopDevs = () => { if (devTimer) { clearInterval(devTimer); devTimer = null; } };
+  const watchDevs = () => {
+    if (devTimer) return;
+    const scan = () => { if (route.sub !== 'room' || R().step !== 'idle') { stopDevs(); return; } ctx.cmd('rc.devices', {}).catch(() => {}); };
+    scan(); devTimer = setInterval(scan, 10000);
+  };
   const sig = () => JSON.stringify([route.sub, R(), store.settings.values?.room_correction, store.state?.output?.mode]);
 
   function button(items, label, act, { disabled = false, cls = '', id } = {}) {
@@ -168,13 +176,14 @@ export function createRoom(ctx, route) {
       return h('div', {}, head, h('div', { class: 'center', style: 'height:300px' },
         h('div', {}, urls.length ? 'OPEN ON YOUR PHONE (SAME NETWORK):' : 'NO NETWORK ADDRESS: CONNECT WI-FI OR ETHERNET'),
         urls.map((u, i) => h('div', { class: 'rcurl', 'data-role': i ? 'url2' : 'url' }, up(u.replace(/^http:\/\//, '')))),
+        c.error ? h('div', { class: 'note bad', 'data-role': 'caldata' }, 'FILE REJECTED: ' + up(c.error) + ' · TRY ANOTHER') : null,
         h('div', { class: 'd', 'data-role': 'countdown' }, `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} LEFT · ONE FILE`),
         button(items, 'CLOSE', call('rc.cal_close'), { id: 'close' })));
     }
     stopTick();
     if (p) {
       const seg = ['0', '90'].map(o => { const act = () => { orient = o; ctx.refresh(); }; const b = h('button', { class: 'btn' + (orient === o ? ' on' : ''), 'data-orient': o, onclick: act }, o + ' DEG' + (o === '0' ? ' (AT SPEAKERS)' : ' (AT CEILING)')); items.push({ el: b, kind: 'press', activate: act }); return b; });
-      const use = () => ctx.cmd('rc.cal_accept', { orientation: orient, confirm: p.serial_mismatch ? true : undefined }).then(() => ctx.toast('CALIBRATION SAVED')).catch(err);
+      const use = () => ctx.cmd('rc.cal_accept', { orientation: orient, confirm: p.serial_mismatch ? true : undefined }).catch(err);
       return h('div', { class: 'scroll' }, head, h('div', { class: 'stack' },
         row('SERIAL', up(p.serial || 'UNKNOWN'), { 'data-role': 'serial' }), row('RANGE', `${Math.round(p.f_lo)} - ${Math.round(p.f_hi)} HZ · ${p.rows} POINTS`), h('div', { class: 'lab' }, 'WHICH FILE IS THIS?'), h('div', { class: 'seg' }, seg)),
         p.serial_mismatch ? h('div', { class: 'note bad', 'data-role': 'mismatch' }, `SERIAL ${up(p.serial)} IS NOT THE CONNECTED MIC (${up(p.mic_serial)})`) : null,
@@ -205,6 +214,7 @@ export function createRoom(ctx, route) {
   function build(items) {
     const r = R();
     if (route.sub !== 'room:cal') stopTick();
+    if (route.sub === 'room' && r.step === 'idle' && r.available) watchDevs(); else stopDevs();
     if (route.sub === 'room:cancel') return cancelPage(items);
     if (route.sub === 'room:cal') return cal(items, r);
     const body = { idle, setup, measure, move, result, applied }[r.step];
@@ -221,5 +231,5 @@ export function createRoom(ctx, route) {
     if (route.sub === 'room' && wizardActive()) { ctx.go('sys', 'room:cancel'); return true; }
     return false;
   };
-  return { sig, build, parent, onLong, leave: stopTick };
+  return { sig, build, parent, onLong, leave: () => { stopTick(); stopDevs(); } };
 }

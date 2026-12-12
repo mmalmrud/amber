@@ -936,7 +936,8 @@ class RoomCorrection:
         if request.method != "POST":
             return web.Response(status=405)
         if (request.content_length or 0) > CAL_MAX_POST:
-            self.close_window()
+            self._cal_error = "FILE TOO LARGE (MAX 200 KB)"
+            self._changed()
             return web.Response(status=413, text="file too large (max 200 KB)")
         data, name = b"", ""
         try:
@@ -966,17 +967,18 @@ class RoomCorrection:
                 "<p><button style='font:inherit;padding:8px 24px'>UPLOAD</button></form>")
 
     async def cal_upload(self, data: bytes, filename: str) -> str:
-        """The POST body of /cal. Returns a line for the reply page; the window closes either way (one file per window)."""
+        """The POST body of /cal. Returns a line for the reply page. An accepted file closes the window (one file per window); a rejected
+        one leaves window and listener open (same timeout) so the phone can try again."""
         if not self.cal_window_open():
             raise RcError("THE UPLOAD WINDOW IS CLOSED")
-        self._cal_until = 0.0
-        self._stop_listener_soon()
         try:
             cal = rcmath.parse_cal(data)
         except rcmath.CalError as e:
             self._cal_error, self._cal_pending = str(e), None
             self._changed()
             raise RcError(str(e))
+        self._cal_until = 0.0
+        self._stop_listener_soon()
         dev = self._device()
         usb = self.audio.usb_serial(dev["id"]) if dev else None
         mismatch = bool(cal["serial"] and usb and cal["serial"] != usb)
