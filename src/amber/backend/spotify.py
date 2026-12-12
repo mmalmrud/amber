@@ -138,6 +138,8 @@ class SoloistClient:
         self._expect_full = False
         self.connected = False
         self.logged_in: bool | None = None
+        self.active: bool | None = None      # Soloist's `is_active`: this device is the account's active Connect player (None: unknown/older Soloist)
+        self.device_name: str | None = None  # the name Soloist registered as (auth_state.device_name)
         self.volume: int | None = None
         self.now = empty_spotify_now()
         self._ws: aiohttp.ClientWebSocketResponse | None = None
@@ -220,7 +222,7 @@ class SoloistClient:
         if self._queue_task is not None:
             self._queue_task.cancel()
             self._queue_task = None
-        self.connected, self._ws, self.logged_in = False, None, None
+        self.connected, self._ws, self.logged_in, self.active = False, None, None, None
         if was and self.now["playing"]:                 # the player is gone: do not show it as playing
             self.now = {**self.now, "playing": False}
             await self._emit_now()
@@ -255,8 +257,14 @@ class SoloistClient:
     async def handle(self, msg: dict) -> None:
         t = msg.get("type")
         fn = getattr(self, f"_on_{t}", None) if isinstance(t, str) else None
+        act = msg.get("is_active")
+        flipped = isinstance(act, bool) and act != self.active
+        if isinstance(act, bool):
+            self.active = act
         if fn is not None:
             await fn(msg)
+        if flipped:
+            await self._emit_now()          # the owner re-decides whether this state is Amber's (Soloist mirrors the whole account)
 
     async def _emit_now(self) -> None:
         if self.on_now:
@@ -283,6 +291,8 @@ class SoloistClient:
             log.info("Soloist %s", "is paired" if logged else
                      "is not paired yet: choose the device in a Spotify app on the same network")
         self.logged_in = logged
+        if isinstance(msg.get("device_name"), str) and msg["device_name"]:
+            self.device_name = msg["device_name"]
         self._quiet()
 
     async def _on_error(self, msg: dict) -> None:

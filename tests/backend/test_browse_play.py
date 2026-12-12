@@ -235,38 +235,10 @@ async def test_played_contexts_are_recorded_capped_and_persisted(ctrl, monkeypat
     assert "spotify:album:zz" in ctrl.context_played
 
 
-async def test_transport_takes_over_when_amber_is_not_the_player(ctrl):
-    ctrl.now = {**ctrl.now, "source": "spotify", "playing": False}
-    ctrl.spotify_web.moved = True
-    await ctrl.transport("next")
-    assert ctrl.spotify_web.calls == [("ensure_active", "Amber", True), ("skip", "Amber", "next")]
-    assert ctrl.spotify.sent == []                                   # nothing for Soloist: it was not the active player
-    ctrl.spotify_web.calls.clear()
-    await ctrl.transport("play")
-    assert ctrl.spotify_web.calls == [("ensure_active", "Amber", True)] and ctrl.spotify.sent == []
-
-
-async def test_transport_when_already_active_uses_soloist(ctrl):
-    ctrl.now = {**ctrl.now, "source": "spotify", "playing": False}
-    ctrl.spotify_web.moved = False                                   # one state check, no transfer
-    await ctrl.transport("next")
-    assert ctrl.spotify_web.calls == [("ensure_active", "Amber", True)] and ctrl.spotify.sent == [("skip_next", {})]
-    ctrl.spotify_web.calls.clear(); ctrl.spotify.sent.clear()
-    ctrl.now = {**ctrl.now, "playing": True}                         # playing here: no check at all
-    await ctrl.transport("prev")
-    assert ctrl.spotify_web.calls == [] and ctrl.spotify.sent == [("skip_prev", {})]
-
-
-async def test_pause_never_touches_other_devices_and_errors_fall_back(ctrl):
+async def test_pause_never_touches_the_web_api(ctrl):
     ctrl.now = {**ctrl.now, "source": "spotify", "playing": True}
     await ctrl.transport("pause")
     assert ctrl.spotify_web.calls == [] and ctrl.spotify.sent == [("pause", {})]
-    ctrl.now = {**ctrl.now, "playing": False}
-    ctrl.spotify.sent.clear()
-    ctrl.spotify_web.fail = NeedsReauth("x", 403)
-    ctrl.spotify_web.ensure_active = lambda *a, **k: (_ for _ in ()).throw(NeedsReauth("x", 403))
-    await ctrl.transport("play")
-    assert ctrl.spotify.sent == [("play", {})]                       # Web API refused: the old Soloist command
 
 
 async def test_transfer_hook_quiets_and_pins_soloist(ctrl):

@@ -343,3 +343,14 @@ def test_top_bar_fits_960x544_with_a_32_char_device_name(page):
     assert out["x"] + out["width"] <= kbd["x"] and out["x"] + out["width"] <= st["x"] + st["width"] + 0.5
     mock(page, "s.network.wifi.state = 'disconnected'; s.now.playing = false")
     page.wait_for_function("document.getElementById('st-net').textContent === 'OFFLINE' && document.getElementById('st-play').textContent === '[||]'")
+
+
+def test_top_bar_play_indicator_follows_playing_and_a_loaded_track(page):
+    """[>] when playing (even a phone that sends no title), [||] only paused with a track, hidden otherwise (Spotify blanked because
+    another Connect device plays: source spotify, empty, not playing)."""
+    mock(page, "s.now.source = 'bluetooth'; s.now.title = ''; s.now.playing = true")
+    page.wait_for_function("document.getElementById('st-play').textContent === '[>]'")
+    mock(page, "s.now.source = 'spotify'; s.now.title = ''; s.now.playing = false")
+    page.wait_for_selector("#st-play", state="hidden")
+    mock(page, "s.now.title = 'A Song'")
+    page.wait_for_function("document.getElementById('st-play').textContent === '[||]'")

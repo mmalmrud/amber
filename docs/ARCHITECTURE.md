@@ -177,7 +177,7 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `volume.set` | `{db}` | set current output volume, clamped to max/cap |
 | `volume.step` | `{steps}` | +/- steps of `audio.volume_step_db` |
 | `volume.mute` | `{on}` | |
-| `transport.toggle` / `.play` / `.pause` / `.next` / `.prev` | | current source (MPD; Soloist when the source is `spotify`; AVRCP to the phone when it is `bluetooth`) |
+| `transport.toggle` / `.play` / `.pause` / `.next` / `.prev` | | current source (MPD; Soloist when the source is `spotify` and Amber is the active Connect device, else ignored; AVRCP to the phone when it is `bluetooth`) |
 | `transport.seek` | `{position}` (s) | Spotify only (Bluetooth: error "seek is not available for Bluetooth") |
 | `spotify.play` | `{uri}` | `spotify:track|album|playlist|episode:<id>` via Soloist; selects source `spotify` (for browse screens) |
 | `spotify.auth_status` / `spotify.login` / `spotify.logout` | | Web API account: `{signed_in, display_name, scopes, unavailable, endpoints}`; login opens the sign-in window on the panel; logout deletes the token file |
@@ -896,14 +896,26 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   Amber used to do nothing. `SpotifyWeb.ensure_active(device, play)` is the "ensure Amber is the active device" step: one
   `GET /me/player` (204 = nothing active); if another device is active (`device.id` is not Amber's id; with a 204 nothing is active, a transfer would 500 and the play call with `device_id` starts Amber anyway) it sends `PUT /me/player {device_ids:[id], play}` and polls
   the same GET (6 x 0.5 s, so at most 3 s) until Amber shows as active. Already active: no further call. `SpotifyWeb.play()` calls it first
-  (browse PLAY NOW / PLAY FROM HERE / queue jump), then shuffle + play + shuffle re-apply as before. `controller._spotify_transport`:
-  play/resume/next/prev take over with `play: true` when Amber is not already playing (Amber playing = active, no check), then
-  next/prev are a Web API skip (`POST /me/player/next|previous`) because Soloist was not the player a moment ago; if Amber was
-  already active, or the Web API is unavailable/refuses, the Soloist command is sent as before. Pause never touches other devices.
+  (browse PLAY NOW / PLAY FROM HERE / queue jump), then shuffle + play + shuffle re-apply as before. This is the ONE way to take over
+  from another device; the transport buttons no longer do it (see "Another device is the active player").
   Errors are those of the other player calls (NeedsReauth, NotSignedIn, a 404 refreshes the device list once). Volume: the transfer makes
   Soloist report the account's stored volume, so `SpotifyWeb.on_transfer` opens Soloist's volume quiet window before and after the
   transfer (`SoloistClient.quiet()`) and the controller sets Soloist back to 100. (`activate` in `QUIET_COMMANDS` is never sent; it is
   not a Soloist command we use.)
+- **Another device is the active player (Amber is no remote).** Soloist is a Connect client that mirrors the whole account: while a
+  phone plays, its `playback_state`/`playback_changed` still arrive with `status: playing` but `is_active: false` (also on `auth_state`,
+  with `device_name`). Amber used to show that as its own NOW and kept the screen awake. `SoloistClient.active` is the last `is_active`
+  seen (None = unknown/older Soloist, counts as "here"); `SoloistClient.device_name` is the registered name (preferred over
+  `spotify.device_name` when looking up Amber's Web API device id, so renames cannot break it). A flag flip re-emits the state.
+  `Controller._spotify_here()` gates: `_on_spotify` (elsewhere: a Spotify NOW is blanked at once, no source switch, no `_update_playing`
+  wake or keep-awake; a transfer to Amber shows the already-mirrored track on the flip, a transfer away blanks it at once),
+  `_select_source` (starts blank), `transport.*` and the legacy `spotify.play` (blocked only while ANOTHER device is active: Soloist not active, then one `GET /me/player`
+  at command time via `SpotifyWeb.active_player()`; nothing active (204), Amber itself, or no/failed Web API answer let the Soloist command through, so an idle
+  Amber still resumes; a blocked command raises the `notice` event "SPOTIFY IS PLAYING ON <DEVICE>", shown by the shell in the top bar `#note`, not a toast),
+  `transport.seek` (error), `browse.play` queue/next
+  (error "PLAYING ON ANOTHER DEVICE"), the phone-slider volume forward, and the Spotify queue view (empty, note "PLAYING ON ANOTHER
+  DEVICE"). The NOW screen then shows its usual "nothing loaded" hint. The Web API is not polled for state, so there is no polling to
+  reduce: `/me/player` is only read by `ensure_active` during a browse play.
 - **PLAY FROM HERE (Spotify).** Soloist `play` takes only a uri, so: `set_shuffle false`, `play` the context, wait for its first track,
   then `skip_next` until `now.uri` equals the wanted track (at most `index + 5` skips when the position is known, never more than
   `FROM_HERE_MAX_SKIPS` = 50; ~0.15 s settle between skips; runs in the background, the reply is immediate). Limits: tracks further in

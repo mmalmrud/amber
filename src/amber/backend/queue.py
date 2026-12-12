@@ -112,6 +112,8 @@ class SpotifyQueue:
         return {"uri": uri, "name": getattr(self.soloist, "context_name", None)} if uri else None
 
     async def get(self) -> dict:
+        if getattr(self.soloist, "active", None) is False:          # another Connect device plays: that is not Amber's queue
+            return make_queue("spotify", None, [], [], self.capabilities, note="PLAYING ON ANOTHER DEVICE")
         now = self._now()
         raw = getattr(self.soloist, "queue", None) or {}
         ctx_uri = now.get("context_uri")
