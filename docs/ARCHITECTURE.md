@@ -1111,8 +1111,16 @@ available | applying | failed`. `current` is the short sha of HEAD (`current_dat
   `failed` (`exit N`, journal hint). Because the installer restarts the backend, `resume()` at start repeats that look: unit still running = `applying`, unit failed = `failed`.
   After a successful update the new backend has a new `version`, so the shell reloads itself. A failed update is sticky on purpose: it is shown again after every backend start until a successful
   CHECK FOR UPDATES (which also runs `systemctl reset-failed amber-update.service`, allowed by the same polkit rule) or a new apply. `inactive` only counts as finished once the unit's
-  `InvocationID` differs from the one before the start (or it was seen running); a unit that never starts within 60 s is `failed`. The unit first runs `sudo -n true`: the installer
+  `InvocationID` differs from the one before the start (or it was seen running). Caveat found on the Pi: the oneshot unit is unloaded as soon as it succeeds, and an unloaded
+  unit reports no InvocationID, so a run that starts and ends between two 3 s polls looks like "never started". Therefore a unit that is `inactive` and was never seen
+  also counts as finished once 6 s have passed and `git log -1` shows a different HEAD than before the apply; silence with an unmoved HEAD is `failed` ("did not start") after 60 s.
+  A finished unit re-runs the check (current/available/behind from git, `status` `up_to_date`), so the panel shows the new version even when the backend was not restarted.
+  A failed unit stays loaded, so a failure is always visible. The unit first runs `sudo -n true`: the installer
   refuses to run as root and calls sudo itself, so the login user needs passwordless sudo (Raspberry Pi OS default); without it the update fails with that message in the journal.
+- **Backend restart decision** (`installer/finish.py backend_restart_reasons`): the installer restarts `amber-backend.service` when HEAD differs from the rev recorded in
+  `install-state.json` (any new commit, even docs only: the restart is short and the version string changes, so the shell reloads once and nothing is left stale), when
+  requirements were reinstalled or settings migrated, or when the running backend's own `version` (`/api/state`, the short sha it loaded at start) is not HEAD. The last check makes
+  the update self-healing when the recorded rev and the running code disagree. The shell reloads on any change of `version` (`main.js reloadOnNewVersion`).
 - **Automatic updates** (`system.auto_update`, default false, live): `auto_step()` every 60 s: with the setting on, check 300 s after the first look (after start) and then every 24 h;
   when `available` and `Controller.is_playing()` is false (nothing playing, no audio in the last seconds), apply. While something plays it only stays `available` and is applied at
   the first quiet minute. A `failed` status is not retried until the next daily check. Times, `run`, `wall`, `sleep` are constructor arguments (tests).

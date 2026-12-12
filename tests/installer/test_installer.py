@@ -441,6 +441,19 @@ def test_backend_restarted_when_rev_requirements_or_settings_change(env, capsys)
     assert restarts_since(env, mark) == ["amber-backend.service"]
 
 
+def test_backend_restarted_when_it_runs_older_code_than_head(env, capsys, monkeypatch):
+    """The recorded rev matches HEAD (e.g. an earlier run recorded it but the restart never happened), yet the running backend
+    loaded an older version: restart. A matching or unreachable backend: nothing."""
+    from amber.installer import finish
+    run(env.make(), capsys)
+    head = json.loads((env.data / "install-state.json").read_text())["rev"]
+    for version, expected in ((head[:7], []), (None, []), ("dev", []), ("0ld0ld0", ["amber-backend.service"])):
+        monkeypatch.setattr(finish, "running_backend_version", lambda *a, v=version, **k: v)
+        mark = len(env.runner.log)
+        run(env.make(), capsys)
+        assert restarts_since(env, mark) == expected, version
+
+
 # ---- config.txt safety
 def test_begin_without_end_fails_and_leaves_config_alone(env, capsys):
     cfg = env.root / "boot/firmware/config.txt"
