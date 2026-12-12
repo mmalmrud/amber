@@ -6,6 +6,7 @@ import { h, mmss } from '../dom.js';
 import { focus } from '../focus.js';
 import { ditherCover, coverStyle } from '../dither.js';
 import { authBanner, authState, netDown } from '../banner.js';
+import { t, tr, errText, N_ } from '../i18n.js';
 
 // What each source's queue supports. Spotify: one Connect queue shared with phones, no remove/reorder. NAS: the MPD queue, full editing.
 export const CAPS = {
@@ -17,7 +18,8 @@ const HOME_ROWS = 5, LONG_MS = 500, DEBOUNCE_MS = 400, SEARCH_PAGE = 10, GROUPS 
 const srcOf = uri => String(uri || '').split(':', 1)[0];
 const IN_CONTEXT = /^(spotify:(album|playlist):[A-Za-z0-9]+|nas:(album|dir|dlna):.+)$/;
 const DETAIL = /^(spotify:(album|playlist|artist):|nas:(album|artist|dir|dlna):)/;
-const ALL = { 'spotify:recent': 'RECENT', 'spotify:playlists': 'PLAYLISTS', 'spotify:saved_albums': 'SAVED ALBUMS' };   // home section -> full list
+const ALL = { 'spotify:recent': N_('RECENT'), 'spotify:playlists': N_('PLAYLISTS'), 'spotify:saved_albums': N_('SAVED ALBUMS') };   // home section -> full list (English; shown through t())
+const sub = s => String(s || ' ').replace(/(\d+) tracks$/, (m, n) => t('{n} TRACKS', { n }));      // a playlist's "N tracks" comes ready-made from the backend
 const MAX_REVERSE = 1000;                                   // rows: a longer list is not loaded whole to be reversed
 // REVERSE is remembered per list kind ("spotify:playlist", "nas:dir", ...) in localStorage, not per list.
 const revKey = path => String(path || '').split(':').slice(0, 2).join(':');
@@ -36,17 +38,17 @@ export function createBrowse(ctx) {
   const frame = o => ({ id: String(++serial), items: [], sections: null, header: null, next: null, loading: false, error: null, signin: false,
     loaded: false, scroll: 0, idx: 0, ...o });
   const signedIn = () => store.state?.spotify?.signed_in;
-  const say = t => ctx.note(t);
+  const say = msg => ctx.note(msg);
 
   // ------------------------------------------------------------------ navigation
   function show(f) { cur = f; ctx.go('browse', f.id); }
   function leave() { if (cur && list) { cur.scroll = list.scrollTop; cur.idx = focus.index(); } closeSheet(true); }
   function openRoot(source = 'spotify') {
     const caps = CAPS[source];
-    if (!caps?.ready) return say(`${(caps?.name || source).toUpperCase()} NOT CONFIGURED`);
+    if (!caps?.ready) return say(t('{name} NOT CONFIGURED', { name: (caps?.name || source).toUpperCase() }));
     if (stack.length && (stack[0].source || srcOf(stack[0].path)) === source) return show(stack.at(-1));          // resume where we left
     // YOUTUBE has no library to browse: its root is the search
-    stack = [caps.search ? frame({ kind: 'search', source, q: '', groups: null, recent: [], label: 'SEARCH' }) : frame({ kind: 'page', path: caps.root, label: caps.name, rev: revGet(caps.root) })];
+    stack = [caps.search ? frame({ kind: 'search', source, q: '', groups: null, recent: [], label: 'SEARCH' }) : frame({ kind: 'page', path: caps.root, label: caps.name, rev: revGet(caps.root) })];       // labels: English, shown through tr()
     show(stack[0]);
   }
   function open(item) {
@@ -68,7 +70,7 @@ export function createBrowse(ctx) {
     stack = [];
     if (fromEncoder) ctx.home(); else ctx.go('src');
   }
-  const crumbs = () => stack.map(f => f.label || f.title || '').filter(Boolean);
+  const crumbs = () => stack.map(f => tr(f.label || f.title || '')).filter(Boolean);
   function crumbText() {
     const c = crumbs();
     while (c.length > 1 && c.join(' › ').length > 44) c.shift(), c[0] = '… › ' + c[0];       // keep the tail, mark the cut
@@ -84,26 +86,26 @@ export function createBrowse(ctx) {
     if (!cur) cur = stack.at(-1) || null;
     focusItems = items;
     obs?.disconnect(); more?.disconnect();
-    const back = h('button', { class: 'btn big bk', onclick: () => api.back(false) }, '< BACK');
+    const back = h('button', { class: 'btn big bk', onclick: () => api.back(false) }, t('< BACK'));
     list = h('div', { class: 'blist scroll' });
     let head;
     if (cur?.kind === 'search') {
-      input = h('input', { class: 'sfield', type: 'text', placeholder: 'SEARCH', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: cur.q });
+      input = h('input', { class: 'sfield', type: 'text', placeholder: t('SEARCH'), autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: cur.q });
       input.addEventListener('input', () => { cur.q = input.value; clearTimeout(searchTimer); searchTimer = setTimeout(() => runSearch(cur.q), DEBOUNCE_MS); });
       input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); clearTimeout(searchTimer); runSearch(cur.q, true); remember(cur.q); } });
       const tog = ['spotify', 'nas', 'youtube'].map(s => {
         const ok = CAPS[s].ready;
         return h('button', { class: 'btn stog' + (cur.source === s ? ' on' : '') + (ok ? '' : ' d'), 'data-source': s,
-          onclick: () => (ok ? (cur.source = s, runSearch(cur.q, true), head2()) : say(`${CAPS[s].name} NOT CONFIGURED`)) }, CAPS[s].name);
+          onclick: () => (ok ? (cur.source = s, runSearch(cur.q, true), head2()) : say(t('{name} NOT CONFIGURED', { name: CAPS[s].name }))) }, CAPS[s].name);
       });
       head = h('div', { class: 'bhead' }, back, input, h('div', { class: 'stoggle' }, tog));
       if (!cur.q && !cur.recentLoaded) loadRecent();
       if (!cur.q && !cur.autofocused) { cur.autofocused = true; setTimeout(() => input?.isConnected && input.focus(), 60); }
     } else {
       crumbEl = h('div', { class: 'crumb' }, crumbText());
-      revBtn = h('button', { class: 'btn big brev', 'data-act': 'reverse', onclick: () => toggleRev(cur), hidden: true }, 'REVERSE');
+      revBtn = h('button', { class: 'btn big brev', 'data-act': 'reverse', onclick: () => toggleRev(cur), hidden: true }, t('REVERSE'));
       head = h('div', { class: 'bhead' }, back, crumbEl, revBtn,
-        h('button', { class: 'btn big', onclick: () => api.search(srcOf(cur.path)) }, 'SEARCH'));
+        h('button', { class: 'btn big', onclick: () => api.search(srcOf(cur.path)) }, t('SEARCH')));
     }
     root = h('div', { class: 'br' }, head, list);
     if (cur?.kind === 'page' && !cur.loaded && !cur.loading) load(cur);
@@ -135,7 +137,7 @@ export function createBrowse(ctx) {
     } finally {
       f.loading = false;
       if (f.rev && f.next != null && !f.error) {                        // REVERSE needs the whole list: keep loading pages (capped)
-        if (f.items.length >= MAX_REVERSE) { f.rev = false; revSet(f.path, false); if (f === cur) say('LIST TOO LONG TO REVERSE'); }
+        if (f.items.length >= MAX_REVERSE) { f.rev = false; revSet(f.path, false); if (f === cur) say(t('LIST TOO LONG TO REVERSE')); }
         else queueMicrotask(() => load(f, true));
       }
       if (f === cur) { if (crumbEl && f.title) crumbEl.textContent = crumbText(); renderBody(); }
@@ -161,7 +163,7 @@ export function createBrowse(ctx) {
     ctx.cmd('browse.search', { q, source: f.source, offset: 0 }).then(p => {
       if (my !== searchToken || f !== cur) return;
       f.groups = (p.sections || []).map(s => ({ title: s.title, type: s.title.slice(0, -1).toLowerCase(), items: s.items, offset: SEARCH_PAGE, more: s.items.length >= SEARCH_PAGE, loading: false }));
-      f.notice = (p.sections || []).length ? '' : 'NO RESULTS';
+      f.notice = (p.sections || []).length ? '' : t('NO RESULTS');
     }).catch(e => { if (my === searchToken) { f.error = String(e.message || e); f.signin = /not signed in/i.test(f.error); } })
       .finally(() => { if (my === searchToken) { f.loading = false; if (f === cur) renderBody(); } });
   }
@@ -170,7 +172,7 @@ export function createBrowse(ctx) {
     try {
       const p = await ctx.cmd('browse.search', { q: f.q.trim(), source: f.source, types: [g.type], offset: g.offset });
       g.items.push(...(p.items || [])); g.offset = p.next_offset ?? g.offset; g.more = p.next_offset != null && (p.items || []).length > 0;
-    } catch (e) { say('ERR ' + (e.message || e)); } finally { g.loading = false; if (f === cur) renderBody(); }
+    } catch (e) { say(errText(e)); } finally { g.loading = false; if (f === cur) renderBody(); }
   }
   // Last 8 queries: the backend keeps them (state.json); localStorage is the fallback.
   async function loadRecent() {
@@ -224,10 +226,10 @@ export function createBrowse(ctx) {
 
   // one 72 px list row
   function rowEl(item, f, index) {
-    const act = () => (item.browsable ? open(item) : item.unplayable ? say('NOT PLAYABLE') : openSheet(item, f, index));
+    const act = () => (item.browsable ? open(item) : item.unplayable ? say(t('NOT PLAYABLE')) : openSheet(item, f, index));
     const el = h('div', { class: 'brow' + (item.browsable ? ' br-b' : ' br-t') + (item.unplayable ? ' dim' : ''), role: 'button', 'data-uri': item.uri },
       cover(item.image, 56),
-      h('div', { class: 'tx' }, h('div', { class: 'nm' }, item.name || ' '), h('div', { class: 'sb d' }, item.subtitle || ' ')),
+      h('div', { class: 'tx' }, h('div', { class: 'nm' }, item.name || ' '), h('div', { class: 'sb d' }, sub(item.subtitle))),
       h('div', { class: 'rt d' }, item.browsable ? '>' : item.duration_ms ? mmss(item.duration_ms / 1000) : ''));
     bindPress(el, item, f, index, act);
     focusItems.push({ el, kind: 'press', activate: act, uri: item.uri });
@@ -244,7 +246,7 @@ export function createBrowse(ctx) {
       await ctx.cmd('browse.favourite', { uri: item.uri, on, ...favMeta(item) });
       favChanged();
       return true;
-    } catch (e) { say('ERR ' + String(e.message || e).slice(0, 50)); return false; }
+    } catch (e) { say(errText(e)); return false; }
   }
   function tileEl(item, f, index) {
     const act = () => open(item);
@@ -255,8 +257,8 @@ export function createBrowse(ctx) {
     return el;
   }
   function addTile(f) {
-    const act = () => open({ uri: f.addPath, name: 'ADD PLAYLISTS' });
-    const el = h('div', { class: 'tile add', role: 'button', 'data-act': 'add', onclick: act }, h('div', { class: 'tplus' }, '+'), h('div', { class: 'tn' }, 'ADD'));
+    const act = () => open({ uri: f.addPath, name: 'ADD PLAYLISTS' });          // the crumb is translated by tr()
+    const el = h('div', { class: 'tile add', role: 'button', 'data-act': 'add', onclick: act }, h('div', { class: 'tplus' }, '+'), h('div', { class: 'tn' }, t('ADD')));
     focusItems.push({ el, kind: 'press', activate: act });
     return el;
   }
@@ -266,8 +268,8 @@ export function createBrowse(ctx) {
     if (f.addPath) cells.push(addTile(f));
     if (!wait) f.items.forEach((it, i) => { const k = f.rev ? n - 1 - i : i; cells.push(tileEl(f.items[k], f, k)); });
     kids.push(h('div', { class: 'tgrid' }, cells));
-    if (wait && !f.loading) kids.push(note('LOADING...', 'd'));
-    if (f.loaded && !n && !f.error && !f.loading) kids.push(note('NO FAVOURITE PLAYLISTS YET: TAP + TO CHOOSE SOME', 'd'));
+    if (wait && !f.loading) kids.push(note(t('LOADING...'), 'd'));
+    if (f.loaded && !n && !f.error && !f.loading) kids.push(note(t('NO FAVOURITE PLAYLISTS YET: TAP + TO CHOOSE SOME'), 'd'));
   }
   function pickerRow(item, f, index) {
     const chk = h('span', { class: 'chk' + (item.favourite ? ' on' : '') });
@@ -278,7 +280,7 @@ export function createBrowse(ctx) {
     };
     const el = h('div', { class: 'brow pick br-t', role: 'button', 'data-uri': item.uri, 'aria-checked': String(!!item.favourite), onclick: act },
       cover(item.image, 56),
-      h('div', { class: 'tx' }, h('div', { class: 'nm' }, item.name || ' '), h('div', { class: 'sb d' }, item.subtitle || ' ')),
+      h('div', { class: 'tx' }, h('div', { class: 'nm' }, item.name || ' '), h('div', { class: 'sb d' }, sub(item.subtitle))),
       h('div', { class: 'rt' }, chk));
     focusItems.push({ el, kind: 'press', activate: act, uri: item.uri });
     return el;
@@ -294,19 +296,19 @@ export function createBrowse(ctx) {
   function status(f, empty, banner) {
     const out = [];
     if (f.reauth && !f.signin && !banner) {
-      const go = () => ctx.cmd('spotify.login').catch(e => say('ERR ' + e.message));
-      out.push(pressRow('reauth', 'SIGN IN AGAIN (NEW PERMISSION)', go));
+      const go = () => ctx.cmd('spotify.login').catch(e => say(errText(e)));
+      out.push(pressRow('reauth', t('SIGN IN AGAIN (NEW PERMISSION)'), go));
     }
     if (f.signin) {
-      const go = () => ctx.cmd('spotify.login').catch(e => say('ERR ' + e.message));
-      const what = authState() === 'expired' ? 'SPOTIFY SESSION EXPIRED' : 'NOT SIGNED IN';
-      out.push(h('div', { class: 'bcenter' }, h('div', {}, what), h('button', { class: 'btn big signin', onclick: go }, 'SIGN IN TO SPOTIFY')));
+      const go = () => ctx.cmd('spotify.login').catch(e => say(errText(e)));
+      const what = authState() === 'expired' ? t('SPOTIFY SESSION EXPIRED') : t('NOT SIGNED IN');
+      out.push(h('div', { class: 'bcenter' }, h('div', {}, what), h('button', { class: 'btn big signin', onclick: go }, t('SIGN IN TO SPOTIFY'))));
       focusItems.push({ el: out.at(-1).querySelector('button'), kind: 'press', activate: go });
     } else if (f.error) {
       const off = netDown(f.error);
-      out.push(note(off && (f.kind === 'search' ? f.source : srcOf(f.path)) === 'spotify' ? 'NETWORK DOWN: CANNOT REACH SPOTIFY' : 'COULD NOT LOAD: ' + f.error.toUpperCase().slice(0, 60), 'd neterr'));
-      out.push(pressRow('retry', 'TAP TO RETRY', () => (f.kind === 'search' ? runSearch(f.q, true) : load(f, f.items.length > 0 && f.next != null))));
-    } else if (f.loading) out.push(note('LOADING...', 'd'));
+      out.push(note(off && (f.kind === 'search' ? f.source : srcOf(f.path)) === 'spotify' ? t('NETWORK DOWN: CANNOT REACH SPOTIFY') : t('COULD NOT LOAD: {why}', { why: tr(f.error).toUpperCase().slice(0, 60) }), 'd neterr'));
+      out.push(pressRow('retry', t('TAP TO RETRY'), () => (f.kind === 'search' ? runSearch(f.q, true) : load(f, f.items.length > 0 && f.next != null))));
+    } else if (f.loading) out.push(note(t('LOADING...'), 'd'));
     else if (empty) out.push(note(empty, 'd'));
     return out;
   }
@@ -333,39 +335,39 @@ export function createBrowse(ctx) {
     if (f.sections) {
       let shown = 0;
       for (const s of f.sections) {
-        if ((s.notice || /NOT CONFIGURED/.test(s.title)) && !s.items.length) { kids.push(h('div', { class: 'bcenter' }, h('div', {}, s.title))); shown++; continue; }
+        if ((s.notice || /NOT CONFIGURED/.test(s.title)) && !s.items.length) { kids.push(h('div', { class: 'bcenter' }, h('div', {}, tr(s.title)))); shown++; continue; }
         if (!s.items.length) continue;                       // unavailable / empty endpoint: hide the section
         shown++;
-        kids.push(section(s.title, true));
+        kids.push(section(tr(s.title), true));
         const capped = s.path && s.items.length > HOME_ROWS;
         (capped ? s.items.slice(0, HOME_ROWS) : s.items).forEach((it, i) => kids.push(rowEl(it, f, i)));
-        if (s.path) { const nm = ALL[s.path] || s.title; kids.push(pressRow('all', 'SEE ALL ' + nm, () => open({ uri: s.path, name: nm }), '>')); }
+        if (s.path) { const nm = ALL[s.path] || s.title; kids.push(pressRow('all', t('SEE ALL {name}', { name: tr(nm) }), () => open({ uri: s.path, name: nm }), '>')); }
       }
-      if (f.loaded && !shown && !f.signin && !f.error) kids.push(note('NOTHING HERE YET', 'd'));
+      if (f.loaded && !shown && !f.signin && !f.error) kids.push(note(t('NOTHING HERE YET'), 'd'));
     } else {
       const n = f.items.length, wait = f.rev && f.next != null && !f.error;       // reversed: only once the whole list is here
       const mk = f.picker ? pickerRow : rowEl;
       if (f.view === 'tiles') tilesBody(f, kids);
       else if (!wait) f.items.forEach((it, i) => { const k = f.rev ? n - 1 - i : i; kids.push(mk(f.items[k], f, k)); });
-      else if (!f.loading) kids.push(note('LOADING...', 'd'));
+      else if (!f.loading) kids.push(note(t('LOADING...'), 'd'));
     }
     const unavail = f.loaded && !f.items.length && !f.sections && (f.unavailable || []).length && !f.error;
-    kids.push(...status(f, f.loaded && !f.items.length && !f.sections && f.view !== 'tiles' ? (unavail ? 'NOT AVAILABLE FOR THIS ACCOUNT' : 'NOTHING HERE') : null, banner));
+    kids.push(...status(f, f.loaded && !f.items.length && !f.sections && f.view !== 'tiles' ? (unavail ? t('NOT AVAILABLE FOR THIS ACCOUNT') : t('NOTHING HERE')) : null, banner));
     if (f.next != null && !f.error && !f.rev) { const s = h('div', { class: 'sentinel' }); kids.push(s); more.observe(s); }
   }
 
   function detail(f) {
     const hd = f.header, canPlay = CAPS[srcOf(hd.uri)]?.ready;
     const play = shuffle => () => runAction({ args: { uri: hd.uri, action: 'now', shuffle }, go: true });
-    const pb = h('button', { class: 'btn big on', onclick: play(false) }, 'PLAY'), sb = h('button', { class: 'btn big', onclick: play(true) }, 'SHUFFLE');
+    const pb = h('button', { class: 'btn big on', onclick: play(false) }, t('PLAY')), sb = h('button', { class: 'btn big', onclick: play(true) }, t('SHUFFLE'));
     const fav = hd.type === 'playlist' && typeof hd.favourite === 'boolean';
     const toggle = async () => { const on = !hd.favourite; if (await setFav(hd, on)) { hd.favourite = on; if (f === cur) renderBody(); } };
-    const fb = fav ? h('button', { class: 'btn big favb' + (hd.favourite ? ' on' : ''), 'data-act': 'favourite', onclick: toggle }, hd.favourite ? 'FAVOURITE: ON' : 'FAVOURITE: OFF') : null;
+    const fb = fav ? h('button', { class: 'btn big favb' + (hd.favourite ? ' on' : ''), 'data-act': 'favourite', onclick: toggle }, hd.favourite ? t('FAVOURITE: ON') : t('FAVOURITE: OFF')) : null;
     if (canPlay) { focusItems.push({ el: pb, kind: 'press', activate: play(false) }, { el: sb, kind: 'press', activate: play(true) }); }
     if (fb) focusItems.push({ el: fb, kind: 'press', activate: toggle });
     const cv = cover(hd.image, 128); cv.classList.add('big');
     return h('div', { class: 'bdetail' }, h('div', { class: 'cover' }, cv),
-      h('div', { class: 'dinfo' }, h('div', { class: 'dn' }, hd.name), h('div', { class: 'ds d' }, hd.subtitle || ' '),
+      h('div', { class: 'dinfo' }, h('div', { class: 'dn' }, hd.name), h('div', { class: 'ds d' }, sub(hd.subtitle)),
         h('div', { class: 'spacer' }), canPlay ? h('div', { class: 'dbtn' }, pb, sb, fb) : null));
   }
 
@@ -374,21 +376,21 @@ export function createBrowse(ctx) {
     const banner = topBanner(f, kids);
     if (!f.q.trim()) {
       if (f.recent?.length) {
-        kids.push(section('RECENT SEARCHES', true));
+        kids.push(section(t('RECENT SEARCHES'), true));
         for (const q of f.recent) {
           const go = () => { f.q = q; input.value = q; clearTimeout(searchTimer); runSearch(q, true); };
           kids.push(pressRow('q', q, go));
         }
-      } else kids.push(note('TYPE TO SEARCH ' + CAPS[f.source].name, 'd'));
+      } else kids.push(note(t('TYPE TO SEARCH {name}', { name: CAPS[f.source].name }), 'd'));
       return;
     }
     for (const g of f.groups || []) {
       if (!g.items.length) continue;
-      kids.push(section(g.title, true));
+      kids.push(section(tr(g.title), true));
       g.items.forEach((it, i) => kids.push(rowEl(it, f, i)));
-      if (g.more) kids.push(pressRow('all', g.loading ? 'LOADING...' : 'MORE', () => moreGroup(g), '>'));
+      if (g.more) kids.push(pressRow('all', g.loading ? t('LOADING...') : t('MORE'), () => moreGroup(g), '>'));
     }
-    kids.push(...status(f, f.groups && !f.groups.length ? 'NO RESULTS' : null, banner));
+    kids.push(...status(f, f.groups && !f.groups.length ? t('NO RESULTS') : null, banner));
   }
 
   // ------------------------------------------------------------------ actions
@@ -396,26 +398,26 @@ export function createBrowse(ctx) {
     const caps = CAPS[srcOf(item.uri)] || {}, a = [];
     const add = (label, args, extra = {}) => a.push({ label, args, ...extra });
     if (item.kind === 'video') {                                    // YouTube: the video, or only its sound; the default mode is a setting
-      add('PLAY', { uri: item.uri, action: 'now', audio: false }, { go: true });
-      add('PLAY AUDIO ONLY', { uri: item.uri, action: 'now', audio: true }, { go: true });
-      add('PLAY NEXT', { uri: item.uri, action: 'next' });
-      add('ADD TO QUEUE', { uri: item.uri, action: 'queue' });
+      add(t('PLAY'), { uri: item.uri, action: 'now', audio: false }, { go: true });
+      add(t('PLAY AUDIO ONLY'), { uri: item.uri, action: 'now', audio: true }, { go: true });
+      add(t('PLAY NEXT'), { uri: item.uri, action: 'next' });
+      add(t('ADD TO QUEUE'), { uri: item.uri, action: 'queue' });
     } else if (item.type === 'track') {
-      if (caps.fromHere && IN_CONTEXT.test(f.path || '') && f.kind === 'page') add('PLAY FROM HERE', { path: f.path, action: 'from_here', from_item_id: item.uri, index }, { go: true });
-      add('PLAY NOW', { uri: item.uri, action: 'now' }, { go: true });
-      if (caps.next) add('PLAY NEXT', { uri: item.uri, action: 'next' });
-      if (caps.queue) add('ADD TO QUEUE', { uri: item.uri, action: 'queue' });
+      if (caps.fromHere && IN_CONTEXT.test(f.path || '') && f.kind === 'page') add(t('PLAY FROM HERE'), { path: f.path, action: 'from_here', from_item_id: item.uri, index }, { go: true });
+      add(t('PLAY NOW'), { uri: item.uri, action: 'now' }, { go: true });
+      if (caps.next) add(t('PLAY NEXT'), { uri: item.uri, action: 'next' });
+      if (caps.queue) add(t('ADD TO QUEUE'), { uri: item.uri, action: 'queue' });
     } else {
-      add('PLAY NOW', { uri: item.uri, action: 'now', shuffle: false }, { go: true });
-      if (caps.shuffle) add('SHUFFLE', { uri: item.uri, action: 'now', shuffle: true }, { go: true });
-      if (item.type !== 'artist' && caps.next) add('PLAY NEXT', { uri: item.uri, action: 'next' });
-      if (item.type !== 'artist' && caps.queue) add('ADD TO QUEUE', { uri: item.uri, action: 'queue' });
-      if (item.type === 'playlist' && item.favourite) add('REMOVE FROM FAVOURITES', null, { fav: item });
+      add(t('PLAY NOW'), { uri: item.uri, action: 'now', shuffle: false }, { go: true });
+      if (caps.shuffle) add(t('SHUFFLE'), { uri: item.uri, action: 'now', shuffle: true }, { go: true });
+      if (item.type !== 'artist' && caps.next) add(t('PLAY NEXT'), { uri: item.uri, action: 'next' });
+      if (item.type !== 'artist' && caps.queue) add(t('ADD TO QUEUE'), { uri: item.uri, action: 'queue' });
+      if (item.type === 'playlist' && item.favourite) add(t('REMOVE FROM FAVOURITES'), null, { fav: item });
     }
     return a;
   }
   function needReauth() {                                          // only when a player action needed the new permission
-    say('SIGN IN AGAIN (NEW PERMISSION)');
+    say(t('SIGN IN AGAIN (NEW PERMISSION)'));
     if (cur) { cur.reauth = true; if (!sheet) renderBody(); }
   }
   async function runAction(act) {
@@ -426,13 +428,13 @@ export function createBrowse(ctx) {
       const a = act.args.action;
       if (a === 'next' || a === 'queue') {
         if (r.needs_reauth) needReauth();
-        ctx.note(r.capped ? `ADDED FIRST ${r.added} TRACKS ONLY` : r.added > 1 ? `ADDED ${r.added} TRACKS TO QUEUE` : a === 'next' ? 'PLAYING NEXT' : 'ADDED TO QUEUE');
+        ctx.note(r.capped ? t('ADDED FIRST {n} TRACKS ONLY', { n: r.added }) : r.added > 1 ? t('ADDED {n} TRACKS TO QUEUE', { n: r.added }) : a === 'next' ? t('PLAYING NEXT') : t('ADDED TO QUEUE'));
       } else {
         if (r.needs_reauth) needReauth();
-        if (r.mode === 'alone' && a === 'from_here') say('PLAYING THE TRACK ALONE');
+        if (r.mode === 'alone' && a === 'from_here') say(t('PLAYING THE TRACK ALONE'));
         if (act.go) { cur.idx = focus.index(); ctx.go('now'); }
       }
-    } catch (e) { say('ERR ' + String(e.message || e).slice(0, 50)); }
+    } catch (e) { say(errText(e)); }
   }
   function openSheet(item, f, index) {
     if (sheet) return;

@@ -1,6 +1,7 @@
 // Display effects (glow/scanlines/brightness/motion) and power states.
 import { store } from './store.js';
 import { clamp } from './dom.js';
+import { setLang } from './i18n.js';
 
 const root = document.documentElement, $ = id => document.getElementById(id);
 const GLOW = { off: 0, low: .25, medium: .45, high: .7 }, SCAN = { off: 0, low: .12, medium: .22, high: .35 };
@@ -10,6 +11,7 @@ let prevPower = null, driftTimer = 0;
 export const motion = () => root.dataset.motion || 'full';
 
 export function applySettings() {
+  const lg = store.get('display.language'); if (lg) setLang(lg);       // unset until the settings arrive: keep the remembered language
   const g = store.get('display.glow') ?? 'medium', s = store.get('display.scanlines') ?? 'low';
   let m = store.get('display.motion') ?? 'full';
   if (reducedPref.matches && m === 'full') m = 'reduced';

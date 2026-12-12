@@ -164,7 +164,7 @@ Server -> client:
   (throttled to <= 10/s; position is interpolated client-side from `position` + `updated_at`).
 - `{"type":"settings","data":{"schema":{...},"values":{...}}}` on connect and after any change.
 - `{"type":"event","name":"...","data":{...}}` transient events:
-  `volume` (the top bar shows `VOL -32 dB` or `MUTE` in `#st-vol` for 1.5 s after the last change, updated in place; no overlay; while mpv is fullscreen the shell is hidden, so there is no volume feedback on screen during video), `wake`, `sleep`, `dim`, `undim`, `notice` `{text}` (a short global message for the top bar; there are no toasts), `home`,
+  `volume` (the top bar shows `VOL -32 dB` or `MUTE` in `#st-vol` for 1.5 s after the last change, updated in place; no overlay; while mpv is fullscreen the shell is hidden, so there is no volume feedback on screen during video), `wake`, `sleep`, `dim`, `undim`, `notice` `{text, key?, params?}` (a short global message for the top bar; there are no toasts; `key` is the English template with `{name}` placeholders and `params` its values, sent when the message has a variable part so the shell can translate it, see "Language"), `home`,
   `encoder` `{delta}` (only forwarded when the shell has "grabbed" the encoder, see `input.grab`),
   `encoder_push`, `encoder_long`.
 - `{"type":"queue","data":Queue}` the queue of one source changed (S4; see "Queue screen"); sent to every client, not part of the state
@@ -1122,6 +1122,27 @@ Helper programs, all optional at run time: `smbclient` (list shares, check a log
 
 Until built, `NasProvider` returns an empty Page with a single "NAS NOT CONFIGURED" section, the SRC row is greyed with that text and
 the search source toggle's NAS button is disabled; `play_uri` refuses `nas:` paths.
+
+## Language (`display.language`, `shell/js/i18n.js`, `shell/js/lang_sv.js`)
+`display.language` (`en` | `sv`, SYS > DISPLAY & IDLE, shown as ENGLISH / SVENSKA, `apply: live`, default `en`) translates the panel's own text. Music metadata
+(titles, artists, albums, playlist names, YouTube channels) and names the user typed (presets, NAS servers, Bluetooth devices, Wi-Fi networks) are never translated.
+- **The English text is the key.** `t('FORGET {name}?', { name })` returns the English text unchanged (placeholders filled) and the entry of `SV` in `lang_sv.js` in
+  Swedish; a missing entry falls back to English, so a gap never breaks a screen. `N_('...')` marks a text in a constant table that is translated later with `t()`
+  (it only helps the key extractor). Panel text is upper case; the vendored VT323 font has Å Ä Ö. There is no table for English: it is the code.
+- **Backend text.** A message that arrives ready-made (`notice`, error replies, page titles, notes, `output.label`, a NAS or room-correction error) goes through
+  `tr(text)`: exact entry, then a case-insensitive one, then entries with `{placeholders}` matched as patterns (`{name} CONNECTED`). `errText(e)` is "ERR " + `tr(message)`
+  (what the screens show for a refused command). A `notice` that has a variable part also sends `key` + `params` (`Controller.notice(text, key, **params)`) and the shell
+  prefers `t(key, params)`. A backend message without an entry is shown in English.
+- **Live switching.** `fx.applySettings()` (called on every `settings` push) calls `setLang()`; a change refreshes the tabs and the chips of `index.html` (`applyStatic()`)
+  and fires the `onLang` listeners (`main.js` re-renders the current screen, the top bar and the engine chip). The language is also kept in `localStorage`
+  (`amber.lang`) so a reload shows the right language before the settings arrive. Schema labels, value labels and enum values go through `t()` in `dom.js` / `controls.js`
+  (`labelFor`, `fmtValue`, `segmented`), so a new setting only needs its Swedish entry.
+- **Adding a text.** Wrap it in `t()`, add the Swedish entry to `lang_sv.js` (same placeholders). Keep labels as short as the English ones: buttons are 64 px high and
+  as wide as their text; a 2-column setting row has about 17 characters for its label (longer ones are cut with an ellipsis, as before).
+- **Tests.** `tests/shell/test_i18n.py`: the table has no duplicates and the same placeholders on both sides; every `t()` / `N_()` / `tr()` literal in `shell/js`, every label,
+  value label and enum value of `config/schema.json` and every static message of `src/amber/backend` (`NasError("...")`, `notice("...")`, ...) has a Swedish entry (texts
+  looked up with a variable are listed in `DYNAMIC` there); in a browser the setting switches the tabs and the open page live, no English words are left on the screens,
+  nothing is cut off at 960x544, backend notices are translated. `AMBER_SHOTS=<dir>` saves the screenshots.
 
 ## Cover art (`shell/js/dither.js`)
 All covers go through one module: `showCover(canvas, url, progressive, kind)` for NOW and `ditherCover(url, g)` (a promise of a g x g canvas, never rejects,

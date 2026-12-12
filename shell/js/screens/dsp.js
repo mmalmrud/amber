@@ -3,10 +3,11 @@ import { store } from '../store.js';
 import { focus } from '../focus.js';
 import { h, pct, blocks, labelFor, fmtDb } from '../dom.js';
 import { settingRow, segmented, bandSlider, setValue } from '../controls.js';
+import { t, tr, errText } from '../i18n.js';
 
 const hz = f => (f >= 1000 ? +(f / 1000).toFixed(1) + 'K' : String(f));
 export function subhead(ctx, items, title, back) {
-  const btn = h('button', { class: 'btn', onclick: back || ctx.back }, '< BACK');
+  const btn = h('button', { class: 'btn', onclick: back || ctx.back }, t('< BACK'));
   items.push({ el: btn, kind: 'press', activate: back || ctx.back });
   return h('div', { class: 'subhead' }, btn, h('span', { class: 'title' }, title));
 }
@@ -26,15 +27,15 @@ function eqBands(items, ui) {
 // Presets come from the dsp.presets definitions (built-ins first, then the saved ones); 'custom' is shown when the bands were edited by hand.
 const NAME_MAX = 16, NAME_OK = /^[A-Z0-9][A-Z0-9 .+_-]*$/;                  // same rules as settings.normalize_preset_name
 const normName = v => String(v).trim().replace(/ +/g, ' ').toUpperCase();
-const ago = t => { const s = Math.max(0, Math.floor(Date.now() / 1000 - t)); return s < 60 ? s + 'S' : s < 3600 ? Math.floor(s / 60) + 'M' : Math.floor(s / 3600) + 'H'; };
-const fail = ctx => e => ctx.note('ERR ' + String(e.message || e).toUpperCase().slice(0, 50));
+const ago = tm => { const s = Math.max(0, Math.floor(Date.now() / 1000 - tm)); return s < 60 ? s + t('S') : s < 3600 ? Math.floor(s / 60) + t('M') : Math.floor(s / 3600) + t('H'); };
+const fail = ctx => e => ctx.note(errText(e));
 
 function presetRow(ctx, items) {
   const cur = store.state.dsp.preset, list = Object.keys(store.get('dsp.presets') || {});
   const go = d => { const i = list.indexOf(store.state.dsp.preset); ctx.cmd('dsp.preset', { name: list[(i + d + list.length) % list.length] }).catch(fail(ctx)); };
   const row = h('div', { class: 'row', style: 'padding:0', 'data-row': 'preset' },
     h('button', { class: 'arr', 'aria-label': 'previous preset', style: 'border-right:2px solid var(--b)', onclick: () => go(-1) }, '<'),
-    h('span', { class: 'pname' }, 'PRESET: ' + String(cur).toUpperCase()),
+    h('span', { class: 'pname' }, t('PRESET: {name}', { name: String(cur).toUpperCase() })),
     h('button', { class: 'arr', 'aria-label': 'next preset', style: 'border-left:2px solid var(--b)', onclick: () => go(1) }, '>'));
   items.push({ el: row, kind: 'edit', step: go });
   return row;
@@ -43,26 +44,26 @@ function presetRow(ctx, items) {
 // The clip row: headroom (the preamp cut that absorbs the EQ boost) and what CamillaDSP clipped since the last reset.
 function clipText(d) {
   const c = d.clip || { count: 0, last_at: null };
-  if (!c.count) return d.clipped ? 'CLIPPING' : 'CLIP: NONE';
-  return `CLIP: ${c.count} · LAST ${c.last_at ? ago(c.last_at) + ' AGO' : '--'}`;
+  if (!c.count) return d.clipped ? t('CLIPPING') : t('CLIP: NONE');
+  return t('CLIP: {n} · LAST {ago}', { n: c.count, ago: c.last_at ? t('{t} AGO', { t: ago(c.last_at) }) : '--' });
 }
 function clipRow(ctx, items, d) {
   const line = h('div', { class: 'cl2' + (d.clipped ? ' hot' : '') }, clipText(d));
   const reset = () => ctx.cmd('dsp.clip_reset').catch(fail(ctx));
-  const btn = h('button', { class: 'btn big rbtn' + (d.clip?.count ? '' : ' dis'), 'data-act': 'clip-reset', onclick: reset }, 'RESET');
+  const btn = h('button', { class: 'btn big rbtn' + (d.clip?.count ? '' : ' dis'), 'data-act': 'clip-reset', onclick: reset }, t('RESET'));
   items.push({ el: btn, kind: 'press', activate: reset });
   return h('div', { class: 'row cliprow', 'data-row': 'clip' },
-    h('div', { class: 'cl' }, h('div', {}, 'HEADROOM ' + (d.headroom_db ?? 0).toFixed(1) + ' dB'), line), btn);
+    h('div', { class: 'cl' }, h('div', {}, t('HEADROOM {db} dB', { db: (d.headroom_db ?? 0).toFixed(1) })), line), btn);
 }
 
 function mainView(ctx, items, ui, sheets) {
   const s = store.state, d = s.dsp;
   const bypass = () => ctx.cmd('dsp.bypass', { on: !store.state.dsp.bypass }).catch(fail(ctx));
   const mine = (d.user_presets || []).includes(d.preset);
-  const del = () => (mine ? sheets.del(d.preset) : ctx.note(d.preset === 'custom' ? 'NOTHING TO DELETE' : 'BUILT-IN PRESETS STAY'));
-  const bBtn = h('button', { class: 'btn big' + (d.bypass ? '' : ' on'), 'data-act': 'bypass', onclick: bypass }, d.bypass ? 'BYPASS' : 'DSP ON');
-  const saveBtn = h('button', { class: 'btn big', 'data-act': 'save', onclick: () => sheets.save() }, 'SAVE AS');
-  const delBtn = h('button', { class: 'btn big' + (mine ? '' : ' dis'), 'data-act': 'delete', onclick: del }, 'DELETE');
+  const del = () => (mine ? sheets.del(d.preset) : ctx.note(d.preset === 'custom' ? t('NOTHING TO DELETE') : t('BUILT-IN PRESETS STAY')));
+  const bBtn = h('button', { class: 'btn big' + (d.bypass ? '' : ' on'), 'data-act': 'bypass', onclick: bypass }, d.bypass ? t('BYPASS') : t('DSP ON'));
+  const saveBtn = h('button', { class: 'btn big', 'data-act': 'save', onclick: () => sheets.save() }, t('SAVE AS'));
+  const delBtn = h('button', { class: 'btn big' + (mine ? '' : ' dis'), 'data-act': 'delete', onclick: del }, t('DELETE'));
   const top = h('div', { class: 'top' }, presetRow(ctx, items), saveBtn, delBtn, bBtn);
   items.push({ el: saveBtn, kind: 'press', activate: () => sheets.save() }, { el: delBtn, kind: 'press', activate: del }, { el: bBtn, kind: 'press', activate: bypass });
   const eq = eqBands(items, ui);
@@ -72,32 +73,32 @@ function mainView(ctx, items, ui, sheets) {
   const right = h('div', { class: 'right stack' }, toneRows);
   right.append(clipRow(ctx, items, d));
   const goXo = () => ctx.go('dsp', 'crossover'), off = s.output.mode === 'sub_off';
-  const xo = h('button', { class: 'row pad' + (off ? ' inactive' : ''), 'data-row': 'crossover', onclick: off ? () => ctx.note('NO SUB IN STEREO MODE') : goXo },
-    h('span', {}, 'CROSSOVER / SUB'), off ? h('span', { class: 'd' }, 'N/A: STEREO') : h('span', {}, '>'));   // no sub output in stereo mode: shown, not reachable, with the reason
+  const xo = h('button', { class: 'row pad' + (off ? ' inactive' : ''), 'data-row': 'crossover', onclick: off ? () => ctx.note(t('NO SUB IN STEREO MODE')) : goXo },
+    h('span', {}, t('CROSSOVER / SUB')), off ? h('span', { class: 'd' }, t('N/A: STEREO')) : h('span', {}, '>'));   // no sub output in stereo mode: shown, not reachable, with the reason
   if (!off) items.push({ el: xo, kind: 'press', activate: goXo });
   right.append(xo);
-  const status = d.state && d.state !== 'running' ? 'DSP: ' + String(d.state).toUpperCase() : d.bypass ? 'BYPASS: EQ AND SHELVES OFF, LEVEL MATCHED' : '';
+  const status = d.state && d.state !== 'running' ? t('DSP: {state}', { state: tr(String(d.state)).toUpperCase() }) : d.bypass ? t('BYPASS: EQ AND SHELVES OFF, LEVEL MATCHED') : '';
   return h('div', { class: 'dsp' }, top, h('div', { class: 'body' }, eq, right), h('div', { class: 'note' }, status));
 }
 
 function crossoverView(ctx, items) {
   const keys = store.keys(/(^|\.)(sub|crossover)(\.|_)/);
   const mgmt = keys.filter(k => /management|mains/.test(k)), rest = keys.filter(k => !mgmt.includes(k));
-  const label = x => String(x).replace(/highpassed/i, 'high-passed').replace(/_/g, ' ').toUpperCase();
+  const label = x => t(String(x).replace(/highpassed/i, 'high-passed').replace(/_/g, ' ').toUpperCase());
   const m = store.state.output.mode;
-  return h('div', { class: 'dspsub' }, subhead(ctx, items, 'DSP / ' + store.state.output.label),
+  return h('div', { class: 'dspsub' }, subhead(ctx, items, 'DSP / ' + tr(store.state.output.label)),
     h('div', { class: 'cols' },
-      h('div', {}, h('div', { class: 'lab' }, 'SUB'), h('div', { class: 'stack' }, rest.map(k => settingRow(k, items)))),
-      mgmt.length ? h('div', {}, h('div', { class: 'lab' }, 'BASS MANAGEMENT'), h('div', { class: 'stack' }, mgmt.map(k => segmented(k, items, label)))) : null),
-    m === 'sub_off' ? h('div', { class: 'note' }, 'SUB OUTPUT IS OFF') : null);
+      h('div', {}, h('div', { class: 'lab' }, t('SUB')), h('div', { class: 'stack' }, rest.map(k => settingRow(k, items)))),
+      mgmt.length ? h('div', {}, h('div', { class: 'lab' }, t('BASS MANAGEMENT')), h('div', { class: 'stack' }, mgmt.map(k => segmented(k, items, label)))) : null),
+    m === 'sub_off' ? h('div', { class: 'note' }, t('SUB OUTPUT IS OFF')) : null);
 }
 
 function headphonesView(ctx, items) {
   const v = store.state.volume, p = pct(v.db, v.min_db, v.max_db);
   const step = d => ctx.cmd('volume.step', { steps: Math.sign(d) }).catch(() => {});
-  const volRow = h('div', { class: 'row' }, h('span', { class: 'lbl' }, 'HEADPHONE VOLUME'),
+  const volRow = h('div', { class: 'row' }, h('span', { class: 'lbl' }, t('HEADPHONE VOLUME')),
     h('span', { class: 'val' }, h('button', { class: 'arr', onclick: () => step(-1) }, '-'),
-      h('span', { class: 'v', style: 'min-width:240px' }, v.muted ? 'MUTE' : blocks(p, 12) + ' ' + fmtDb(v.db)),
+      h('span', { class: 'v', style: 'min-width:240px' }, v.muted ? t('MUTE') : blocks(p, 12) + ' ' + fmtDb(v.db)),
       h('button', { class: 'arr', onclick: () => step(1) }, '+')));
   items.push({ el: volRow, kind: 'edit', step });
   const keys = store.keys(/^headphones?\./);
@@ -107,7 +108,7 @@ function headphonesView(ctx, items) {
     if (sc.type === 'enum' && sc.values.length <= 4) { out.push(h('div', { class: 'lab', style: 'margin:6px 0 0' }, labelFor(k, sc)), segmented(k, items)); }
     else out.push(settingRow(k, items));
   });
-  out.push(h('div', { class: 'note' }, 'SPEAKER OUTPUTS ARE MUTED WHILE HEADPHONES ARE PLUGGED IN'));
+  out.push(h('div', { class: 'note' }, t('SPEAKER OUTPUTS ARE MUTED WHILE HEADPHONES ARE PLUGGED IN')));
   return h('div', { class: 'stack', style: 'gap:8px' }, out);
 }
 
@@ -155,30 +156,30 @@ export function createDsp(ctx, route, ui) {
     let n = 1; while (all.includes('CUSTOM ' + n)) n++;
     const input = h('input', { class: 'sfield upper', type: 'text', maxlength: NAME_MAX, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-label': 'preset name', value: mine.includes(d.preset) ? d.preset : 'CUSTOM ' + n });
     const msg = h('div', { class: 'note smsg' }, '');
-    const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'confirm-save' }, 'SAVE'), cancel = h('button', { class: 'btn big sbtn', onclick: close }, 'CANCEL');
+    const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'confirm-save' }, t('SAVE')), cancel = h('button', { class: 'btn big sbtn', onclick: close }, t('CANCEL'));
     const problem = () => {
       const v = normName(input.value);
-      if (!v) return 'TYPE A NAME';
-      if (v.length > NAME_MAX) return `AT MOST ${NAME_MAX} CHARACTERS`;
-      if (!NAME_OK.test(v)) return 'USE A-Z 0-9 SPACE . + - _';
-      if (all.some(x => x.toUpperCase() === v && !mine.includes(x))) return 'BUILT-IN NAME: PICK ANOTHER';
+      if (!v) return t('TYPE A NAME');
+      if (v.length > NAME_MAX) return t('AT MOST {n} CHARACTERS', { n: NAME_MAX });
+      if (!NAME_OK.test(v)) return t('USE A-Z 0-9 SPACE . + - _');
+      if (all.some(x => x.toUpperCase() === v && !mine.includes(x))) return t('BUILT-IN NAME: PICK ANOTHER');
       return '';
     };
     const refresh = () => {
       const p = problem(), v = normName(input.value);
-      msg.textContent = p || (mine.includes(v) ? 'REPLACES THE SAVED PRESET' : 'BANDS, BASS AND TREBLE ARE SAVED (NOT BALANCE OR SUB)');
+      msg.textContent = p || (mine.includes(v) ? t('REPLACES THE SAVED PRESET') : t('BANDS, BASS AND TREBLE ARE SAVED (NOT BALANCE OR SUB)'));
       msg.classList.toggle('bad', !!p);
-      ok.textContent = mine.includes(v) ? 'REPLACE' : 'SAVE';
+      ok.textContent = mine.includes(v) ? t('REPLACE') : t('SAVE');
     };
     const save = async () => {
       const p = problem(); if (p) { msg.textContent = p; msg.classList.add('bad'); return; }
       try { const r = await ctx.cmd('dsp.preset_save', { name: normName(input.value) }); input.blur(); close(); }
-      catch (e) { msg.textContent = 'ERR ' + String(e.message || e).toUpperCase().slice(0, 60); msg.classList.add('bad'); }
+      catch (e) { msg.textContent = errText(e, 60); msg.classList.add('bad'); }
     };
     ok.onclick = save;
     input.addEventListener('input', refresh);
     input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape') { e.preventDefault(); input.blur(); close(); } });
-    const box = h('div', { class: 'sheet top' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, 'SAVE PRESET AS')), input, msg, h('div', { class: 'sgrid' }, cancel, ok));
+    const box = h('div', { class: 'sheet top' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, t('SAVE PRESET AS'))), input, msg, h('div', { class: 'sgrid' }, cancel, ok));
     mount(box, 1, [{ el: cancel, kind: 'press', activate: close }, { el: ok, kind: 'press', activate: save }]);
     refresh();
     setTimeout(() => { if (input.isConnected) { input.focus(); input.select(); } }, 60);
@@ -187,8 +188,8 @@ export function createDsp(ctx, route, ui) {
   function deleteSheet(name) {
     if (sheet) return;
     const go = async () => { try { await ctx.cmd('dsp.preset_delete', { name }); close(); } catch (e) { close(); fail(ctx)(e); } };
-    const cancel = h('button', { class: 'btn big sbtn', onclick: close }, 'CANCEL'), ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'confirm-delete', onclick: go }, 'DELETE');
-    const box = h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, `DELETE ${String(name).toUpperCase()}?`)), h('div', { class: 'sgrid' }, cancel, ok));
+    const cancel = h('button', { class: 'btn big sbtn', onclick: close }, t('CANCEL')), ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'confirm-delete', onclick: go }, t('DELETE'));
+    const box = h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, t('DELETE {name}?', { name: String(name).toUpperCase() }))), h('div', { class: 'sgrid' }, cancel, ok));
     mount(box, 0, [{ el: cancel, kind: 'press', activate: close }, { el: ok, kind: 'press', activate: go }]);
   }
   return api;

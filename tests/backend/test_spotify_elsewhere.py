@@ -133,7 +133,7 @@ async def test_transport_and_seek_are_not_sent_to_the_other_device(rig):
     with pytest.raises(CommandError):
         await c.handle_cmd(None, "transport.seek", {"position": 5})
     assert sent(sc) == [] and c.spotify_web.calls == []
-    assert ("notice", {"text": "SPOTIFY IS PLAYING ON IPHONE"}) in c.events
+    assert ("notice", {"text": "SPOTIFY IS PLAYING ON IPHONE", "key": "SPOTIFY IS PLAYING ON {device}", "params": {"device": "IPHONE"}}) in c.events
     assert not any(n == "toast" for n, _ in c.events)
     assert c.spotify_web.reads == 5                    # one /me/player read per command, no polling
     assert c.snapshot()["now"]["playing"] is False      # the top bar's play state follows state.now

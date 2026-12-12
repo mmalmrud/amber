@@ -6,16 +6,17 @@ import { spotifySettings } from './spotify_settings.js';
 import { youtubeSettings } from './youtube_settings.js';
 import { createNas, nasSummary, nasServers } from './nas.js';
 import { usbList, usbSettings, usbSummary, usbSig, usbInputs, NO_INPUTS } from './usb.js';
+import { t, tr, N_ } from '../i18n.js';
 
 const SOURCES = [
-  ['nas', 'NAS LIBRARY', 'MPD'], ['spotify', 'SPOTIFY', 'CONNECT'],
-  ['bluetooth', 'BLUETOOTH', 'A2DP SINK'], ['youtube', 'YOUTUBE', 'MPV · COLOR VIDEO'], ['usb', 'USB', 'CAPTURE CARDS'],
+  ['nas', N_('NAS LIBRARY'), 'MPD'], ['spotify', 'SPOTIFY', 'CONNECT'],
+  ['bluetooth', 'BLUETOOTH', 'A2DP SINK'], ['youtube', 'YOUTUBE', N_('MPV · COLOR VIDEO')], ['usb', 'USB', N_('CAPTURE CARDS')],
 ];
 // What is wrong with the Spotify engine (Soloist), if anything: shown instead of "CONNECT" on the SPOTIFY row.
 export function spotifyHint(s) {
   const name = store.get('spotify.device_name') || 'Amber';
-  if (s?.services?.spotify === false) return 'SPOTIFY ENGINE OFFLINE';
-  if (s?.services?.spotify_paired === false) return `PAIR: CHOOSE '${String(name).toUpperCase()}' IN A SPOTIFY APP ONCE`;
+  if (s?.services?.spotify === false) return t('SPOTIFY ENGINE OFFLINE');
+  if (s?.services?.spotify_paired === false) return t("PAIR: CHOOSE '{name}' IN A SPOTIFY APP ONCE", { name: String(name).toUpperCase() });
   return null;
 }
 const EDIT = { nas: 'NAS', spotify: 'SPOTIFY', bluetooth: 'BLUETOOTH', youtube: 'YOUTUBE', usb: 'USB' };     // sources with their own settings: an EDIT button in the row opens SRC / <name> SETTINGS
@@ -39,9 +40,9 @@ export function createSrc(ctx, route) {
         const nas = id === 'nas', nasOff = nas && !nasServers(store.state).length;      // NAS: enabled once a server is configured (EDIT adds one)
         const usb = id === 'usb', usbOff = usb && !usbInputs(store.state).length;        // USB: greyed while no capture card is connected
         const bt = store.state?.bluetooth;
-        const sub = usb ? usbSummary(store.state) : id === 'youtube' && store.state?.youtube?.available === false ? 'YT-DLP / MPV MISSING' : id === 'spotify' && hint ? hint : id === 'bluetooth' ? (!bt?.available ? 'NOT AVAILABLE' : btConnected(store.state) ? 'CONNECTED: ' + String(btConnected(store.state).name).toUpperCase() : bt.pairing?.active ? 'PAIRING...' : sub0) : sub0;
+        const sub = usb ? usbSummary(store.state) : id === 'youtube' && store.state?.youtube?.available === false ? t('YT-DLP / MPV MISSING') : id === 'spotify' && hint ? hint : id === 'bluetooth' ? (!bt?.available ? t('NOT AVAILABLE') : btConnected(store.state) ? t('CONNECTED: {name}', { name: String(btConnected(store.state).name).toUpperCase() }) : bt.pairing?.active ? t('PAIRING...') : sub0) : id === 'youtube' || id === 'usb' ? t(sub0) : sub0;
         const pick = () => {
-          if (nasOff) return ctx.note('NAS NOT CONFIGURED · TAP EDIT TO ADD A SERVER');
+          if (nasOff) return ctx.note(t('NAS NOT CONFIGURED · TAP EDIT TO ADD A SERVER'));
           if (usbOff) return ctx.note(NO_INPUTS);
           if (usb) return ctx.go('src', 'usb');                       // USB: pick the input in the list (it selects the source when played)
           ctx.cmd('source.select', { source: id }).catch(() => {});
@@ -53,12 +54,12 @@ export function createSrc(ctx, route) {
         const active = id === cur && !nasOff && !usbOff;
         // .srow carries the row border (and the amber fill when active); the source button fills it, EDIT sits at its right edge
         const row = h('button', { class: 'row' + (nasOff || usbOff ? ' d nas' : '') + (id === 'spotify' && hint ? ' warn' : ''), onclick: pick },
-          h('span', {}, (active ? '> ' : '  ') + name), h('small', {}, nas ? nasSummary(store.state) : sub));
+          h('span', {}, (active ? '> ' : '  ') + t(name)), h('small', {}, nas ? nasSummary(store.state) : sub));
         items.push({ el: row, kind: 'press', activate: pick });
         const box = h('div', { class: 'srow' + (active ? ' on' : '') }, row);
         if (EDIT[id]) {
           const edit = () => ctx.go('src', EDIT_SUB[id] || id);
-          const eb = h('button', { class: 'edit', onclick: edit, 'aria-label': EDIT[id] + ' SETTINGS' }, 'EDIT');
+          const eb = h('button', { class: 'edit', onclick: edit, 'aria-label': EDIT[id] + ' SETTINGS' }, t('EDIT'));
           items.push({ el: eb, kind: 'press', activate: edit });
           box.append(eb);
         }

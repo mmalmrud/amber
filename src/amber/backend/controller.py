@@ -473,11 +473,13 @@ class Controller:
             if c.id in reg:
                 reg[c.id]["last_seen"] = stamp
                 if c.id in used or reg[c.id]["role"] == "primary":
-                    self.notice(f"{reg[c.id]['name'].upper()} DISCONNECTED")
+                    name = reg[c.id]["name"].upper()
+                    self.notice(f"{name} DISCONNECTED", "{name} DISCONNECTED", name=name)
         if not first:
             for c in added:
                 if c.id in used:
-                    self.notice(f"{reg.get(c.id, {}).get('name', c.name).upper()} CONNECTED")
+                    name = reg.get(c.id, {}).get("name", c.name).upper()
+                    self.notice(f"{name} CONNECTED", "{name} CONNECTED", name=name)
         if reg != self.cfg["devices"]:
             try:
                 settings.stage_value(self._user, "devices", reg, origin="cli")
@@ -531,10 +533,15 @@ class Controller:
     def event(self, name: str, data: dict | None = None) -> None:
         self._spawn(self._send_all({"type": "event", "name": name, "data": data or {}}))
 
-    def notice(self, text: str) -> None:
+    def notice(self, text: str, key: str | None = None, **params: str) -> None:
         """A short global message for the top bar's status area (the shell shows it for a few seconds). Errors that belong to a
-        screen travel in state or in a command reply instead."""
-        self.event("notice", {"text": text})
+        screen travel in state or in a command reply instead. `text` is the English message; a message with a variable part also
+        sends `key` (the English template with {name} placeholders) and `params`, which the shell translates (docs/ARCHITECTURE.md
+        "Language"); without them the shell translates `text` by matching it against its table."""
+        data: dict = {"text": text}
+        if key:
+            data.update(key=key, params=params)
+        self.event("notice", data)
 
     def _persisted(self) -> dict:
         return {"speakers_db": self.volume.speakers_db, "headphones_db": self.volume.headphones_db,
@@ -1455,7 +1462,8 @@ class Controller:
             return False
         if dev is None or dev["name"] == self._device_name():
             return False
-        self.notice(f"SPOTIFY IS PLAYING ON {dev['name'].upper() or 'ANOTHER DEVICE'}")
+        device = dev["name"].upper() or "ANOTHER DEVICE"
+        self.notice(f"SPOTIFY IS PLAYING ON {device}", "SPOTIFY IS PLAYING ON {device}", device=device)
         return True
 
     async def _on_spotify(self, frag: dict) -> None:

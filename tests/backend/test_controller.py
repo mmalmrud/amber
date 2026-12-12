@@ -375,3 +375,8 @@ async def test_no_toast_method_or_event_is_left(ctrl):
     ctrl.notice("X")
     assert (await events(ctrl, "notice"))[-1]["data"] == {"text": "X"}
     assert await events(ctrl, "toast") == []
+
+
+async def test_notice_with_a_variable_part_sends_the_template_for_the_shell_to_translate(ctrl):
+    ctrl.notice("SPOTIFY IS PLAYING ON KITCHEN", "SPOTIFY IS PLAYING ON {device}", device="KITCHEN")
+    assert (await events(ctrl, "notice"))[-1]["data"] == {"text": "SPOTIFY IS PLAYING ON KITCHEN", "key": "SPOTIFY IS PLAYING ON {device}", "params": {"device": "KITCHEN"}}
