@@ -232,7 +232,7 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
 | `rc.measure` | `{position?}` | (re)measure one position (after an error, an outlier, or from the result screen) |
 | `rc.cancel` / `rc.discard` | | abort the run / drop the previewed result; both restore the normal DSP rendering |
 | `rc.preview` | `{on?}` | A/B: corrected or bypassed (level-matched by the preamp); toggles without `on` |
-| `rc.apply` | | guard-rail check again, write `data/room-correction/<mode>.json`, `room_correction.enabled` true |
+| `rc.apply` | | guard-rail check again (and refuses with NOTHING TO CORRECT when the result has no PEQ bands and no preamp cut), write `data/room-correction/<mode>.json`, `room_correction.enabled` true |
 | `rc.undo` / `rc.done` / `rc.disable` / `rc.status` / `rc.devices` | | undo the last apply (from `<mode>.prev.json`) / leave the APPLIED screen / correction off, file kept / the state / capture cards |
 | `rc.cal_open` / `rc.cal_close` / `rc.cal_accept` `{orientation: "0"\|"90", confirm?}` / `rc.cal_reject` / `rc.cal_select` `{name}` / `rc.cal_delete` `{name}` | | microphone calibration file: window, accept an uploaded file, choose the active one |
 | `update.check` | | `git fetch` + compare with the tracked upstream; result `{current, available, behind, checked_at}`; offline or no upstream: state `update.status` becomes `failed` with `error` (the command still replies ok) |
@@ -748,7 +748,7 @@ reference, which cancels the analog path) with `camilla_gen.response_db`, the re
 ## Room correction (SYS > ROOM CORRECTION, milestone 5)
 
 One-button wizard: SETUP (mic, calibration file, level meter) -> MEASURE (a 6 s log sweep per channel at 3-5 mic positions, "move mic"
-prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BYPASS, DISCARD, REDO) -> APPLIED (A/B, UNDO, DONE).
+prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BYPASS, DISCARD, REDO; with no bands and no preamp it says NOTHING TO CORRECT and offers neither APPLY nor A/B) -> APPLIED (A/B, UNDO, DONE).
 
 * **Method.** Farina exponential sweep 20 Hz-20 kHz, deconvolved with the inverse filter; the impulse response is cropped, its magnitude
   smoothed (1/6 octave, power average) and calibrated with the UMIK file (subtracted in dB). The positions are averaged as **magnitudes**
@@ -772,7 +772,7 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
 * **Rendering, nothing persisted until APPLY.** The Controller renders from memory while the wizard runs: `_rc_flat` (measuring: `dsp.bypass`
   on, correction off) and `_rc_override` (`{"room": filters}` preview, `{"off": true}` A/B bypass) change the config passed to
   `camilla_gen.render(..., room=)`; the settings and `data/room-correction/` are untouched, so a crash leaves the old state. Changes go through
-  the normal in-place `apply_dsp` (with the duck on topology changes). APPLY writes the undo slot `<mode>.prev.json` (`{prev, prev_enabled}`, so UNDO survives a backend restart) and then `data/room-correction/<mode>.json` (`{"mains": [...], "sub": [],
+  the normal in-place `apply_dsp` (with the duck on topology changes). APPLY writes the undo slot `<mode>.prev.json` (`{prev, prev_enabled}`, `prev_enabled` being the effective value before APPLY; UNDO sets it back, so a first-ever APPLY leaves no `enabled` override in settings.json after UNDO; survives a backend restart) and then `data/room-correction/<mode>.json` (`{"mains": [...], "sub": [],
   "meta": {...}}`, the file camilla_gen already reads) and sets `room_correction.enabled`. One correction per output mode; `state.roomcorr.active`
   describes the current mode, and a mode without a file says "NONE FOR THIS OUTPUT MODE" (`active.others` lists the modes that have one; the shell
   then shows RE-MEASURE, also in the SYS menu). A profile measured in another mode is never applied.

@@ -422,3 +422,17 @@ def test_encoder_focus_on_the_last_setup_row_lands_above_the_action_row(browser,
     last = pg.locator(".rcscreen .stack").locator("> *").last.bounding_box()
     assert last["y"] + last["height"] <= pg.locator(".seg.act").bounding_box()["y"] + 1, (last, top)
     pg.close()
+
+
+def test_result_with_no_bands_says_nothing_to_correct(browser, server):
+    pg = open_room(browser, server, "mock=1&rc=flat")
+    run_to_result(pg)
+    assert "NOTHING TO CORRECT" in pg.inner_text("[data-role=nothing]") and "WITHIN TOLERANCE" in pg.inner_text("[data-role=nothing-note]")
+    assert pg.locator("[data-act=apply]").count() == 0 and pg.locator("[data-act=ab]").count() == 0
+    assert pg.locator("[data-act=discard]").count() == 1 and pg.locator("[data-act=redo]").count() == 1
+    assert pg.locator(".toast").count() == 0 and pg.errors == []
+    pg.close()
+    pg = open_room(browser, server)                                             # a normal result keeps APPLY and A/B
+    run_to_result(pg)
+    assert pg.locator("[data-act=apply]").count() == 1 and pg.locator("[data-act=ab]").count() == 1 and pg.locator("[data-role=nothing]").count() == 0
+    pg.close()

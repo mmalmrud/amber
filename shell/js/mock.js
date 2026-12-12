@@ -466,8 +466,9 @@ export function createMock(store) {
     const mode = (f, f0, g, w) => g * Math.exp(-((Math.log2(f / f0)) ** 2) / (2 * w * w));
     const measured = freqs.map(f => +(mode(f, 45, 8, 0.12) + mode(f, 110, 5, 0.15) + mode(f, 70, -4, 0.1)).toFixed(1));
     const corrected = freqs.map((f, i) => +(f > rc.max_hz ? measured[i] : measured[i] * 0.2).toFixed(1));
-    const bands = [{ freq: 45, q: 3.2, gain: -6.4 }, { freq: 110, q: 2.4, gain: -4 }, { freq: 70, q: 1.5, gain: 2.2 }];
-    R.result = { freqs, measured, corrected, target: freqs.map(() => 0), bands, preamp_db: -1.5, outliers: [], issues: [], level_match_db: -1.2, limit_hz: rc.max_hz, target_name: rc.target,
+    const flat = rcMode === 'flat';                       // ?rc=flat: already within tolerance, the design finds nothing to correct
+    const bands = flat ? [] : [{ freq: 45, q: 3.2, gain: -6.4 }, { freq: 110, q: 2.4, gain: -4 }, { freq: 70, q: 1.5, gain: 2.2 }];
+    R.result = { freqs, measured, corrected, target: freqs.map(() => 0), bands, preamp_db: flat ? 0 : -1.5, outliers: [], issues: [], level_match_db: -1.2, limit_hz: rc.max_hz, target_name: rc.target,
       positions: R.positions, uncalibrated: !rc.cal_file, min_hz: rc.min_hz, max_boost_db: rc.max_boost_db };
     R.warnings = rc.cal_file ? [] : ['UNCALIBRATED MIC'];
     R.step = 'result'; R.phase = ''; R.preview = 'on'; push();
@@ -701,7 +702,7 @@ export function createMock(store) {
     // both lists are read by tests: dev.systemCalls (update screen), dev.sysCalls (restart/reboot-needed banner)
     'system.reboot': () => { dev.systemCalls.push('reboot'); dev.sysCalls = (dev.sysCalls || []).concat('reboot'); },
     'system.restart': () => { dev.systemCalls.push('restart'); dev.sysCalls = (dev.sysCalls || []).concat('restart'); },
-    // ---- room correction wizard (SYS > ROOM CORRECTION). ?rc=nomic: no capture device, ?rc=quiet: an uncabled input's noise floor, ?rc=nolan: no network address, ?rc=weak: the first sweep is too quiet, ?rc=cal: a calibration file is active.
+    // ---- room correction wizard (SYS > ROOM CORRECTION). ?rc=nomic: no capture device, ?rc=quiet: an uncabled input's noise floor, ?rc=nolan: no network address, ?rc=weak: the first sweep is too quiet, ?rc=cal: a calibration file is active, ?rc=flat: the result has no bands (nothing to correct).
     // window.amberMock.dev.rcCalls records the commands; a sweep takes 300 ms per channel here; dev.rcPlaying = true simulates other audio playing.
     'rc.status': () => rcState(),
     'rc.devices': () => { rcCall('devices'); rcRefresh(); push(); return rcDevices(); },
@@ -731,6 +732,7 @@ export function createMock(store) {
       rcCall('apply'); const R = rcState();
       if (R.step !== 'result') throw new Error('NOTHING TO APPLY');
       const r = R.result;
+      if (!r.bands.length && !(r.preamp_db < -0.05)) throw new Error('NOTHING TO CORRECT: WITHIN TOLERANCE OF THE TARGET');
       rcUndo = { ...R.active }; rcUndoMode = st.output.mode;
       R.step = 'applied'; R.preview = 'on'; R.can_undo = true;
       R.active = rcProfiles[st.output.mode] = { mode: st.output.mode, has: true, enabled: true, bands: r.bands.length, created: nowS(), limit_hz: r.limit_hz, target: r.target_name, positions: r.positions, preamp_db: r.preamp_db, uncalibrated: r.uncalibrated };
