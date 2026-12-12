@@ -31,6 +31,7 @@ from amber.backend.idle import IdleConfig, IdleMachine
 from amber.backend.mpd import MpdError, empty_now
 from amber.backend.spotify import empty_spotify_now
 from amber.backend.queue import QueueError, QueueHub, SpotifyQueue
+from amber.backend.favourites import FavouritesStore
 from amber.backend.browse import BrowseError, BrowseHub, SpotifyProvider, play_uri
 from amber.backend import nas as nas_mod
 from amber.backend import youtube as youtube_mod
@@ -128,7 +129,7 @@ class Controller:
         self.youtube = youtube or youtube_mod.YoutubeService(lambda: self.cfg, on_change=self._youtube_changed, desktop=self.desktop)
         self.youtube.on_change = self._youtube_changed
         self.youtube.on_home, self.youtube.on_stop, self.youtube.on_gone = self.app_home, self.youtube.stop, self._youtube_window_gone
-        self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web), "nas": self._nas_provider,
+        self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web, FavouritesStore()), "nas": self._nas_provider,
                                  "youtube": youtube_mod.YoutubeProvider(self.youtube)})
         self.spotify = spotify                  # SoloistClient (or None: no Spotify)
         if spotify is not None:
@@ -1444,7 +1445,7 @@ class Controller:
         if cmd == "spotify.play":
             await self._spotify_play(a["uri"])
             return None
-        if cmd in ("browse.open", "browse.search", "browse.play", "browse.recent_queries"):
+        if cmd in ("browse.open", "browse.search", "browse.play", "browse.recent_queries", "browse.favourite"):
             return await self._browse_cmd(cmd, a)
         if cmd in ("queue.get", "queue.jump", "queue.remove", "queue.move", "queue.clear", "queue.shuffle", "queue.repeat"):
             return await self._queue_cmd(cmd, a)
@@ -1586,6 +1587,8 @@ class Controller:
                 return await self.browse.search(a.get("q") or "", a.get("source") or "spotify", types, a.get("offset") or 0)
             if cmd == "browse.recent_queries":
                 return self._recent_queries(a)
+            if cmd == "browse.favourite":      # {uri, on?: bool (omitted: toggle), name?, subtitle?, image?} -> {favourite, count}
+                return await self.browse.providers["spotify"].set_favourite(a["uri"], a.get("on"), a)
             return await self._browse_play(a)
         except (SpotifyApiError, BrowseError) as e:
             raise CommandError(str(e)) from e

@@ -58,7 +58,7 @@ def enter_spotify(pg):
 def open_chill(pg):
     enter_spotify(pg)
     pg.get_by_text("SEE ALL PLAYLISTS").click()
-    pg.locator(".brow", has_text="Chill").first.click()
+    pg.locator(".tile", has_text="Chill").first.click()
     pg.wait_for_selector(".bdetail")
 
 
@@ -88,12 +88,12 @@ def test_home_sections_drill_down_and_breadcrumb(page):
     text = page.inner_text(".blist")
     assert "SEE ALL SAVED ALBUMS" in text and "LIKED SONGS" in text and "FOLLOWED ARTISTS" in text
     page.get_by_text("SEE ALL PLAYLISTS").click()
-    page.locator(".brow", has_text="Chill").first.click()
+    page.locator(".tile", has_text="Chill").first.click()
     page.wait_for_selector(".bdetail")
     assert page.inner_text(".crumb") == "SPOTIFY › PLAYLISTS › Chill"
     assert "PLAY" in page.inner_text(".bdetail") and "SHUFFLE" in page.inner_text(".bdetail")
     page.click(".bk")                                                     # BACK, one level
-    page.wait_for_selector(".brow")
+    page.wait_for_selector(".tile")
     assert page.inner_text(".crumb") == "SPOTIFY › PLAYLISTS"
     page.click(".bk")
     page.click(".bk")                                                     # from the root: SRC
@@ -156,7 +156,7 @@ def test_long_press_on_album_row_opens_sheet_and_tap_does_not(page):
 def test_playlist_queue_cap_message(page):
     enter_spotify(page)
     page.get_by_text("SEE ALL PLAYLISTS").click()
-    row = page.locator(".brow", has_text="Chill").first
+    row = page.locator(".tile", has_text="Chill").first
     box = row.bounding_box()
     page.mouse.move(box["x"] + 200, box["y"] + 30)
     page.mouse.down()
@@ -329,7 +329,7 @@ def test_new_folder_and_new_search_start_at_the_top(page):
     enter_spotify(page)
     page.locator(".blist").evaluate("e => e.scrollTop = e.scrollHeight")
     page.get_by_text("SEE ALL PLAYLISTS").click()                          # a new folder: top, whatever the list above was scrolled to
-    page.wait_for_selector(".brow")
+    page.wait_for_selector(".tile")
     page.wait_for_timeout(150)
     assert page.evaluate("document.querySelector('.blist').scrollTop") == 0
     page.click(".bk")
