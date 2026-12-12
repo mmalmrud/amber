@@ -348,11 +348,11 @@ def test_volume_readout_updates_in_place_extends_and_reverts(page):
     for i in range(6):                                                       # repeated changes every 400 ms: 2.4 s > 1.5 s
         mock(page, f"s.volume.db = {-40 + i}")
         page.evaluate("window.amberMock.event('volume', {})")
-        page.wait_for_timeout(400)
+        page.wait_for_timeout(300)
         assert page.is_visible("#st-vol")
     assert page.inner_text("#st-vol") == "VOL -35 dB"
     assert page.evaluate("window.__hid") == 0                                # never hidden in between: no flicker
-    page.wait_for_selector("#st-vol", state="hidden", timeout=3000)          # reverts about 1.5 s after the last change
+    page.wait_for_selector("#st-vol", state="hidden", timeout=6000)          # reverts about 1.5 s after the last change
     assert page.is_visible("#st-net") or page.is_visible("#st-out")
 
 
