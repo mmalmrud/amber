@@ -247,7 +247,12 @@ update run failed, `check_ok: false`, or none ran for 21 days) | `null`. `solois
 `display.power` is `on` | `dim` | `off`. The shell renders a black page for `off`, a dim layer
 for `dim`, and plays the power-on sweep on `on` after `off`. The idle timers live in the backend
 (they must work while Chromium shows Spotify); the shell reports touches with
-`{"type":"cmd","cmd":"display.wake"}` and swallows the first touch while `off`.
+`{"type":"cmd","cmd":"display.wake"}` and swallows the first touch while `off`. The backend only sees commands, so
+shell/js/input.js sends `display.wake` for every interaction (pointerdown/mousedown, a drag or scroll while a pointer is
+down, wheel, touchstart/move, keydown), at most once a second; that restarts the whole dim, sleep and standby chain
+(`IdleMachine.activity()`), undims a dimmed screen and wakes a sleeping one (the first touch of a sleeping screen is
+still swallowed). Playback keep-awake rules are unchanged: while playing the screen still only dims, counted from the
+last activity.
 
 ## Output model and devices (schema 3)
 

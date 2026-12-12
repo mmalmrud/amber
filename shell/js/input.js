@@ -4,18 +4,34 @@ import { focus } from './focus.js';
 import { isOff } from './fx.js';
 
 export function setupInput(ctx) {
-  let swallow = false, grabbed = false;
+  let swallow = false, grabbed = false, lastWake = -1e9;
 
   // While the display is off the first touch only wakes it and never reaches buttons.
   const power = () => store.state?.display?.power || 'on';
   addEventListener('pointerdown', e => {
     if (power() === 'on') return;
+    lastWake = performance.now();                     // dim/off: wake at once, never throttled
     ctx.cmd('display.wake').catch(() => {});
     if (isOff()) { swallow = true; e.stopPropagation(); e.preventDefault(); }
   }, true);
   for (const t of ['pointerup', 'click', 'pointermove', 'mousedown', 'mouseup', 'touchstart'])
     addEventListener(t, e => { if (swallow) { e.stopPropagation(); e.preventDefault(); if (t === 'click' || t === 'pointerup') swallow = false; } }, true);
   addEventListener('pointerdown', () => focus.hide());
+
+  // Every interaction restarts the backend's dim/sleep timers (it only sees commands): at most one message a second.
+  let pressed = false;
+  const activity = () => {
+    const now = performance.now();
+    if (now - lastWake < 1000) return;
+    lastWake = now;
+    ctx.cmd('display.wake').catch(() => {});
+  };
+  addEventListener('pointerdown', () => { pressed = true; activity(); }, true);
+  addEventListener('mousedown', () => { pressed = true; activity(); }, true);      // scroll bar drags
+  for (const t of ['pointerup', 'pointercancel', 'mouseup', 'touchend']) addEventListener(t, () => { pressed = false; }, true);
+  for (const t of ['wheel', 'keydown', 'touchstart', 'touchmove']) addEventListener(t, activity, { capture: true, passive: true });
+  addEventListener('pointermove', () => { if (pressed) activity(); }, true);       // a drag
+  addEventListener('scroll', () => { if (pressed) activity(); }, true);            // not content scrolling by itself
 
   const onDelta = d => {
     if (!Math.round(d)) return;

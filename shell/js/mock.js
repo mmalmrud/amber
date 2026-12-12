@@ -244,7 +244,7 @@ export function createMock(store) {
     return { source: 'spotify', current: cur, previous: [], upcoming: up, capabilities: CAPS.spotify, context: { uri: q.contextUri, name: q.contextName } };
   }
   const pushQueue = src => store.setQueue(queuePayload(src));
-  const dev = { unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [] };
+  const dev = { unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], wakes: 0 };
   let btTimer = 0;
   const btPairEnd = () => { clearTimeout(btTimer); st.bluetooth.pairing = { active: false, until: null }; push(); };
   const sp = (name, f) => (a = {}) => {                       // browse commands: honour sign-in, a forced failure and a fake latency
@@ -385,7 +385,7 @@ export function createMock(store) {
       pushSettings(); push(); return { name };
     },
     'dsp.clip_reset': () => { dev.dspCalls.push({ cmd: 'clip_reset' }); st.dsp.clip = { count: 0, last_at: null }; st.dsp.clipped = false; push(); },
-    'display.wake': () => { if (st.display.power !== 'on') { st.display.power = 'on'; push(); } },
+    'display.wake': () => { dev.wakes++; if (st.display.power !== 'on') { st.display.power = 'on'; push(); } },
     'display.sleep': () => { st.display.power = 'off'; push(); },
     'input.grab': a => { grabbed = !!a.on; },
     'app.home': () => {}, 'osk.toggle': () => {}, 'osk.show': () => {}, 'osk.hide': () => {},
