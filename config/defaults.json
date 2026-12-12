@@ -19,7 +19,8 @@
     "positions": 4,
     "sweep_db": -20.0,
     "mic_device": "",
-    "cal_file": ""
+    "cal_file": "",
+    "upload_port": 8081
   },
   "dsp": {
     "bypass": false,

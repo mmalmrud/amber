@@ -26,7 +26,7 @@ export function roomSummary(s = store.state) {
 export const wizardActive = () => RUNNING.includes(R().step);
 
 const bar = (p, n = 20) => blocks(Math.max(0, Math.min(100, p)), n);
-const levelText = lv => ({ ok: 'LEVEL OK', low: 'TOO QUIET', high: 'TOO LOUD', none: 'NO SIGNAL' }[lv] || '—');
+const levelText = (lv, m, idle = false) => ({ ok: idle ? 'PEAK' : 'LEVEL OK', low: 'TOO QUIET', high: 'TOO LOUD', none: 'NO SIGNAL' }[lv] || '—') + (m && m.peak_db != null && lv !== 'none' ? ` ${Math.round(m.peak_db)} DB` : '');
 const micPct = m => (m.rms_db == null ? 0 : (m.rms_db + 90) / 70 * 100);
 const bassOnly = hz => (hz && hz <= 400 ? 'BASS ONLY' : 'FULL RANGE');
 const fmtDate = t => { if (!t) return '—'; const d = new Date(t * 1000), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
@@ -60,7 +60,7 @@ export function createRoom(ctx, route) {
     return b;
   }
   const call = (name, args = {}) => () => ctx.cmd(name, args).catch(err);
-  const row = (a, b, attrs = {}) => h('div', { class: 'row', ...attrs }, h('span', {}, a), h('span', { class: 'd', style: 'padding-right:16px' }, b));
+  const row = (a, b, { auto, ...attrs } = {}) => h('div', { class: 'row' + (auto ? ' auto' : ''), ...attrs }, h('span', { class: 'rl' }, a), h('span', { class: 'd rv' }, b));
   const steps = r => h('div', { class: 'rcsteps' }, ['1 SETUP', '2 MEASURE', '3 DESIGN', '4 APPLY'].map((t, i) => h('span', { class: STEP_OF[r.step] === i + 1 ? 'on' : 'd' }, t)));
 
   // ---- idle: what is active, and the settings
@@ -68,7 +68,7 @@ export function createRoom(ctx, route) {
     const a = r.active || {};
     const status = !a.has ? (a.others?.length ? 'NONE FOR THIS OUTPUT MODE · RE-MEASURE' : 'NONE FOR THIS OUTPUT MODE') : `${a.enabled ? 'ACTIVE' : 'OFF'} · ${a.bands} BANDS · ${bassOnly(a.limit_hz)}`;
     const left = h('div', {}, h('div', { class: 'lab' }, 'CORRECTION'),
-      h('div', { class: 'stack' }, row('STATUS', status, { 'data-role': 'status' }), row('MEASURED', a.has ? fmtDate(a.created) + (a.uncalibrated ? ' · UNCALIBRATED' : '') : '—'),
+      h('div', { class: 'stack' }, row('STATUS', status, { 'data-role': 'status', auto: true }), row('MEASURED', a.has ? fmtDate(a.created) + (a.uncalibrated ? ' · UNCALIBRATED' : '') : '—'),
         a.has ? settingRow('room_correction.enabled', items) : null),
       h('div', { class: 'seg', style: 'margin-top:12px' },
         button(items, 'START WIZARD', call('rc.start'), { cls: 'on', id: 'start', disabled: !r.available }),
@@ -77,8 +77,8 @@ export function createRoom(ctx, route) {
       !r.available ? h('div', { class: 'note bad' }, 'NEEDS NUMPY: RUN ./INSTALL.SH') : null,
       r.error ? h('div', { class: 'note bad' }, r.error) : null);
     const keys = ['room_correction.target', 'room_correction.positions', 'room_correction.max_boost_db', 'room_correction.max_hz', 'room_correction.min_hz', 'room_correction.sweep_db'];
-    return h('div', { class: 'cols' }, left, h('div', {}, h('div', { class: 'lab' }, 'MEASUREMENT'), h('div', { class: 'stack' }, keys.map(k => settingRow(k, items)))),
-      h('div', { class: 'note', style: 'grid-column:1/-1' }, 'ONE CORRECTION PER OUTPUT MODE · BASS ONLY, CUTS FIRST, BOOST LIMITED'));
+    return h('div', {}, h('div', { class: 'cols rcidle' }, left, h('div', {}, h('div', { class: 'lab' }, 'MEASUREMENT'), h('div', { class: 'stack' }, keys.map(k => settingRow(k, items))))),
+      h('div', { class: 'note' }, 'ONE CORRECTION PER OUTPUT MODE · BASS ONLY, CUTS FIRST, BOOST LIMITED'));
   }
 
   // ---- setup
@@ -94,10 +94,10 @@ export function createRoom(ctx, route) {
         chk(c.mic, m.present ? `MIC: ${up(m.name)}${devs.length > 1 ? '  (TAP: NEXT)' : ''}` : 'MIC: NONE FOUND', nextMic, 'mic'),
         chk(c.cal, 'CALIBRATION FILE: ' + calName, () => ctx.go('sys', 'room:cal'), 'cal'),
         chk(c.audio_stopped, 'OTHER AUDIO STOPPED', () => {}, 'audio'),
-        h('div', { class: 'row', 'data-role': 'miclevel' }, h('span', {}, 'MIC LEVEL ' + bar(micPct(m), 16)), h('span', { class: 'd', style: 'padding-right:16px' }, m.error ? up(m.error).slice(0, 24) : levelText(m.level))),
+        h('div', { class: 'row', 'data-role': 'miclevel' }, h('span', {}, 'MIC LEVEL ' + bar(micPct(m), 16)), h('span', { class: 'd', style: 'padding-right:16px' }, m.error ? up(m.error).slice(0, 24) : levelText(m.level, m, true))),
         settingRow('room_correction.positions', items)),
       c.blocker ? h('div', { class: 'note bad' }, c.blocker) : null,
-      h('div', { class: 'seg', style: 'margin-top:12px' }, start, button(items, 'CANCEL', call('rc.cancel'), { id: 'cancel' })));
+      h('div', { class: 'seg act' }, start, button(items, 'CANCEL', call('rc.cancel'), { id: 'cancel' })));
   }
 
   // ---- measure
@@ -108,8 +108,8 @@ export function createRoom(ctx, route) {
       h('div', { class: r.error ? 'note bad' : 'note', 'data-role': 'phase' }, r.error ? r.error : r.phase === 'ANALYSING' ? 'ANALYSING...' : `SWEEP ${r.channel || ''} RUNNING · KEEP THE ROOM QUIET`),
       h('div', { class: 'stack', style: 'margin-top:12px' },
         h('div', { class: 'row', 'data-role': 'sweep' }, h('span', {}, 'SWEEP ' + bar(r.error ? 0 : pct)), h('span', { class: 'd', style: 'padding-right:16px' }, r.error ? '—' : pct + '%')),
-        h('div', { class: 'row', 'data-role': 'miclevel' }, h('span', {}, 'MIC   ' + bar(micPct(r.mic))), h('span', { class: lvl === 'ok' ? 'd' : '', style: 'padding-right:16px' }, levelText(lvl)))),
-      h('div', { class: 'seg', style: 'margin-top:14px' },
+        h('div', { class: 'row', 'data-role': 'miclevel' }, h('span', {}, 'MIC   ' + bar(micPct(r.mic))), h('span', { class: lvl === 'ok' ? 'd' : '', style: 'padding-right:16px' }, levelText(lvl, r.mic)))),
+      h('div', { class: 'seg act' },
         button(items, 'REDO', call('rc.measure', { position: r.position }), { id: 'redo', cls: r.error ? 'on' : '', disabled: !r.error }),
         button(items, 'CANCEL', () => ctx.go('sys', 'room:cancel'), { id: 'cancel' })));
   }
@@ -123,7 +123,7 @@ export function createRoom(ctx, route) {
     return h('div', {}, h('div', { class: 'rcbig', 'data-role': 'title' }, `MOVE THE MIC TO POSITION ${r.next_position}`),
       h('div', { class: 'note' }, HINTS[r.next_position - 1] + ' · ROUGHLY A HEAD-WIDTH APART'),
       h('div', { class: 'rcmap' }, dots),
-      h('div', { class: 'seg', style: 'margin-top:14px' }, button(items, 'MEASURE', call('rc.next'), { cls: 'on', id: 'next' }), button(items, 'CANCEL', () => ctx.go('sys', 'room:cancel'), { id: 'cancel' })));
+      h('div', { class: 'seg act' }, button(items, 'MEASURE', call('rc.next'), { cls: 'on', id: 'next' }), button(items, 'CANCEL', () => ctx.go('sys', 'room:cancel'), { id: 'cancel' })));
   }
 
   // ---- result
@@ -150,7 +150,7 @@ export function createRoom(ctx, route) {
     return h('div', {}, h('div', { class: 'rcbig', 'data-role': 'title' }, 'CORRECTION APPLIED'),
       h('div', { class: 'note' }, `${a.bands} PEQ BANDS · ${bassOnly(a.limit_hz)} · PER OUTPUT MODE`),
       h('div', { class: 'stack', style: 'margin-top:12px' }, row('ROOM CORRECTION', r.preview === 'on' && a.enabled ? 'ACTIVE' : 'BYPASSED', { 'data-role': 'status' }), row('OUTPUT MODE', up(store.state.output.label))),
-      h('div', { class: 'seg', style: 'margin-top:14px' },
+      h('div', { class: 'seg act' },
         button(items, 'A/B BYPASS', call('rc.preview', {}), { id: 'ab', cls: r.preview === 'off' ? 'on' : '' }),
         button(items, 'UNDO', call('rc.undo'), { id: 'undo', disabled: !r.can_undo }),
         button(items, 'DONE', call('rc.done'), { cls: 'on', id: 'done' })));
@@ -164,9 +164,10 @@ export function createRoom(ctx, route) {
     const remaining = Math.max(0, Math.ceil((c.window.remaining_s || 0) - (performance.now() - store.stateAt) / 1000));
     if (c.window.open && remaining > 0) {
       if (!tick) tick = setInterval(() => { if (route.sub !== 'room:cal') stopTick(); else ctx.refresh(); }, 1000);
-      const url = `http://${location.host}/cal`;
+      const urls = c.lan || [];
       return h('div', {}, head, h('div', { class: 'center', style: 'height:300px' },
-        h('div', {}, 'OPEN ON YOUR PHONE (SAME WI-FI):'), h('div', { class: 'rcurl', 'data-role': 'url' }, up(url)),
+        h('div', {}, urls.length ? 'OPEN ON YOUR PHONE (SAME NETWORK):' : 'NO NETWORK ADDRESS: CONNECT WI-FI OR ETHERNET'),
+        urls.map((u, i) => h('div', { class: 'rcurl', 'data-role': i ? 'url2' : 'url' }, up(u.replace(/^http:\/\//, '')))),
         h('div', { class: 'd', 'data-role': 'countdown' }, `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} LEFT · ONE FILE`),
         button(items, 'CLOSE', call('rc.cal_close'), { id: 'close' })));
     }

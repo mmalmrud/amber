@@ -29,7 +29,12 @@ def few_positions(c):
 
 def make(env, audio=None, **kw):
     c = Controller(MockCamilla(), MockMpd(), clock=lambda: 1000.0, ramp_s=0, throttle_s=0, dsp_min_interval_s=0, state_delay_s=0.01, version="test")
+    kw.setdefault("listen_host", "127.0.0.1")
     c.attach_roomcorr(audio or rc.FakeAudio(), tick_s=0.01, meter_s=0.01, **kw)
+    c._user.setdefault("room_correction", {})["upload_port"] = 0              # any free port: the tests never fight over 8081
+    c._refresh_cfg()
+    c.roomcorr.host.lan_ips = lambda: ["10.10.30.17"]
+    c.roomcorr.host.mdns_name = lambda: "amber.local"
     return c
 
 
@@ -657,3 +662,142 @@ async def test_writers_invalidate_the_scan_cache_even_if_the_directory_stamp_doe
     await cmd(c, "rc.undo")
     s = c.snapshot()["roomcorr"]
     assert not s["can_undo"] and not s["active"]["has"]
+
+
+# ---- the LAN upload listener (a phone cannot reach the backend's 127.0.0.1:8080)
+async def test_lan_listener_is_up_only_while_the_window_is_open_and_serves_only_cal(env):
+    now = [100.0]
+    c = make(env, clock=lambda: now[0])
+    r = c.roomcorr
+    assert r._runner is None
+    res = await cmd(c, "rc.cal_open")
+    port = r._port
+    assert r._runner is not None and port
+    assert res["urls"] == [f"http://10.10.30.17:{port}/cal", f"http://amber.local:{port}/cal"]
+    assert c.snapshot()["roomcorr"]["cal"]["lan"] == res["urls"]
+    import aiohttp
+    async with aiohttp.ClientSession() as http:
+        base = f"http://127.0.0.1:{port}"
+        page = await http.get(base + "/cal")
+        assert page.status == 200 and "multipart" in await page.text()
+        for path in ("/", "/ws", "/api/state", "/api", "/cal/../ws", "/index.html", "/static/app.js"):
+            assert (await http.get(base + path)).status == 404, path
+        fd = aiohttp.FormData()
+        fd.add_field("f", CAL.encode(), filename="7012345_90deg.txt", content_type="text/plain")
+        assert (await http.post(base + "/cal", data=fd)).status == 200
+    await asyncio.sleep(0.1)
+    assert r._runner is None                                                         # one file per window: closed after the upload
+    with pytest.raises(OSError):
+        await asyncio.open_connection("127.0.0.1", port)
+    await r.stop()
+
+
+async def test_lan_listener_closes_with_the_window_on_close_expiry_and_stop(env):
+    c = make(env, cal_window_s=0.2)
+    r = c.roomcorr
+    await cmd(c, "rc.cal_open")
+    port = r._port
+    await cmd(c, "rc.cal_close")
+    assert r._runner is None
+    with pytest.raises(OSError):
+        await asyncio.open_connection("127.0.0.1", port)
+    await cmd(c, "rc.cal_open")
+    assert r._runner is not None
+    await asyncio.sleep(0.5)                                                         # the window times out by itself
+    assert r._runner is None and not r.cal_window_open()
+    await cmd(c, "rc.cal_open")
+    await cmd(c, "rc.cal_open")                                                      # reopening replaces the listener, never two
+    assert r._runner is not None
+    await r.stop()
+    assert r._runner is None
+
+
+async def test_lan_listener_refuses_oversize_posts_and_closes(env):
+    import aiohttp
+    c = make(env)
+    await cmd(c, "rc.cal_open")
+    port = c.roomcorr._port
+    async with aiohttp.ClientSession() as http:
+        fd = aiohttp.FormData()
+        fd.add_field("f", b"1 1\n" * 100000, filename="big.txt", content_type="text/plain")
+        assert (await http.post(f"http://127.0.0.1:{port}/cal", data=fd)).status == 413
+    assert not c.roomcorr.cal_window_open()
+    await c.roomcorr.stop()
+
+
+async def test_upload_url_is_built_from_the_lan_ip(env):
+    c = make(env)
+    r = c.roomcorr
+    assert r.lan_urls()[0].startswith("http://10.10.30.17:")
+    r.host.mdns_name = lambda: None
+    r.host.lan_ips = lambda: ["192.168.1.50", "10.0.0.2"]
+    assert r.lan_urls() == [f"http://192.168.1.50:{r._rc().get('upload_port')}/cal"]
+    r.host.lan_ips = lambda: []
+    assert r.lan_urls() == []
+    with pytest.raises(CommandError, match="NO NETWORK ADDRESS"):
+        await cmd(c, "rc.cal_open")
+    assert r._runner is None and not r.cal_window_open()
+    await r.stop()
+
+
+async def test_controller_lan_ips_come_from_the_network_state(env):
+    c = Controller(MockCamilla(), MockMpd(), clock=lambda: 1000.0, ramp_s=0, throttle_s=0, dsp_min_interval_s=0, state_delay_s=0.01, version="test")
+    assert c._lan_ips() == []
+
+    class Net:
+        def __init__(self, s):
+            self.s = s
+
+        def snapshot(self):
+            return self.s
+    c.network = Net({"wifi": {"ip": "10.10.30.17", "state": "connected"}, "ethernet": {"ip": "169.254.3.4", "connected": True}})
+    assert c._lan_ips() == ["10.10.30.17"]                                           # link-local ones are skipped
+    c.network = Net({"wifi": {"ip": "10.1.1.9", "state": "connected"}, "ethernet": {"ip": "10.1.1.8", "connected": True}})
+    assert c._lan_ips() == ["10.1.1.8", "10.1.1.9"]                                  # Ethernet first
+    c.network = Net({"wifi": {"ip": "10.1.1.9", "state": "disconnected"}, "ethernet": {"ip": None, "connected": False}})
+    assert c._lan_ips() == []
+
+
+async def test_mic_level_needs_a_real_signal_not_just_a_non_dead_input():
+    assert rc.level_of(-69.5, -82.0) == "ok"                                         # noise floor: judged by the sweep's SNR, not here
+    assert rc.level_of(-40.0, -52.0) == "ok"
+    assert rc.level_of(-2.0, -20.0) == "high"
+    assert rc.level_of(-120.0, -130.0) == "none"
+
+
+async def test_setup_meter_has_no_quiet_verdict_and_the_sweep_judges_the_snr(env):
+    a = rc.FakeAudio()
+    a.level_db = -82.0                                                               # peak -70: nothing connected
+    c = make(env, a)
+    await cmd(c, "rc.start")
+    for _ in range(200):
+        if c.snapshot()["roomcorr"]["mic"]["peak_db"] is not None:
+            break
+        await asyncio.sleep(0.02)
+    s = c.snapshot()["roomcorr"]["mic"]
+    assert s["level"] == "ok" and s["peak_db"] < -60                                 # neutral, the number is shown
+    a.level_db = -48.0
+    for _ in range(200):
+        if c.snapshot()["roomcorr"]["mic"]["level"] == "ok":
+            break
+        await asyncio.sleep(0.02)
+    assert c.snapshot()["roomcorr"]["mic"]["level"] == "ok"
+    await cmd(c, "rc.cancel")
+    await c.roomcorr.stop()
+
+
+async def test_a_late_stop_never_closes_a_listener_opened_in_the_meantime(env):
+    import aiohttp
+    c = make(env)
+    r = c.roomcorr
+    await cmd(c, "rc.cal_open")
+    first = r._port
+    async with aiohttp.ClientSession() as http:
+        fd = aiohttp.FormData()
+        fd.add_field("f", CAL.encode(), filename="7012345_90deg.txt", content_type="text/plain")
+        assert (await http.post(f"http://127.0.0.1:{first}/cal", data=fd)).status == 200
+        await cmd(c, "rc.cal_open")                                                  # in the same tick as the pending stop
+        await asyncio.sleep(0.3)                                                     # the old stop has run by now
+        assert r._runner is not None and r.cal_window_open()
+        assert (await http.get(f"http://127.0.0.1:{r._port}/cal")).status == 200
+    await r.stop()

@@ -20,11 +20,14 @@ import html
 import logging
 import re
 import shlex
+import socket
 import time
 import wave
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
+
+from aiohttp import web
 
 from amber import paths
 from amber.jsonio import atomic_write_bytes, atomic_write_json, read_json
@@ -48,6 +51,7 @@ CAPTURE_START_S = 0.4                                   # arecord needs a moment
 CAL_WINDOW_S = 120.0
 CAL_MAX_POST = 300 * 1024
 STEPS = ("idle", "setup", "measure", "move", "design", "result", "applied")
+CAL_PORT = 8081                                         # the LAN upload listener (room_correction.upload_port)
 DEFAULT_PLAYER = "pw-play --target amber_loopback {wav}"
 CHANNELS = ("L", "R")
 RESULT_STEP = 2                                         # the state's curves use every 2nd grid point (1/12 octave)
@@ -99,6 +103,16 @@ def write_wav32(path, data) -> None:
         w.setsampwidth(4)
         w.setframerate(FS)
         w.writeframes(ints.tobytes())
+
+
+def level_of(peak_db: float, rms_db: float) -> str:
+    """The SETUP meter with nothing playing: only dead (digital silence), clipping, or a plain number. A working mic in a quiet room and an
+    uncabled input both sit near -70 dBFS, so the verdict on the signal is the sweep's SNR check, not this meter."""
+    if peak_db > -3:
+        return "high"
+    if rms_db < -105:
+        return "none"
+    return "ok"
 
 
 def _level_of(x) -> dict:
@@ -325,11 +339,32 @@ class Host:
     set_override: Callable[[dict | None], Awaitable[None]]       # {"room": {...}} preview, {"off": True} bypass, None normal
     set_setting: Callable[[str, Any], Awaitable[Any]]
     changed: Callable[[], None]
+    lan_ips: Callable[[], list[str]] = lambda: []                # the Pi's usable IPv4 addresses (Ethernet first, then Wi-Fi)
+    mdns_name: Callable[[], str | None] = lambda: None           # "<hostname>.local" when avahi answers for it
+
+
+def default_mdns_name() -> str | None:
+    """`<hostname>.local` if the avahi daemon is running (its socket exists), else None."""
+    try:
+        if Path("/run/avahi-daemon/socket").exists():
+            return socket.gethostname().split(".")[0] + ".local"
+    except OSError:
+        pass
+    return None
+
+
+_PAGE_CSS = "body{font:22px monospace;background:#000;color:#ffb000;padding:24px}"
+
+
+def _reply_page(title: str, detail: str = "", status: int = 200) -> web.Response:
+    body = f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>amber</title>" \
+           f"<style>{_PAGE_CSS}</style><h2>{html.escape(title)}</h2><p>{html.escape(detail)}</p>"
+    return web.Response(text=body, status=status, content_type="text/html", headers={"Cache-Control": "no-store"})
 
 
 class RoomCorrection:
     def __init__(self, host: Host, audio: Audio, *, clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time,
-                 tick_s: float = 0.25, meter_s: float = 0.5, cal_window_s: float = CAL_WINDOW_S):
+                 tick_s: float = 0.25, meter_s: float = 0.5, cal_window_s: float = CAL_WINDOW_S, listen_host: str = "0.0.0.0"):
         self.host, self.audio, self.clock, self.wall = host, audio, clock, wall
         self.tick_s, self.meter_s, self.cal_window_s = tick_s, meter_s, cal_window_s
         self.step = "idle"
@@ -345,6 +380,10 @@ class RoomCorrection:
         self._cal_pending: dict | None = None
         self._cal_error: str | None = None
         self._cal_timer: asyncio.TimerHandle | None = None
+        self._listen_host = listen_host
+        self._runner: web.AppRunner | None = None               # the LAN listener, up only while the upload window is open
+        self._port: int | None = None
+        self._stoppers: set[asyncio.Task] = set()
         self.can_run = HAVE_NUMPY
 
     # ---- helpers
@@ -457,6 +496,7 @@ class RoomCorrection:
                        "can_start": dev is not None and not playing and blocker is None},
             "cal": {"active": cal_name_ or None, "files": self._scan()["cal_files"] if self.can_run else [],
                     "window": {"open": self.cal_window_open(), "remaining_s": max(0.0, round(self._cal_until - self.clock(), 1))},
+                    "lan": self.lan_urls(),
                     "pending": self._cal_pending and {k: v for k, v in self._cal_pending.items() if k != "data"}, "error": self._cal_error},
             "active": active, "can_undo": bool(self.can_run and self.host.mode() in self._scan()["prevs"]),
             "result": self.result and {k: v for k, v in self.result.items() if k != "filters"},
@@ -509,7 +549,7 @@ class RoomCorrection:
                 try:
                     lv = await self.audio.level(dev["id"], 0.25)
                     self.mic.update(peak_db=round(lv["peak_db"], 1), rms_db=round(lv["rms_db"], 1), error=None,
-                                    level="high" if lv["peak_db"] > -3 else "none" if lv["rms_db"] < -105 else "ok")
+                                    level=level_of(lv["peak_db"], lv["rms_db"]))
                 except RcError as e:
                     self.mic.update(level="none", peak_db=None, rms_db=None, error=str(e))
                 except Exception as e:                                      # a bug must not stop the meter
@@ -812,24 +852,111 @@ class RoomCorrection:
             await self.host.set_override(None)
 
     # ---- microphone calibration file (upload window)
+    def lan_urls(self) -> list[str]:
+        """Where a phone reaches the upload page: the primary LAN address, then `<host>.local` when avahi is there. Empty without
+        a LAN address."""
+        ips = [ip for ip in self.host.lan_ips() if ip]
+        if not ips:
+            return []
+        port = self._port if self._runner is not None and self._port else int(self._rc().get("upload_port", CAL_PORT))
+        urls = [f"http://{ips[0]}:{port}/cal"]
+        if (name := self.host.mdns_name()):
+            urls.append(f"http://{name}:{port}/cal")
+        return urls
+
+    async def _start_listener(self) -> None:
+        """A second HTTP server on all interfaces that serves ONLY /cal (no /ws, no /api, no shell)."""
+        await self._stop_listener()
+        port = int(self._rc().get("upload_port", CAL_PORT))
+        app = web.Application(client_max_size=CAL_MAX_POST)
+        app.router.add_route("*", "/cal", self.cal_http)
+        runner = web.AppRunner(app, access_log=None, shutdown_timeout=1.0)
+        await runner.setup()
+        try:
+            site = web.TCPSite(runner, self._listen_host, port)
+            await site.start()
+        except OSError as e:
+            await runner.cleanup()
+            raise RcError(f"PORT {port} IS IN USE") from e
+        self._runner, self._port = runner, site._server.sockets[0].getsockname()[1]
+
+    async def _stop_runner(self, runner: web.AppRunner | None) -> None:
+        """Clean up exactly this runner; a newer one started meanwhile is left alone."""
+        if runner is None:
+            return
+        if self._runner is runner:
+            self._runner, self._port = None, None
+        await runner.cleanup()
+
+    async def _stop_listener(self) -> None:
+        await self._stop_runner(self._runner)
+
+    def _stop_listener_soon(self) -> None:
+        """From a request handler of the listener itself (or a timer): stop the CURRENT runner after the reply has gone out."""
+        if self._runner is not None:
+            t = asyncio.ensure_future(self._stop_runner(self._runner))
+            self._stoppers.add(t)
+            t.add_done_callback(self._stoppers.discard)
+
+    def _expire(self) -> None:
+        if not self.cal_window_open():
+            self._stop_listener_soon()
+        self._changed()
+
     async def cal_open(self) -> dict:
         self._need_numpy()
+        if not self.host.lan_ips():
+            raise RcError("NO NETWORK ADDRESS: CONNECT WI-FI OR ETHERNET")
+        await self._start_listener()
         self._cal_pending, self._cal_error = None, None
         self._cal_until = self.clock() + self.cal_window_s
         if self._cal_timer:
             self._cal_timer.cancel()
-        self._cal_timer = asyncio.get_running_loop().call_later(self.cal_window_s + 0.05, self._changed)
-        return {"seconds": self.cal_window_s}
+        self._cal_timer = asyncio.get_running_loop().call_later(self.cal_window_s + 0.05, self._expire)
+        return {"seconds": self.cal_window_s, "urls": self.lan_urls()}
 
     async def cal_close(self) -> None:
         self._cal_until = 0.0
+        await self._stop_listener()
 
     def close_window(self) -> None:
         self._cal_until = 0.0
+        self._stop_listener_soon()
         self._changed()
 
     def notify(self) -> None:
         self._changed()
+
+    async def cal_http(self, request: web.Request) -> web.Response:
+        """GET /cal: the upload form; POST /cal: one multipart text file. Only while the window is open; also served on 127.0.0.1:8080."""
+        if not self.cal_window_open():
+            return web.Response(status=404, text="calibration upload window is not open")
+        if request.method == "GET":
+            return web.Response(text=self.cal_page(), content_type="text/html", headers={"Cache-Control": "no-store"})
+        if request.method != "POST":
+            return web.Response(status=405)
+        if (request.content_length or 0) > CAL_MAX_POST:
+            self.close_window()
+            return web.Response(status=413, text="file too large (max 200 KB)")
+        data, name = b"", ""
+        try:
+            part = await (await request.multipart()).next()
+            if part is None:
+                raise ValueError("no file")
+            name = part.filename or ""
+            while chunk := await part.read_chunk(32768):
+                data += chunk
+                if len(data) > 200 * 1024 + 1:
+                    break
+        except Exception:
+            return web.Response(status=400, text="bad upload")
+        try:
+            await self.cal_upload(data, name)
+        except RcError as e:
+            self.notify()
+            return _reply_page("File rejected", str(e), 400)
+        self.notify()
+        return _reply_page("Uploaded", "Continue on the panel.")
 
     def cal_page(self) -> str:
         return ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>amber</title>"
@@ -843,6 +970,7 @@ class RoomCorrection:
         if not self.cal_window_open():
             raise RcError("THE UPLOAD WINDOW IS CLOSED")
         self._cal_until = 0.0
+        self._stop_listener_soon()
         try:
             cal = rcmath.parse_cal(data)
         except rcmath.CalError as e:
@@ -894,6 +1022,8 @@ class RoomCorrection:
         await self._stop_task()
         if self._cal_timer:
             self._cal_timer.cancel()
+        self._cal_until = 0.0
+        await self._stop_listener()
 
 
 def empty_state(available: bool = False) -> dict:
