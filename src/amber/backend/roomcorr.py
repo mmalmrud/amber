@@ -339,8 +339,13 @@ class Host:
     set_override: Callable[[dict | None], Awaitable[None]]       # {"room": {...}} preview, {"off": True} bypass, None normal
     set_setting: Callable[[str, Any], Awaitable[Any]]
     changed: Callable[[], None]
+    release_input: Callable[[], Awaitable[None]] = lambda: _noop()    # let go of the capture cards (a USB input's auto-switch listener) before arecord
     lan_ips: Callable[[], list[str]] = lambda: []                # the Pi's usable IPv4 addresses (Ethernet first, then Wi-Fi)
     mdns_name: Callable[[], str | None] = lambda: None           # "<hostname>.local" when avahi answers for it
+
+
+async def _noop() -> None:
+    return None
 
 
 def default_mdns_name() -> str | None:
@@ -538,6 +543,7 @@ class RoomCorrection:
         self.n_positions = int(self._rc()["positions"])
         self.step = "setup"
         await self.refresh_devices()
+        await self.host.release_input()               # a listener on the capture card ends first (its exit is awaited), then the meter opens it
         self._meter_task = asyncio.ensure_future(self._meter())
 
     async def _meter(self) -> None:
@@ -591,9 +597,11 @@ class RoomCorrection:
             await self._stop_meter()
             self._reset_session_keep_setup()
             await self.host.set_flat(True)
+            await self.host.release_input()
             self._begin(1)
         elif self.step == "move":
             await self.host.set_flat(True)
+            await self.host.release_input()
             self._begin(self.next_position)
         else:
             raise RcError("NOTHING TO CONTINUE")
@@ -621,6 +629,7 @@ class RoomCorrection:
         for c in CHANNELS:
             self._meas.pop((p, c), None)
         await self.host.set_flat(True)
+        await self.host.release_input()
         self._begin(p)
 
     def _begin(self, pos: int) -> None:

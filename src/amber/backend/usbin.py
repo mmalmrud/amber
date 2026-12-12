@@ -127,7 +127,7 @@ class Pw:
         for o in data:
             props = (o.get("info") or {}).get("props") or {}
             if o.get("type") == "PipeWire:Interface:Node" and props.get("node.name"):
-                res.append({"id": o["id"], "name": props["node.name"], "props": props})
+                res.append({"id": o["id"], "name": props["node.name"], "props": props, "state": (o.get("info") or {}).get("state")})
         return res
 
     async def set_volume(self, node_name: str, linear: float) -> bool:
@@ -165,6 +165,7 @@ class UsbIn:
         self._lock = asyncio.Lock()
         self._published = (None, 0.0)
         self._err_tail = ""
+        self.hold_monitors = False                # room correction handover in progress: no monitor may (re)start
 
     # ---- what the shell sees
     def capture_cards(self) -> list:
@@ -227,12 +228,26 @@ class UsbIn:
             except (OSError, FileNotFoundError) as e:
                 self._fail("PW-LOOPBACK MISSING" if isinstance(e, FileNotFoundError) else f"CANNOT START: {e}"[:60].upper())
             self._err_tail = ""
+            await self._wait_linked()
             self.state_name = "running"
             self._tasks = [asyncio.ensure_future(self._watch(self._loop_proc)),
                            asyncio.ensure_future(self._drain(self._loop_proc)),
                            asyncio.ensure_future(self._meter_loop(node["name"], card, publish=True))]
             self.changed()
-        asyncio.ensure_future(self.apply_trim())
+        await self.apply_trim()                     # before the caller unmutes: the stream starts at the input's trim
+
+    async def _wait_linked(self) -> None:
+        """Until the loopback's playback stream is running (linked into the Amber sink and pulling data); the caller unmutes after this.
+        Gives up after the same time as the node search (the input then still starts, the first moment may click)."""
+        for _ in range(FIND_TRIES):
+            try:
+                node = next((n for n in await self.pw.nodes() if n["name"] == OUT_NAME), None)
+            except UsbInError:
+                return
+            if node is not None and node.get("state") == "running":
+                return
+            await asyncio.sleep(self.find_wait_s)
+        log.warning("USB input: the loopback stream did not reach the running state in time")
 
     def _fail(self, text: str, did: str | None = None):
         if did:
@@ -371,7 +386,7 @@ class UsbIn:
 
     # ---- auto-switch: per input, while no USB input plays and the option is on for it, watch the input for a signal
     def _monitor_ids(self) -> set[str]:
-        if self.trigger is None or self.active:
+        if self.trigger is None or self.active or self.hold_monitors:
             return set()
         return {c.id for c in self.capture_cards() if self.input_cfg(c.id)["auto_switch"] and not self.rc_busy(c)}
 
@@ -383,6 +398,28 @@ class UsbIn:
                 t.cancel()
         for did in want - set(self._monitors):
             self._monitors[did] = asyncio.ensure_future(self._monitor_run(did))
+
+    async def release(self, timeout: float = 3.0) -> None:
+        """Hand the cards over to room correction: stop every auto-switch monitor, wait until its pw-cat has exited (the kill is awaited)
+        and until no capture card's PipeWire source is still `running`, so the wizard's arecord cannot meet a busy card. No monitor starts
+        again while this runs (`hold_monitors`); the caller changes the wizard's step right after, which keeps them off for that card."""
+        self.hold_monitors = True
+        try:
+            await self._stop_monitor()
+            if self.active:
+                return                                   # the playing input itself is refused elsewhere (rc blocker); nothing to wait for
+            tries = max(1, int(timeout / max(self.find_wait_s, 0.001)))
+            for _ in range(tries):
+                try:
+                    nodes = await self.pw.nodes()
+                except UsbInError:
+                    return
+                if not any((n := source_node(nodes, c)) is not None and n.get("state") == "running" for c in self.capture_cards()):
+                    return
+                await asyncio.sleep(self.find_wait_s)
+            log.warning("USB input release: a capture source is still running after %.1f s", timeout)
+        finally:
+            self.hold_monitors = False
 
     async def _stop_monitor(self, did: str | None = None) -> None:
         """Stop the monitor of `did` (all of them without an id); never cancels the task it is called from."""

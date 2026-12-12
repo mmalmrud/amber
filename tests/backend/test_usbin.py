@@ -75,14 +75,19 @@ class Spawner:
 
 
 class FakePw:
-    def __init__(self, nodes=NODES):
-        self.nodes_list, self.volumes = list(nodes), []
+    """pw-dump / pw-cli: the loopback's playback stream is `running` (linked) unless `out_state` says otherwise; `src_state` is the card's source."""
+
+    def __init__(self, nodes=NODES, events=None):
+        self.nodes_list, self.volumes, self.events = list(nodes), [], events if events is not None else []
+        self.out_state, self.src_state = "running", "idle"
 
     async def nodes(self):
-        return list(self.nodes_list)
+        res = [dict(n, state=self.src_state if n["name"].startswith("alsa_input") else None) for n in self.nodes_list]
+        return res + [{"id": 90, "name": li.OUT_NAME, "props": {}, "state": self.out_state}]
 
     async def set_volume(self, name, linear):
         self.volumes.append((name, round(linear, 4)))
+        self.events.append(("trim", round(linear, 4)))
         return True
 
 
@@ -462,3 +467,110 @@ async def test_room_correction_taking_the_card_ends_the_auto_switch_listening(ct
     ctrl._rc_changed()
     await settle()
     assert len(ctrl.spawner.of("pw-cat")) == 2                     # back to listening afterwards
+
+
+# ---- ducking around start/stop, the wait for the link
+async def test_start_waits_until_the_playback_stream_is_running():
+    svc, sp, pw, *_ = make([CARD])
+    pw.out_state = "idle"
+    svc.find_wait_s = 0.03                                           # 12 tries of 30 ms: long enough to observe the wait
+    task = asyncio.ensure_future(svc.start())
+    await settle(10)
+    assert sp.of("pw-loopback") and not task.done()                  # spawned, but not reported started: no link yet
+    pw.out_state = "running"
+    await asyncio.wait_for(task, 2)
+    assert svc.state_name == "running" and pw.volumes                # the trim was applied before start() returned
+    await svc.stop()
+
+
+async def test_usb_start_and_stop_are_ducked_around_the_stream(ctrl):
+    ev = []
+    cam = ctrl.camilla
+    orig = cam.set_main_mute
+
+    async def mute(on):
+        ev.append(("mute", on))
+        await orig(on)
+    cam.set_main_mute = mute
+    ctrl.pw.events = ev
+    real_spawn = ctrl.spawner.__call__
+
+    async def spawn(argv, *, stdout=False):
+        ev.append(("spawn", argv[0]))
+        return await real_spawn(argv, stdout=stdout)
+    ctrl.usb.spawn = spawn
+    await ctrl.handle_cmd(None, "source.select", {"source": "usb"})
+    await settle()
+    iu = ev.index(("mute", True))
+    il = ev.index(("spawn", "pw-loopback"))
+    it = next(i for i, e in enumerate(ev) if e[0] == "trim")
+    ie = ev.index(("mute", False))
+    assert iu < il < it < ie                                           # mute, then the stream, its link and trim, then back to the user's state
+    ev.clear()
+    await ctrl.handle_cmd(None, "source.select", {"source": "spotify"})
+    assert ev[0] == ("mute", True) and ev[-1] == ("mute", False) and ctrl.usb.state_name == "idle"
+    assert all(p.returncode is not None for p in ctrl.spawner.procs)
+
+
+async def test_the_duck_restores_the_users_mute(ctrl):
+    ctrl.volume.muted = True
+    await ctrl.handle_cmd(None, "source.select", {"source": "usb"})
+    await settle()
+    assert ctrl.camilla.main_mute is True                              # muted by the user: the unmute after the duck keeps it muted
+
+
+# ---- room correction handover
+async def test_release_waits_for_the_listener_to_exit_and_the_source_to_idle():
+    svc, sp, pw, cfg, _ = make([CARD], trigger=lambda d: None)
+    cfg["usb"]["inputs"][CARD.id] = {"auto_switch": True}
+    pw.src_state = "running"
+    svc.sync_monitor()
+    await settle(10)
+    cat = sp.of("pw-cat")[0]
+    assert cat.returncode is None
+    done = []
+
+    async def go():
+        await svc.release()
+        done.append(1)
+    task = asyncio.ensure_future(go())
+    await settle(10)
+    assert cat.returncode is not None and not done                       # the listener is gone, the source still reads running: still waiting
+    assert svc.hold_monitors and svc._monitor_ids() == set()             # and nothing restarts meanwhile
+    svc.sync_monitor()
+    await settle()
+    assert len(sp.of("pw-cat")) == 1
+    pw.src_state = "idle"
+    await asyncio.wait_for(task, 2)
+    assert done and not svc.hold_monitors
+
+
+async def test_wizard_setup_meter_opens_the_card_only_after_the_listener_released_it(ctrl):
+    from amber.backend import roomcorr as rc
+    ev = []
+
+    class Audio(rc.FakeAudio):
+        async def devices(self):
+            return [{"id": "CODEC", "name": "USB Audio CODEC", "card": 2, "mic": False}]
+
+        async def level(self, device, seconds=0.25):
+            ev.append("arecord")
+            return {"peak_db": -60.0, "rms_db": -70.0}
+    ctrl.attach_roomcorr(Audio(), tick_s=0.01, meter_s=0.01)
+    ctrl._user.setdefault("room_correction", {})["upload_port"] = 0
+    await ctrl.handle_cmd(None, "usb.set_input", {"device": CARD.id, "auto_switch": True})
+    ctrl.pw.src_state = "running"
+    await settle(10)
+    cat = ctrl.spawner.of("pw-cat")[0]
+    real_kill = ctrl.usb._kill
+
+    async def kill(proc):
+        await real_kill(proc)
+        if proc is cat:
+            ev.append("listener exited")
+            ctrl.pw.src_state = "idle"
+    ctrl.usb._kill = kill
+    await ctrl.handle_cmd(None, "rc.start", {})
+    await settle(10)
+    await ctrl.roomcorr.stop()
+    assert ev[0] == "listener exited" and "arecord" in ev                 # the first arecord comes after the listener's exit

@@ -591,6 +591,9 @@ The analog input of a USB capture card (a line-in dongle such as the Behringer U
   record something else), start the meter, apply the trim with `pw-cli set-param <node> Props { volume: <linear> }` on the playback stream (retried
   until the stream node exists). Errors keep the source `usb` and show the reason: `state.usb.error` (`NO USB AUDIO INPUTS`, `INPUT NOT AVAILABLE`,
   `INPUT NOT READY: <card>`, `PW-LOOPBACK MISSING`, `ROOM CORRECTION HAS THE INPUT: LEAVE IT FIRST`, `INPUT STOPPED UNEXPECTEDLY`, `<CARD> UNPLUGGED`).
+- **Ducking**: the aloop sink xruns when a stream joins or leaves, so `Controller._usb_start` / `_usb_stop` (also used when another input is played and when the source changes
+  away) wrap the change in the usual mute ramp: `_duck(True)` -> pw-loopback -> wait until the loopback's playback stream is `running` in `pw-dump` (the link; up to 6 s) -> trim applied -> `_duck(False)`
+  (back to the user's mute state). The unplug path is not ducked (the card is gone).
 - **Supervision**: a task awaits pw-loopback; if it ends by itself the input stops (state `error`, meter and process cleaned up), no restart loop. Stop =
   terminate, kill after 2 s. The backend shutdown stops the child too.
 - **Hot-unplug**: `Controller.on_devices` hands the removed ids to `UsbIn.card_removed`; the input in use stops with `<CARD NAME> UNPLUGGED`, the source stays
@@ -601,6 +604,9 @@ The analog input of a USB capture card (a line-in dongle such as the Behringer U
 - **Room correction**: `_rc_blocker` says `A USB INPUT IS PLAYING: SELECT ANOTHER SOURCE FIRST` (shown in the wizard, refuses `rc.next`/`rc.measure`), `rc.start`
   is refused with the same text, and playing an input whose card the wizard's SETUP meter or a sweep has open (`_rc_has_card`: step setup/measure and the wizard's
   mic device is that card id) is refused with `ROOM CORRECTION HAS THE INPUT: LEAVE IT FIRST`; the input row then reads `IN USE BY ROOM CORRECTION`.
+  The handover is deterministic: `Host.release_input` (-> `UsbIn.release()`) is awaited by the wizard in `start()` (after the step is SETUP, before the meter's first
+  arecord) and before every sweep (`next`, `measure`): it stops every auto-switch listener, awaits the exit of its pw-cat, then waits until no capture card's PipeWire source
+  is `running` any more (up to 3 s) while `hold_monitors` keeps listeners from restarting.
 - **Auto-switch on signal** (per input, `usb.inputs.<id>.auto_switch`, off by default): while the input is not playing and nothing else is, a pw-cat
   meter listens on it; a peak of the raw input (before the input's trim; trim is a playback gain) above `usb.auto_threshold_db` (default -45 dBFS) for `usb.auto_hold_s` (3 s) while `is_playing()` is false selects the input.
   The listening holds the card open, hence off by default; room correction taking the card (`_rc_changed` -> `sync_monitor`, and the meter loop re-checks every 100 ms) ends the listening at once. One meter per enabled input.

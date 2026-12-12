@@ -664,7 +664,7 @@ class Controller:
 
     def attach_roomcorr(self, audio: Any, **kw) -> rc_mod.RoomCorrection:
         host = rc_mod.Host(cfg=lambda: self.cfg, mode=lambda: self.cfg["output"]["mode"], blocker=self._rc_blocker, playing=self.is_playing,
-                           set_flat=self._rc_set_flat, set_override=self._rc_set_override, set_setting=self.set_setting, changed=self._rc_changed,
+                           set_flat=self._rc_set_flat, set_override=self._rc_set_override, set_setting=self.set_setting, changed=self._rc_changed, release_input=lambda: self.usb.release(),
                            lan_ips=self._lan_ips, mdns_name=rc_mod.default_mdns_name)
         self.roomcorr = rc_mod.RoomCorrection(host, audio, **kw)
         return self.roomcorr
@@ -988,7 +988,7 @@ class Controller:
         prev = self.now["source"]
         if prev == source:
             if source == "usb" and device and not (self.usb.active and self.usb.card is not None and self.usb.card.id == device):
-                await self.usb.stop()                      # another input of the USB entry: the stream is rebuilt on its card
+                await self._usb_stop()                     # another input of the USB entry: the stream is rebuilt on its card
                 await self._usb_start(device)
                 self.changed()
             return
@@ -999,7 +999,7 @@ class Controller:
         if prev == "youtube":
             await self.youtube.stop()
         if prev == "usb":
-            await self.usb.stop()
+            await self._usb_stop()
         if source in ("bluetooth", "youtube", "usb") and prev == "nas" and self.now["playing"]:
             await self._pause_mpd()
         if source == "spotify":
@@ -1022,11 +1022,30 @@ class Controller:
 
     # ---- USB inputs (backend/usb.py)
     async def _usb_start(self, device: str | None) -> None:
+        """Start an input behind a mute ramp like every device change: the aloop sink xruns when a stream joins, which would click.
+        Mute -> pw-loopback -> wait for the link (and the trim) -> back to the user's mute state."""
+        duck = self.camilla.connected
+        if duck:
+            await self._duck(True)
         try:
             await self.usb.start(device)
         except usbin_mod.UsbInError as e:                  # stays the source, NOW shows the reason (state.usb.error)
             log.warning("USB input did not start: %s", e)
+        finally:
+            if duck:
+                await self._duck(False)
         self._usb_changed()
+
+    async def _usb_stop(self) -> None:
+        """Stop the input behind the same mute ramp (the stream leaving the sink is an xrun too)."""
+        duck = self.camilla.connected and self.usb.active
+        if duck:
+            await self._duck(True)
+        try:
+            await self.usb.stop()
+        finally:
+            if duck:
+                await self._duck(False)
 
     def _usb_now(self) -> dict:
         """`now` for source usb: the card in use as the artist line (the level and the error come from state.usb)."""
