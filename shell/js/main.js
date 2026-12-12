@@ -14,6 +14,7 @@ import { createBrowse } from './screens/browse.js';
 import { createQueue } from './screens/queue.js';
 import { createBluetooth } from './screens/bluetooth.js';
 import { attachBars } from './scrollbar.js';
+import { t, tr, onLang } from './i18n.js';
 
 // A long touch must never open Chromium's context menu (kiosk panel): block it everywhere, before any other handler.
 window.addEventListener('contextmenu', e => e.preventDefault(), true);
@@ -48,7 +49,7 @@ bindControls(ctx);
 const input = setupInput(ctx);
 ctx.syncInput = () => input.sync();            // screens that fill their list after load tell the input layer to (un)grab the encoder
 link.onopen = () => input.resend();
-store.onEvent((name, d) => { if (name === 'notice') ctx.note(String(d.text || '')); else if (name === 'volume') showVolume(); });
+store.onEvent((name, d) => { if (name === 'notice') ctx.note(d.key ? t(d.key, d.params) : tr(String(d.text || ''))); else if (name === 'volume') showVolume(); });
 
 const views = { now: createNow(ctx), src: createSrc(ctx, route), dsp: createDsp(ctx, route, ui), sys: createSys(ctx, route), browse: createBrowse(ctx), que: createQueue(ctx), bt: createBluetooth(ctx) };
 let lastSig = null, lastKey = null;
@@ -98,7 +99,7 @@ document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () =>
 // Header status: while the volume changes (encoder, buttons, backend `volume` event) #st-vol shows VOL <dB> / MUTE in the top bar, in
 // place, and goes away 1.5 s after the last change (no overlay, no toast).
 const out = $('st-out'), stNet = $('st-net'), stBt = $('st-bt'), stPlay = $('st-play'), stVol = $('st-vol'); let volT;
-function volText() { const v = store.state.volume; return v.muted ? 'MUTE' : `VOL ${fmtDb(v.db)}`; }
+function volText() { const v = store.state.volume; return v.muted ? t('MUTE') : t('VOL {db}', { db: fmtDb(v.db) }); }
 function showVolume() {
   if (!store.state) return;
   stVol.hidden = false; setText(stVol, volText()); header();
@@ -107,11 +108,11 @@ function showVolume() {
 // Top bar: network (WIFI n% / ETH / OFFLINE), the connected Bluetooth device and play/pause of the current source. Volume shows here only
 // briefly while it changes (#st-vol) and on the NOW screen; MUTE stays.
 function netText(n) {
-  if (n?.ethernet?.connected) return 'ETH';
-  if (n?.wifi?.state === 'connected') return n.wifi.signal == null ? 'WIFI' : `WIFI ${n.wifi.signal}%`;
-  return 'OFFLINE';
+  if (n?.ethernet?.connected) return t('ETH');
+  if (n?.wifi?.state === 'connected') return n.wifi.signal == null ? t('WIFI') : t('WIFI {n}%', { n: n.wifi.signal });
+  return t('OFFLINE');
 }
-function setText(el, t) { if (el.textContent !== t) { el.textContent = t; el.title = t; } }
+function setText(el, s) { if (el.textContent !== s) { el.textContent = s; el.title = s; } }
 function header() {
   const s = store.state;
   $('st-link').hidden = store.connected;
@@ -135,9 +136,11 @@ function header() {
 function engineWarning(s) {
   const e = s.spotify?.engine, on = e && e.enabled && e.installed && e.warn;
   const chip = $('st-engine'); chip.hidden = !on;
-  if (on) setText(chip, e.warn === 'expiring' ? (e.days_left < 0 ? 'ENGINE EXPIRED' : `ENGINE ${e.days_left}D`) : 'ENGINE CHECK FAILED');
+  if (on) setText(chip, e.warn === 'expiring' ? (e.days_left < 0 ? t('ENGINE EXPIRED') : t('ENGINE {n}D', { n: e.days_left })) : t('ENGINE CHECK FAILED'));
 }
 
+// A language change re-renders everything that is on screen (tabs and chips from index.html are refreshed by i18n.js itself).
+onLang(() => { if (!store.state) return; header(); engineWarning(store.state); if (!stVol.hidden) setText(stVol, volText()); render(true); });
 let hp = null, started = false;
 store.sub(kind => {
   if (kind === 'settings') applySettings();

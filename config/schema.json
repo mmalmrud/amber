@@ -283,6 +283,20 @@
       "unit": "dB",
       "label": "Headphone start level"
     },
+    "display.language": {
+      "type": "enum",
+      "ui": true,
+      "apply": "live",
+      "values": [
+        "en",
+        "sv"
+      ],
+      "value_labels": {
+        "en": "ENGLISH",
+        "sv": "SVENSKA"
+      },
+      "label": "Language / Språk"
+    },
     "display.brightness": {
       "type": "int",
       "ui": true,

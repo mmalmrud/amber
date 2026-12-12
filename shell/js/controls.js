@@ -2,13 +2,14 @@
 import { store } from './store.js';
 import { h, clamp, pct, blocks, labelFor, fmtValue, pretty } from './dom.js';
 import { focus } from './focus.js';
+import { t, errText } from './i18n.js';
 
 let ctl = { cmd: () => Promise.resolve() };
 export const bindControls = c => { ctl = c; };
 
 export function setValue(key, value) {
   store.setLocal(key, value);
-  return ctl.cmd('settings.set', { key, value }).then(level => { noteApply(level); return level; }, e => { ctl.note?.('ERR ' + e.message); });
+  return ctl.cmd('settings.set', { key, value }).then(level => { noteApply(level); return level; }, e => { ctl.note?.(errText(e)); });
 }
 
 // ---- RESTART NEEDED / REBOOT NEEDED: a setting with apply restart|reboot takes effect only after that. The banner stays (bottom of the
@@ -23,9 +24,9 @@ export function noteApply(level) {
 function drawBar() {
   bar?.remove(); bar = null;
   if (!needed) return;
-  const lv = needed, word = lv === 'reboot' ? 'REBOOT' : 'RESTART';
+  const lv = needed, word = lv === 'reboot' ? t('REBOOT') : t('RESTART');
   const go = () => confirmApply(lv, word);
-  bar = h('div', { class: 'applybar', 'data-need': lv }, h('span', {}, word + ' NEEDED'), h('button', { class: 'btn big tbtn', 'data-act': 'apply-' + lv, onclick: go }, word + ' NOW'));
+  bar = h('div', { class: 'applybar', 'data-need': lv }, h('span', {}, t('{what} NEEDED', { what: word })), h('button', { class: 'btn big tbtn', 'data-act': 'apply-' + lv, onclick: go }, t('{what} NOW', { what: word })));
   (document.getElementById('content') || document.body).append(bar);
 }
 
@@ -34,11 +35,11 @@ let confirmEl = null;
 function closeConfirm() { if (!confirmEl) return; const c = confirmEl; confirmEl = null; c.el.remove(); ctl.refresh?.(); focus.setIndex(c.idx); ctl.syncInput?.(); }
 function confirmApply(lv, word) {
   if (confirmEl) return;
-  const run = () => { closeConfirm(); bar?.remove(); bar = null; needed = null; ctl.cmd('system.' + lv).catch(e => ctl.note?.('ERR ' + e.message)); };
-  const cancel = h('button', { class: 'btn big sbtn', 'data-act': 'apply-cancel', onclick: closeConfirm }, 'CANCEL');
+  const run = () => { closeConfirm(); bar?.remove(); bar = null; needed = null; ctl.cmd('system.' + lv).catch(e => ctl.note?.(errText(e))); };
+  const cancel = h('button', { class: 'btn big sbtn', 'data-act': 'apply-cancel', onclick: closeConfirm }, t('CANCEL'));
   const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'apply-confirm', onclick: run }, word);
   const el = h('div', { class: 'sheetwrap', 'data-sheet': 'apply' }, h('div', { class: 'scrim', onclick: closeConfirm }),
-    h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, word + ' NOW?')), h('div', { class: 'sgrid' }, cancel, ok)));
+    h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, t('{what} NOW?', { what: word }))), h('div', { class: 'sgrid' }, cancel, ok)));
   confirmEl = { el, idx: focus.index() };
   (document.getElementById('content') || document.body).append(el);
   focus.set([{ el: cancel, kind: 'press', activate: closeConfirm }, { el: ok, kind: 'press', activate: run }]); focus.setIndex(0); focus.show(); ctl.syncInput?.();
@@ -46,11 +47,11 @@ function confirmApply(lv, word) {
 
 // ---- text entry for string settings. Rules come from the schema entry: min_len, max_len, pattern (regex source), values (enum-like list).
 export function textProblem(sc, v) {
-  const t = String(v).trim();
-  if (sc.min_len != null && t.length < sc.min_len) return sc.min_len <= 1 ? 'TYPE A VALUE' : `AT LEAST ${sc.min_len} CHARACTERS`;
-  if (sc.max_len != null && t.length > sc.max_len) return `AT MOST ${sc.max_len} CHARACTERS`;
-  if (sc.pattern && !new RegExp('^(?:' + sc.pattern + ')$').test(t)) return 'CHARACTERS NOT ALLOWED';
-  if (Array.isArray(sc.values) && !sc.values.includes(t)) return 'NOT AN ALLOWED VALUE';
+  const tv = String(v).trim();
+  if (sc.min_len != null && tv.length < sc.min_len) return sc.min_len <= 1 ? t('TYPE A VALUE') : t('AT LEAST {n} CHARACTERS', { n: sc.min_len });
+  if (sc.max_len != null && tv.length > sc.max_len) return t('AT MOST {n} CHARACTERS', { n: sc.max_len });
+  if (sc.pattern && !new RegExp('^(?:' + sc.pattern + ')$').test(tv)) return t('CHARACTERS NOT ALLOWED');
+  if (Array.isArray(sc.values) && !sc.values.includes(tv)) return t('NOT AN ALLOWED VALUE');
   return '';
 }
 let textSheet = null;
@@ -60,13 +61,13 @@ export function editText(key) {
   const input = h('input', { class: 'sfield', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': labelFor(key, sc), value: String(store.get(key) ?? '') });
   if (sc.max_len) input.maxLength = sc.max_len;
   const msg = h('div', { class: 'note smsg' }, '');
-  const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'text-save' }, 'SAVE'), cancel = h('button', { class: 'btn big sbtn', 'data-act': 'text-cancel', onclick: closeTextSheet }, 'CANCEL');
+  const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'text-save' }, t('SAVE')), cancel = h('button', { class: 'btn big sbtn', 'data-act': 'text-cancel', onclick: closeTextSheet }, t('CANCEL'));
   const refresh = () => { const p = textProblem(sc, input.value); msg.textContent = p; msg.classList.toggle('bad', !!p); };
   const save = async () => {
     const p = textProblem(sc, input.value); if (p) { msg.textContent = p; msg.classList.add('bad'); return; }
     const v = input.value.trim();
     try { await ctl.cmd('settings.set', { key, value: v }); store.setLocal(key, v); input.blur(); closeTextSheet(); noteApply(sc.apply); }
-    catch (e) { msg.textContent = 'ERR ' + String(e.message || e).toUpperCase().slice(0, 60); msg.classList.add('bad'); }
+    catch (e) { msg.textContent = errText(e, 60); msg.classList.add('bad'); }
   };
   ok.onclick = save;
   input.addEventListener('input', refresh);
@@ -106,7 +107,7 @@ export function settingRow(key, items, opts = {}) {
   const label = labelFor(key, sc);
   let row;
   if (sc.type === 'bool') {
-    row = h('button', { class: 'row pad', onclick: () => step(1) }, h('span', { class: 'lbl' }, label), h('span', { class: v ? '' : 'd' }, v ? '[X] ON' : '[ ] OFF'));
+    row = h('button', { class: 'row pad', onclick: () => step(1) }, h('span', { class: 'lbl' }, label), h('span', { class: v ? '' : 'd' }, v ? '[X] ' + t('ON') : '[ ] ' + t('OFF')));
     items.push({ el: row, kind: 'press', activate: () => step(1) });
   } else if (sc.type === 'string') {
     row = h('button', { class: 'row pad', 'data-edit': 'text', onclick: () => editText(key) }, h('span', { class: 'lbl' + (opts.dim ? ' d' : '') }, label), h('span', { class: 'v' }, String(v ?? '').toUpperCase() || '-'));
@@ -125,12 +126,12 @@ export function settingRow(key, items, opts = {}) {
 }
 
 // Segmented buttons for small enums (also bool).
-export function segmented(key, items, labelOf = x => pretty(x)) {
+export function segmented(key, items, labelOf = x => t(pretty(x))) {
   const sc = store.schemaFor(key); if (!sc) return null;
   const v = store.get(key);
   const wrap = h('div', { class: 'seg', 'data-key': key });
   const vals = sc.type === 'bool' ? [true, false] : sc.values || [];
-  const name = sc.type === 'bool' ? x => (x ? 'ON' : 'OFF') : x => (sc.value_labels?.[x] ?? labelOf(x));
+  const name = sc.type === 'bool' ? x => (x ? t('ON') : t('OFF')) : x => (sc.value_labels?.[x] != null ? t(String(sc.value_labels[x])) : labelOf(x));
   vals.forEach(val => wrap.append(h('button', { class: 'btn' + (val === v ? ' on' : ''), onclick: () => setValue(key, val) }, String(name(val)).toUpperCase())));
   items.push({ el: wrap, kind: 'edit', step: stepper(key) });
   return wrap;

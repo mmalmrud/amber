@@ -7,12 +7,12 @@ import { store } from '../store.js';
 import { h } from '../dom.js';
 import { focus } from '../focus.js';
 import { subhead } from './dsp.js';
+import { t, errText } from '../i18n.js';
 
 const up = s => String(s ?? '').toUpperCase();
 const SLOW = 45000;                                              // net.connect / net.ipconfig wait for NetworkManager (up to 30 s); the link default is 8 s
 const bars = sig => { const n = sig >= 75 ? 4 : sig >= 50 ? 3 : sig >= 25 ? 2 : sig > 0 ? 1 : 0; return '█'.repeat(n) + '░'.repeat(4 - n); };
-const errText = e => 'ERR ' + up(e.message || e).slice(0, 50);
-const RISK = 'THE PANEL AND REMOTE ACCESS MAY LOSE THE NETWORK';
+const RISK = () => t('THE PANEL AND REMOTE ACCESS MAY LOSE THE NETWORK');
 
 // ---- IPv4 checks (the backend checks the same things again)
 const ip4 = v => {
@@ -25,24 +25,24 @@ const ip4 = v => {
 export function checkIpConfig(method, f) {
   if (method === 'dhcp') return { method };
   const a = ip4((f.address || '').trim());
-  if (a === null) return { error: 'ADDRESS: 4 NUMBERS 0-255, E.G. 192.168.1.50' };
+  if (a === null) return { error: t('ADDRESS: 4 NUMBERS 0-255, E.G. 192.168.1.50') };
   const hi = a >>> 24;
-  if (hi === 0 || hi === 127 || hi >= 224 || (hi === 169 && ((a >>> 16) & 255) === 254)) return { error: 'ADDRESS NOT USABLE' };
-  if (!/^\d{1,2}$/.test((f.prefix || '').trim())) return { error: 'PREFIX: 1-30, E.G. 24' };
+  if (hi === 0 || hi === 127 || hi >= 224 || (hi === 169 && ((a >>> 16) & 255) === 254)) return { error: t('ADDRESS NOT USABLE') };
+  if (!/^\d{1,2}$/.test((f.prefix || '').trim())) return { error: t('PREFIX: 1-30, E.G. 24') };
   const prefix = Number(f.prefix);
-  if (prefix < 1 || prefix > 30) return { error: 'PREFIX: 1-30, E.G. 24' };
+  if (prefix < 1 || prefix > 30) return { error: t('PREFIX: 1-30, E.G. 24') };
   const mask = (0xFFFFFFFF << (32 - prefix)) >>> 0, net = (a & mask) >>> 0, bc = (net | ~mask) >>> 0;
-  if (a === net || a === bc) return { error: 'ADDRESS IS THE NETWORK OR BROADCAST ADDRESS' };
+  if (a === net || a === bc) return { error: t('ADDRESS IS THE NETWORK OR BROADCAST ADDRESS') };
   let gateway = null;
   if ((f.gateway || '').trim()) {
     const g = ip4(f.gateway.trim());
-    if (g === null) return { error: 'GATEWAY: 4 NUMBERS 0-255' };
-    if (((g & mask) >>> 0) !== net || g === a || g === net || g === bc) return { error: 'GATEWAY MUST BE IN THE SAME SUBNET' };
+    if (g === null) return { error: t('GATEWAY: 4 NUMBERS 0-255') };
+    if (((g & mask) >>> 0) !== net || g === a || g === net || g === bc) return { error: t('GATEWAY MUST BE IN THE SAME SUBNET') };
     gateway = f.gateway.trim();
   }
   const dns = (f.dns || '').split(/[\s,]+/).filter(Boolean);
-  if (dns.length > 3) return { error: 'AT MOST 3 DNS SERVERS' };
-  if (dns.some(d => ip4(d) === null)) return { error: 'DNS: 4 NUMBERS 0-255 EACH' };
+  if (dns.length > 3) return { error: t('AT MOST 3 DNS SERVERS') };
+  if (dns.some(d => ip4(d) === null)) return { error: t('DNS: 4 NUMBERS 0-255 EACH') };
   return { method, address: f.address.trim(), prefix, gateway, dns };
 }
 
@@ -51,9 +51,9 @@ const ethOf = s => s?.network?.ethernet || {};
 // "MYHOME", "ETHERNET" or "OFFLINE" for the SYS menu
 export function networkSummary(s = store.state) {
   const n = s?.network;
-  if (!n || !n.available) return 'NOT AVAILABLE';
+  if (!n || !n.available) return t('NOT AVAILABLE');
   if (n.wifi?.ssid) return up(n.wifi.ssid);
-  return n.ethernet?.connected ? 'ETHERNET' : 'OFFLINE';
+  return n.ethernet?.connected ? t('ETHERNET') : t('OFFLINE');
 }
 
 export function createNetwork(ctx, route) {
@@ -88,24 +88,24 @@ export function createNetwork(ctx, route) {
   }
 
   // ---------------------------------------------------------------- screen
-  function setTab(t) { tab = t; if (t === 'wifi' && !scanned) { scanned = true; if (wifiOf(store.state).enabled) setTimeout(scan, 0); } ctx.refresh(); }
+  function setTab(tb) { tab = tb; if (tb === 'wifi' && !scanned) { scanned = true; if (wifiOf(store.state).enabled) setTimeout(scan, 0); } ctx.refresh(); }
 
   function statusGrid(rows) {
     return h('div', { class: 'netgrid' }, rows.map(([k, v]) => h('div', { class: 'netcell', 'data-k': k }, h('span', { class: 'lab' }, k), h('span', { class: 'v' }, v || '-'))));
   }
   const addr = i => (i.ip ? `${i.ip}${i.prefix ? '/' + i.prefix : ''}` : '');
-  const method = i => (i.method ? up(i.method) : '');
+  const method = i => (i.method ? t(up(i.method)) : '');
 
   function build(items) {
     const s = store.state; if (!s) return h('div');
     const n = s.network || { available: false };
-    const head = subhead(ctx, items, 'SYS / NETWORK', api.back);
-    if (!n.available) return h('div', {}, head, h('div', { class: 'center netoff' }, h('div', {}, 'NETWORK MANAGER NOT AVAILABLE'), h('div', { class: 'd' }, 'WI-FI AND ETHERNET CANNOT BE MANAGED FROM HERE')));
+    const head = subhead(ctx, items, t('SYS / NETWORK'), api.back);
+    if (!n.available) return h('div', {}, head, h('div', { class: 'center netoff' }, h('div', {}, t('NETWORK MANAGER NOT AVAILABLE')), h('div', { class: 'd' }, t('WI-FI AND ETHERNET CANNOT BE MANAGED FROM HERE'))));
     if (!scanned && tab === 'wifi') { scanned = true; if (n.wifi.enabled) setTimeout(scan, 0); }
 
-    const tabs = h('div', { class: 'seg nettabs' }, ['wifi', 'eth'].map(t => {
-      const b = h('button', { class: 'btn' + (tab === t ? ' on' : ''), 'data-tab-net': t, onclick: () => setTab(t) }, t === 'wifi' ? 'WI-FI' : 'ETHERNET');
-      items.push({ el: b, kind: 'press', activate: () => setTab(t) });
+    const tabs = h('div', { class: 'seg nettabs' }, ['wifi', 'eth'].map(tb => {
+      const b = h('button', { class: 'btn' + (tab === tb ? ' on' : ''), 'data-tab-net': tb, onclick: () => setTab(tb) }, tb === 'wifi' ? t('WI-FI') : t('ETHERNET'));
+      items.push({ el: b, kind: 'press', activate: () => setTab(tb) });
       return b;
     }));
     const bar = h('div', { class: 'netbar' });
@@ -116,38 +116,38 @@ export function createNetwork(ctx, route) {
     let body;
     if (tab === 'wifi') {
       const w = n.wifi, connected = w.state === 'connected';
-      const stateTxt = !w.enabled ? 'OFF' : w.state === 'unavailable' ? 'NO ADAPTER' : up(w.state);
-      const grid = statusGrid([['STATE', stateTxt], ['NETWORK', up(w.ssid || w.connection)], ['SIGNAL', w.signal != null ? `${bars(w.signal)} ${w.signal}%` : ''], ['METHOD', method(w)],
-        ['IP', addr(w)], ['GATEWAY', w.gateway], ['DNS', (w.dns || []).join(' ')], ['MAC', w.mac]]);
-      const toggle = () => (w.enabled ? confirmSheet('TURN WI-FI OFF?', RISK, 'WI-FI OFF', () => run('', 'net.wifi_enabled', { on: false }, 'WI-FI OFF')) : run('', 'net.wifi_enabled', { on: true }, 'WI-FI ON'));
-      addBtn('WI-FI: ' + (w.enabled ? 'ON' : 'OFF'), 'wifi-toggle', toggle, w.enabled);
-      addBtn(scanning ? 'SCANNING...' : 'SCAN', 'scan', scan);
+      const stateTxt = !w.enabled ? t('OFF') : w.state === 'unavailable' ? t('NO ADAPTER') : t(up(w.state));
+      const grid = statusGrid([[t('STATE'), stateTxt], [t('NETWORK'), up(w.ssid || w.connection)], [t('SIGNAL'), w.signal != null ? `${bars(w.signal)} ${w.signal}%` : ''], [t('METHOD'), method(w)],
+        ['IP', addr(w)], [t('GATEWAY'), w.gateway], ['DNS', (w.dns || []).join(' ')], ['MAC', w.mac]]);
+      const toggle = () => (w.enabled ? confirmSheet(t('TURN WI-FI OFF?'), RISK(), t('WI-FI OFF'), () => run('', 'net.wifi_enabled', { on: false }, 'WI-FI OFF')) : run('', 'net.wifi_enabled', { on: true }, 'WI-FI ON'));
+      addBtn(t('WI-FI: {state}', { state: w.enabled ? t('ON') : t('OFF') }), 'wifi-toggle', toggle, w.enabled);
+      addBtn(scanning ? t('SCANNING...') : t('SCAN'), 'scan', scan);
       if (connected) {
-        addBtn('DISCONNECT', 'wifi-disconnect', () => confirmSheet(`DISCONNECT ${up(w.ssid || w.connection)}?`, RISK, 'DISCONNECT', () => run('', 'net.disconnect', { iface: 'wifi' }, 'DISCONNECTED')));
-        addBtn('IP CONFIG', 'ipconfig', () => ipSheet('wifi'));
+        addBtn(t('DISCONNECT'), 'wifi-disconnect', () => confirmSheet(t('DISCONNECT {name}?', { name: up(w.ssid || w.connection) }), RISK(), t('DISCONNECT'), () => run('', 'net.disconnect', { iface: 'wifi' }, 'DISCONNECTED')));
+        addBtn(t('IP CONFIG'), 'ipconfig', () => ipSheet('wifi'));
       }
       let list;
-      if (!w.enabled) list = [h('div', { class: 'bcenter' }, h('div', {}, 'WI-FI IS OFF'), h('div', { class: 'd' }, 'TURN IT ON TO SEE NETWORKS'))];
-      else if (!nets.length) list = [h('div', { class: 'bcenter' }, h('div', {}, scanning ? 'SCANNING...' : 'NO NETWORKS FOUND'), h('div', { class: 'd' }, scanning ? '' : 'TAP SCAN TO TRY AGAIN'))];
+      if (!w.enabled) list = [h('div', { class: 'bcenter' }, h('div', {}, t('WI-FI IS OFF')), h('div', { class: 'd' }, t('TURN IT ON TO SEE NETWORKS')))];
+      else if (!nets.length) list = [h('div', { class: 'bcenter' }, h('div', {}, scanning ? t('SCANNING...') : t('NO NETWORKS FOUND')), h('div', { class: 'd' }, scanning ? '' : t('TAP SCAN TO TRY AGAIN')))];
       else list = nets.map(net => {
         const go = () => actionSheet(net);
-        const mk = net.active ? 'CONNECTED' : busy === net.ssid ? 'CONNECTING...' : net.known ? 'SAVED' : '';
+        const mk = net.active ? t('CONNECTED') : busy === net.ssid ? t('CONNECTING...') : net.known ? t('SAVED') : '';
         const r = h('button', { class: 'btn netrow' + (net.active ? ' on' : ''), 'data-ssid': net.ssid, onclick: go },
           h('span', { class: 'sg' }, bars(net.signal)), h('span', { class: 'nm' }, up(net.ssid)),
-          h('span', { class: 'lk', 'data-lock': net.security ? '1' : '0' }, net.security ? 'LOCK' : 'OPEN'), h('span', { class: 'rt' }, mk));
+          h('span', { class: 'lk', 'data-lock': net.security ? '1' : '0' }, net.security ? t('LOCK') : t('OPEN')), h('span', { class: 'rt' }, mk));
         items.push({ el: r, kind: 'press', activate: go });
         return r;
       });
       body = [grid, bar, h('div', { class: 'netlist scroll' }, ...list)];
     } else {
       const e = n.ethernet, connected = !!e.connected;
-      const grid = statusGrid([['STATE', e.present === false ? 'NO PORT' : up(e.state === 'unavailable' ? 'NO CABLE' : e.state)], ['CONNECTION', up(e.connection)], ['METHOD', method(e)],
-        ['IP', addr(e)], ['GATEWAY', e.gateway], ['DNS', (e.dns || []).join(' ')], ['MAC', e.mac]]);
+      const grid = statusGrid([[t('STATE'), e.present === false ? t('NO PORT') : t(up(e.state === 'unavailable' ? 'NO CABLE' : e.state))], [t('CONNECTION'), up(e.connection)], [t('METHOD'), method(e)],
+        ['IP', addr(e)], [t('GATEWAY'), e.gateway], ['DNS', (e.dns || []).join(' ')], ['MAC', e.mac]]);
       if (connected) {
-        addBtn('DISCONNECT', 'eth-disconnect', () => confirmSheet('DISCONNECT ETHERNET?', RISK, 'DISCONNECT', () => run('', 'net.disconnect', { iface: 'ethernet' }, 'DISCONNECTED')));
-      } else if (e.state === 'connecting') addBtn('CONNECTING...', 'eth-connecting', () => say('WAITING FOR AN ADDRESS (DHCP)'));
-      else addBtn('CONNECT', 'eth-connect', () => run('ethernet', 'net.connect', { iface: 'ethernet' }, 'ETHERNET CONNECTING'));
-      if (e.present !== false) addBtn('IP CONFIG', 'ipconfig', () => ipSheet('ethernet'));      // also without a link: a static address is what a cable without DHCP needs
+        addBtn(t('DISCONNECT'), 'eth-disconnect', () => confirmSheet(t('DISCONNECT ETHERNET?'), RISK(), t('DISCONNECT'), () => run('', 'net.disconnect', { iface: 'ethernet' }, 'DISCONNECTED')));
+      } else if (e.state === 'connecting') addBtn(t('CONNECTING...'), 'eth-connecting', () => say(t('WAITING FOR AN ADDRESS (DHCP)')));
+      else addBtn(t('CONNECT'), 'eth-connect', () => run('ethernet', 'net.connect', { iface: 'ethernet' }, 'ETHERNET CONNECTING'));
+      if (e.present !== false) addBtn(t('IP CONFIG'), 'ipconfig', () => ipSheet('ethernet'));      // also without a link: a static address is what a cable without DHCP needs
       body = [grid, bar];
     }
     return h('div', { class: 'netscreen' }, head, tabs, ...body);
@@ -173,7 +173,7 @@ export function createNetwork(ctx, route) {
   function confirmSheet(title, warn, okLabel, fn) {
     if (sheet) close();
     const go = () => { close(); fn(); };
-    const cancel = btn('CANCEL', 'cancel', close), ok = btn(okLabel, 'confirm', go, 'btok');
+    const cancel = btn(t('CANCEL'), 'cancel', close), ok = btn(okLabel, 'confirm', go, 'btok');
     const box = h('div', { class: 'sheet netconfirm' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, title)),
       h('div', { class: 'note smsg' }, warn), h('div', { class: 'sgrid' }, cancel, ok));
     mount(box, 0, [{ el: cancel, kind: 'press', activate: close }, { el: ok, kind: 'press', activate: go }]);
@@ -183,18 +183,18 @@ export function createNetwork(ctx, route) {
     if (sheet) return;
     const w = wifiOf(store.state), others = !!w.ssid && !net.active;
     const next = () => (net.known || !net.security ? startConnect(net, null) : passwordSheet(net));
-    const connect = () => (others ? confirmSheet(`SWITCH TO ${up(net.ssid)}?`, RISK, 'SWITCH', next) : (close(), next()));
+    const connect = () => (others ? confirmSheet(t('SWITCH TO {name}?', { name: up(net.ssid) }), RISK(), t('SWITCH'), next) : (close(), next()));
     const its = [], cells = [];
     const add = (label, act, fn, cls) => { const b = btn(label, act, fn, cls); cells.push(b); its.push({ el: b, kind: 'press', activate: fn }); };
-    if (!net.active) add(net.security && !net.known ? 'CONNECT...' : 'CONNECT', 'connect', connect, 'btok');
-    if (net.active) add('DISCONNECT', 'disconnect', () => confirmSheet(`DISCONNECT ${up(net.ssid)}?`, RISK, 'DISCONNECT', () => run('', 'net.disconnect', { iface: 'wifi' }, 'DISCONNECTED')), 'btok');
-    if (net.known) add('FORGET', 'forget', () => {
+    if (!net.active) add(net.security && !net.known ? t('CONNECT...') : t('CONNECT'), 'connect', connect, 'btok');
+    if (net.active) add(t('DISCONNECT'), 'disconnect', () => confirmSheet(t('DISCONNECT {name}?', { name: up(net.ssid) }), RISK(), t('DISCONNECT'), () => run('', 'net.disconnect', { iface: 'wifi' }, 'DISCONNECTED')), 'btok');
+    if (net.known) add(t('FORGET'), 'forget', () => {
       const doIt = () => run('', 'net.forget', { ssid: net.ssid }, 'FORGOTTEN');
-      if (net.active) confirmSheet(`FORGET ${up(net.ssid)}?`, RISK, 'FORGET', doIt); else { close(); doIt(); }
+      if (net.active) confirmSheet(t('FORGET {name}?', { name: up(net.ssid) }), RISK(), t('FORGET'), doIt); else { close(); doIt(); }
     });
-    const cancel = btn('CANCEL', 'cancel', close);
+    const cancel = btn(t('CANCEL'), 'cancel', close);
     cells.push(cancel); its.push({ el: cancel, kind: 'press', activate: close });
-    const box = h('div', { class: 'sheet netaction' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, up(net.ssid) + (net.security ? ' · ' + up(net.security) : ' · OPEN'))),
+    const box = h('div', { class: 'sheet netaction' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, up(net.ssid) + (net.security ? ' · ' + up(net.security) : ' · ' + t('OPEN')))),
       h('div', { class: 'sgrid' }, ...cells));
     mount(box, 0, its);
   }
@@ -206,21 +206,21 @@ export function createNetwork(ctx, route) {
   // new secured network: password field (the on-screen keyboard comes up with the focus). The sheet sits at the TOP so the keyboard never covers it.
   function passwordSheet(net) {
     close();
-    const input = h('input', { class: 'sfield', type: 'password', maxlength: 63, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', 'aria-label': 'wi-fi password', placeholder: 'PASSWORD' });
-    const msg = h('div', { class: 'note smsg' }, '8-63 CHARACTERS');
-    const cancel = btn('CANCEL', 'cancel', close);
+    const input = h('input', { class: 'sfield', type: 'password', maxlength: 63, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', 'aria-label': 'wi-fi password', placeholder: t('PASSWORD') });
+    const msg = h('div', { class: 'note smsg' }, t('8-63 CHARACTERS'));
+    const cancel = btn(t('CANCEL'), 'cancel', close);
     let shown = false;
-    const show = btn('SHOW', 'show', () => { shown = !shown; input.type = shown ? 'text' : 'password'; show.textContent = shown ? 'HIDE' : 'SHOW'; input.focus(); });
-    const ok = btn('CONNECT', 'connect', () => {}, 'btok');
+    const show = btn(t('SHOW'), 'show', () => { shown = !shown; input.type = shown ? 'text' : 'password'; show.textContent = shown ? t('HIDE') : t('SHOW'); input.focus(); });
+    const ok = btn(t('CONNECT'), 'connect', () => {}, 'btok');
     const submit = () => {
       const v = input.value;
-      if (v.length < 8 || v.length > 63) { msg.textContent = 'PASSWORD MUST BE 8-63 CHARACTERS'; msg.classList.add('bad'); return; }
+      if (v.length < 8 || v.length > 63) { msg.textContent = t('PASSWORD MUST BE 8-63 CHARACTERS'); msg.classList.add('bad'); return; }
       input.blur(); close(); startConnect(net, v);
     };
     ok.onclick = submit;
-    input.addEventListener('input', () => { msg.textContent = '8-63 CHARACTERS'; msg.classList.remove('bad'); });
+    input.addEventListener('input', () => { msg.textContent = t('8-63 CHARACTERS'); msg.classList.remove('bad'); });
     input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } else if (e.key === 'Escape') { e.preventDefault(); input.blur(); close(); } });
-    const box = h('div', { class: 'sheet top netpw' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, 'PASSWORD FOR ' + up(net.ssid))),
+    const box = h('div', { class: 'sheet top netpw' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, t('PASSWORD FOR {name}', { name: up(net.ssid) }))),
       h('div', { class: 'pwrow' }, input, show), msg, h('div', { class: 'sgrid' }, cancel, ok));
     mount(box, 1, [{ el: cancel, kind: 'press', activate: close }, { el: ok, kind: 'press', activate: submit }, { el: show, kind: 'press', activate: () => show.click() }]);
     setTimeout(() => { if (input.isConnected) input.focus(); }, 60);
@@ -232,18 +232,18 @@ export function createNetwork(ctx, route) {
     const cur = iface === 'wifi' ? wifiOf(store.state) : ethOf(store.state);
     let method = cur.method === 'static' ? 'static' : 'dhcp';
     const field = (name, ph, val, cls = '') => h('input', { class: 'sfield ' + cls, type: 'text', 'data-f': name, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', 'aria-label': ph, placeholder: ph, value: val || '' });
-    const fa = field('address', 'ADDRESS', cur.ip, 'ipa'), fp = field('prefix', 'PREFIX', cur.prefix ? String(cur.prefix) : '24', 'ipp'), fg = field('gateway', 'GATEWAY', cur.gateway), fd = field('dns', 'DNS (UP TO 3)', (cur.dns || []).join(' '));
+    const fa = field('address', t('ADDRESS'), cur.ip, 'ipa'), fp = field('prefix', t('PREFIX'), cur.prefix ? String(cur.prefix) : '24', 'ipp'), fg = field('gateway', t('GATEWAY'), cur.gateway), fd = field('dns', t('DNS (UP TO 3)'), (cur.dns || []).join(' '));
     fp.maxLength = 2; fp.inputMode = 'numeric';
     const fields = [fa, fp, fg, fd];
     const msg = h('div', { class: 'note smsg' }, '');
-    const mDhcp = btn('DHCP', 'm-dhcp', () => setMethod('dhcp')), mStatic = btn('STATIC', 'm-static', () => setMethod('static'));
-    const cancel = btn('CANCEL', 'cancel', close), ok = btn('APPLY', 'apply', () => {}, 'btok');
+    const mDhcp = btn('DHCP', 'm-dhcp', () => setMethod('dhcp')), mStatic = btn(t('STATIC'), 'm-static', () => setMethod('static'));
+    const cancel = btn(t('CANCEL'), 'cancel', close), ok = btn(t('APPLY'), 'apply', () => {}, 'btok');
     const read = () => checkIpConfig(method, { address: fa.value, prefix: fp.value, gateway: fg.value, dns: fd.value });
     function refresh() {
       mDhcp.classList.toggle('on', method === 'dhcp'); mStatic.classList.toggle('on', method === 'static');
       fields.forEach(f => { f.disabled = method === 'dhcp'; f.classList.toggle('dis', method === 'dhcp'); });
       const r = read();
-      msg.textContent = method === 'dhcp' ? 'ADDRESS, GATEWAY AND DNS COME FROM THE ROUTER' : (r.error || 'STATIC ADDRESS');
+      msg.textContent = method === 'dhcp' ? t('ADDRESS, GATEWAY AND DNS COME FROM THE ROUTER') : (r.error || t('STATIC ADDRESS'));
       msg.classList.toggle('bad', !!r.error && method === 'static');
     }
     function setMethod(m) { method = m; refresh(); }
@@ -252,12 +252,12 @@ export function createNetwork(ctx, route) {
       if (r.error) { msg.textContent = r.error; msg.classList.add('bad'); return; }
       fields.forEach(f => f.blur());
       const args = { iface, ...r };
-      confirmSheet('APPLY IP SETTINGS?', method === 'dhcp' ? 'THE CONNECTION RESTARTS · ' + RISK
-        : `A WRONG STATIC IP CAN CUT REMOTE ACCESS · ${r.address}/${r.prefix}`, 'APPLY', () => run('', 'net.ipconfig', args, 'IP SETTINGS APPLIED'));
+      confirmSheet(t('APPLY IP SETTINGS?'), method === 'dhcp' ? t('THE CONNECTION RESTARTS') + ' · ' + RISK()
+        : t('A WRONG STATIC IP CAN CUT REMOTE ACCESS') + ` · ${r.address}/${r.prefix}`, t('APPLY'), () => run('', 'net.ipconfig', args, 'IP SETTINGS APPLIED'));
     };
     ok.onclick = submit;
     fields.forEach(f => { f.addEventListener('input', refresh); f.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } else if (e.key === 'Escape') { e.preventDefault(); f.blur(); close(); } }); });
-    const box = h('div', { class: 'sheet top netip' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, 'IP CONFIG · ' + (iface === 'wifi' ? 'WI-FI ' + up(cur.connection || '') : 'ETHERNET'))),
+    const box = h('div', { class: 'sheet top netip' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, t('IP CONFIG') + ' · ' + (iface === 'wifi' ? t('WI-FI') + ' ' + up(cur.connection || '') : t('ETHERNET')))),
       h('div', { class: 'sgrid' }, mDhcp, mStatic), h('div', { class: 'iprow' }, fa, fp), h('div', { class: 'iprow' }, fg, fd), msg, h('div', { class: 'sgrid' }, cancel, ok));
     const its = [mDhcp, mStatic].map(b => ({ el: b, kind: 'press', activate: () => b.click() }));
     fields.forEach(f => its.push({ el: f, kind: 'press', activate: () => { if (!f.disabled) f.focus(); } }));

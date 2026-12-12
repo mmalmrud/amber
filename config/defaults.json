@@ -234,6 +234,7 @@
     "start_db": -45.0
   },
   "display": {
+    "language": "en",
     "brightness": 70,
     "glow": "medium",
     "scanlines": "low",

@@ -6,11 +6,12 @@ import { h, mmss } from '../dom.js';
 import { focus } from '../focus.js';
 import { ditherCover, coverStyle } from '../dither.js';
 import { authBanner, authState } from '../banner.js';
+import { t, tr, errText, N_ } from '../i18n.js';
 
 const LABELS = {
-  spotify: 'SPOTIFY QUEUE · SHARED WITH YOUR PHONE', nas: 'NAS QUEUE', bluetooth: 'BLUETOOTH', youtube: 'YOUTUBE', usb: 'USB INPUT',
+  spotify: N_('SPOTIFY QUEUE · SHARED WITH YOUR PHONE'), nas: N_('NAS QUEUE'), bluetooth: 'BLUETOOTH', youtube: 'YOUTUBE', usb: N_('USB INPUT'),
 };
-const HINT = { spotify: 'CHANGE QUEUED TRACKS IN THE SPOTIFY APP' };       // tapping a row that has no action
+const HINT = { spotify: N_('CHANGE QUEUED TRACKS IN THE SPOTIFY APP') };       // tapping a row that has no action
 const covers = new Map();                                                   // "url|g" -> dithered canvas
 
 // Route 'que': a sub-screen of NOW (the NOW tab stays highlighted). BACK / encoder long-press return to where it was opened from.
@@ -20,9 +21,9 @@ export function createQueue(ctx) {
   const api = { build, update, sig: () => 'que', back, sheetOpen: () => !!sheet };
 
   const source = () => store.state?.now?.source || 'nas';
-  const say = t => ctx.note(t);
+  const say = msg => ctx.note(msg);
 
-  const mode = (cmd, args) => ctx.cmd(cmd, args).catch(e => say('ERR ' + String(e.message || e).toUpperCase().slice(0, 50)));
+  const mode = (cmd, args) => ctx.cmd(cmd, args).catch(e => say(errText(e)));
 
   function back() {
     if (sheet) return closeSheet();
@@ -71,12 +72,12 @@ export function createQueue(ctx) {
 
   function groups(q) {
     const up = q.upcoming || [], caps = q.capabilities || {};
-    if (caps.remove || caps.move) return up.length ? [{ title: 'UP NEXT', rows: up }] : [];            // an editable queue is one list
+    if (caps.remove || caps.move) return up.length ? [{ title: t('UP NEXT'), rows: up }] : [];            // an editable queue is one list
     const ctxName = q.context?.name ? q.context.name.toUpperCase() : null;
     return [
-      { title: 'QUEUED BY YOU', rows: up.filter(i => i.origin === 'queue') },
-      { title: ctxName ? 'NEXT FROM ' + ctxName : 'NEXT IN THE LIST', rows: up.filter(i => i.origin === 'context') },
-      { title: 'AUTOPLAY', rows: up.filter(i => i.origin === 'autoplay') },
+      { title: t('QUEUED BY YOU'), rows: up.filter(i => i.origin === 'queue') },
+      { title: ctxName ? t('NEXT FROM {name}', { name: ctxName }) : t('NEXT IN THE LIST'), rows: up.filter(i => i.origin === 'context') },
+      { title: t('AUTOPLAY'), rows: up.filter(i => i.origin === 'autoplay') },
     ].filter(g => g.rows.length);
   }
 
@@ -94,33 +95,33 @@ export function createQueue(ctx) {
     const now = h('div', { class: 'qcur' },
       cover(cur?.image, 64),
       h('div', { class: 'tx' },
-        h('div', { class: 'nm' }, h('span', { class: 'qtag' }, 'NOW'), cur?.name || (store.state?.now?.title ? store.state.now.title : 'NOTHING PLAYING')),
+        h('div', { class: 'nm' }, h('span', { class: 'qtag' }, t('NOW')), cur?.name || (store.state?.now?.title ? store.state.now.title : t('NOTHING PLAYING'))),
         h('div', { class: 'sb d' }, cur?.subtitle || ' ')));
-    const clear = caps.clear && q.upcoming?.length ? h('button', { class: 'btn big qclear', onclick: () => confirmClear() }, 'CLEAR') : null;
-    const backBtn = h('button', { class: 'btn big qback', onclick: () => api.back() }, '< BACK');
+    const clear = caps.clear && q.upcoming?.length ? h('button', { class: 'btn big qclear', onclick: () => confirmClear() }, t('CLEAR')) : null;
+    const backBtn = h('button', { class: 'btn big qback', onclick: () => api.back() }, t('< BACK'));
     // MPD's play modes (NAS only: the payload carries `modes`): SHUFFLE on/off, REPEAT off > all > one
     const modes = [];
     if (q?.modes) {
       const rep = q.modes.repeat || 'off', nextRep = { off: 'all', all: 'one', one: 'off' }[rep];
-      const sh = h('button', { class: 'btn big qmode' + (q.modes.random ? ' on' : ''), 'data-act': 'shuffle', onclick: () => mode('queue.shuffle', { source: src, on: !q.modes.random }) }, q.modes.random ? 'SHUFFLE ON' : 'SHUFFLE');
-      const rp = h('button', { class: 'btn big qmode' + (rep !== 'off' ? ' on' : ''), 'data-act': 'repeat', onclick: () => mode('queue.repeat', { source: src, mode: nextRep }) }, rep === 'off' ? 'REPEAT' : rep === 'all' ? 'REPEAT ALL' : 'REPEAT ONE');
+      const sh = h('button', { class: 'btn big qmode' + (q.modes.random ? ' on' : ''), 'data-act': 'shuffle', onclick: () => mode('queue.shuffle', { source: src, on: !q.modes.random }) }, q.modes.random ? t('SHUFFLE ON') : t('SHUFFLE'));
+      const rp = h('button', { class: 'btn big qmode' + (rep !== 'off' ? ' on' : ''), 'data-act': 'repeat', onclick: () => mode('queue.repeat', { source: src, mode: nextRep }) }, rep === 'off' ? t('REPEAT') : rep === 'all' ? t('REPEAT ALL') : t('REPEAT ONE'));
       items.push({ el: sh, kind: 'press', activate: () => sh.click() }, { el: rp, kind: 'press', activate: () => rp.click() });
       modes.push(sh, rp);
     }
-    const lab = h('div', { class: 'qsrc' }, backBtn, h('span', { class: 'qlab' }, LABELS[src] || src.toUpperCase()), ...modes, clear);
+    const lab = h('div', { class: 'qsrc' }, backBtn, h('span', { class: 'qlab' }, LABELS[src] ? t(LABELS[src]) : src.toUpperCase()), ...modes, clear);
     head.replaceChildren(lab, now);
 
     // up next
     const kids = [];
     if (src === 'spotify') { const banner = authBanner(ctx, items); if (banner) kids.push(banner); }       // sign-in problems: JUMP and the fallback need the Web API
-    if (!q) kids.push(h('div', { class: 'bnote d' }, 'LOADING...'));
-    else if (!(caps.jump || caps.add || caps.remove) && !q.upcoming.length) kids.push(h('div', { class: 'bcenter qempty' }, h('div', {}, q.note || 'NO QUEUE FOR THIS SOURCE')));
+    if (!q) kids.push(h('div', { class: 'bnote d' }, t('LOADING...')));
+    else if (!(caps.jump || caps.add || caps.remove) && !q.upcoming.length) kids.push(h('div', { class: 'bcenter qempty' }, h('div', {}, q.note ? tr(q.note) : t('NO QUEUE FOR THIS SOURCE'))));
     else if (!q.upcoming.length) {
       const go = () => browse(src);
-      const b = h('button', { class: 'btn big qbrowse', onclick: go }, 'BROWSE');
+      const b = h('button', { class: 'btn big qbrowse', onclick: go }, t('BROWSE'));
       items.push({ el: b, kind: 'press', activate: go });
-      kids.push(h('div', { class: 'bcenter qempty' }, h('div', {}, 'QUEUE IS EMPTY —', h('br'), 'BROWSE TO ADD MUSIC'), b,
-        q.note && src !== 'spotify' ? h('div', { class: 'qnote d' }, q.note) : null));
+      kids.push(h('div', { class: 'bcenter qempty' }, h('div', {}, t('QUEUE IS EMPTY —'), h('br'), t('BROWSE TO ADD MUSIC')), b,
+        q.note && src !== 'spotify' ? h('div', { class: 'qnote d' }, tr(q.note)) : null));
     } else {
       for (const g of groups(q)) {
         kids.push(h('div', { class: 'bsec d' }, g.title));
@@ -152,10 +153,10 @@ export function createQueue(ctx) {
   // ---------------------------------------------------------------- actions
   function actionsFor(it, q) {
     const caps = q.capabilities || {}, a = [], last = q.upcoming.length - 1;
-    if (caps.jump && it.jumpable !== false) a.push({ label: 'JUMP HERE', cmd: 'queue.jump', args: { id: it.id, index: it.index }, go: true });
-    if (caps.move && it.index > 0) a.push({ label: 'MOVE UP', cmd: 'queue.move', args: { from: it.index, to: it.index - 1 } });
-    if (caps.move && it.index < last) a.push({ label: 'MOVE DOWN', cmd: 'queue.move', args: { from: it.index, to: it.index + 1 } });
-    if (caps.remove) a.push({ label: 'REMOVE', cmd: 'queue.remove', args: { id: it.id, index: it.index } });
+    if (caps.jump && it.jumpable !== false) a.push({ label: t('JUMP HERE'), cmd: 'queue.jump', args: { id: it.id, index: it.index }, go: true });
+    if (caps.move && it.index > 0) a.push({ label: t('MOVE UP'), cmd: 'queue.move', args: { from: it.index, to: it.index - 1 } });
+    if (caps.move && it.index < last) a.push({ label: t('MOVE DOWN'), cmd: 'queue.move', args: { from: it.index, to: it.index + 1 } });
+    if (caps.remove) a.push({ label: t('REMOVE'), cmd: 'queue.remove', args: { id: it.id, index: it.index } });
     return a;
   }
   async function run(act) {
@@ -163,15 +164,15 @@ export function createQueue(ctx) {
     try {
       await ctx.cmd(act.cmd, { source: source(), ...act.args });
       if (act.go) ctx.go('now');
-    } catch (e) { say('ERR ' + String(e.message || e).toUpperCase().slice(0, 50)); }
+    } catch (e) { say(errText(e)); }
   }
   function openSheet(it, q) {
     if (sheet) return;
     const acts = actionsFor(it, q);
-    if (!acts.length) return say(HINT[source()] || 'NO ACTIONS FOR THIS TRACK');
+    if (!acts.length) return say(HINT[source()] ? t(HINT[source()]) : t('NO ACTIONS FOR THIS TRACK'));
     showSheet(it.name, acts);
   }
-  function confirmClear() { if (!sheet) showSheet('CLEAR THE WHOLE QUEUE?', [{ label: 'CLEAR QUEUE', cmd: 'queue.clear', args: {} }]); }
+  function confirmClear() { if (!sheet) showSheet(t('CLEAR THE WHOLE QUEUE?'), [{ label: t('CLEAR QUEUE'), cmd: 'queue.clear', args: {} }]); }
 
   function showSheet(title, acts) {
     idx = focus.index();

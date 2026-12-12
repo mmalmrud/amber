@@ -5,42 +5,44 @@ import { showCover } from '../dither.js';
 import { motion } from '../fx.js';
 import { spotifyHint } from './src.js';
 import { btConnected } from './bluetooth.js';
+import { t, tr, errText, lang } from '../i18n.js';
 
 // Nothing loaded on SPOTIFY: say what is missing (engine down / not paired) or how to start.
-const hintText = s => spotifyHint(s) || 'CAST TO ' + (store.get('spotify.device_name') || 'Amber') + ' FROM THE SPOTIFY APP';
+const hintText = s => spotifyHint(s) || t('CAST TO {name} FROM THE SPOTIFY APP', { name: store.get('spotify.device_name') || 'Amber' });
 
 // Nothing loaded on BLUETOOTH: the connected phone (it has no AVRCP player), else how to pair one.
-const btHint = s => { const c = btConnected(s); return c ? 'CONNECTED: ' + String(c.name || c.addr) : 'PAIR A PHONE: SRC > BLUETOOTH'; };
+const btHint = s => { const c = btConnected(s); return c ? t('CONNECTED: {name}', { name: String(c.name || c.addr) }) : t('PAIR A PHONE: SRC > BLUETOOTH'); };
 
 export function createNow(ctx) {
   const canvas = h('canvas', { width: 276, height: 276 });
-  const glyph = h('span', { class: 'glyph' }, '[>]'), srcLab = h('span');
+  const glyph = h('span', { class: 'glyph' }, '[>]'), srcLab = h('span'), nowTxt = document.createTextNode(' ' + t('NOW PLAYING') + ' · ');
   const titleTxt = h('span'), cursor = h('i', { class: 'cursor off' });
   const title = h('div', { class: 'title mq' }, titleTxt, cursor);
   const artist = mq('artist'), album = mq('album');
   const fill = h('i'), pg = h('div', { class: 'pg' }, fill);
   const tl = h('span'), td = h('span');
+  const queueBtn = h('button', { class: 'btn big tb qbtn', onclick: () => ctx.openQueue() }, t('QUEUE'));
   const playBtn = h('button', { class: 'btn big tb on', 'aria-label': 'play/pause', onclick: () => ctx.cmd('transport.toggle').catch(() => {}) });
   const volTxt = h('div', { class: 'volbox' });
   // an error of this screen (STREAM STALLED from the YouTube player, a refused video command) sits under the title, in the layout
   const errLine = h('div', { class: 'errline', hidden: true }); let cmdErr = '', errT = 0;
-  function showErr(t) { cmdErr = t; clearTimeout(errT); errT = setTimeout(() => { cmdErr = ''; paintErr(); }, 5000); paintErr(); }
+  function showErr(msg) { cmdErr = msg; clearTimeout(errT); errT = setTimeout(() => { cmdErr = ''; paintErr(); }, 5000); paintErr(); }
   let lastState = null;
-  function paintErr() { const t = cmdErr || (lastState?.now?.source === 'usb' ? lastState?.usb?.error : '') || lastState?.youtube?.error || ''; errLine.textContent = t; errLine.hidden = !t; }
+  function paintErr() { const msg = cmdErr || tr((lastState?.now?.source === 'usb' ? lastState?.usb?.error : '') || lastState?.youtube?.error || ''); errLine.textContent = msg; errLine.hidden = !msg; }
   // YouTube: HOME (encoder long-press) turned the video off but the sound goes on; this brings the video back
-  const vidBtn = h('button', { class: 'btn big vidbtn', style: 'display:none', onclick: () => ctx.cmd('youtube.video').catch(e => showErr('ERR ' + String(e.message || e).toUpperCase().slice(0, 50))) }, 'SHOW VIDEO');
+  const vidBtn = h('button', { class: 'btn big vidbtn', style: 'display:none', onclick: () => ctx.cmd('youtube.video').catch(e => showErr(errText(e))) }, t('SHOW VIDEO'));
   const el = h('div', { class: 'now' },
     h('div', { class: 'top' },
       h('div', { class: 'cover' }, canvas),
       h('div', { class: 'info' },
-        h('div', { class: 'lbl' }, glyph, ' NOW PLAYING · ', srcLab), title, artist.el, album.el, errLine, h('div', { class: 'spacer' }), pg,
+        h('div', { class: 'lbl' }, glyph, nowTxt, srcLab), title, artist.el, album.el, errLine, h('div', { class: 'spacer' }), pg,
         h('div', { class: 'times' }, tl, td), vidBtn)),
     // bottom control band, anchored to the bottom edge: prev/play/next | QUEUE | volume -/value/+ (every button >= 64 px high and wide)
     h('div', { class: 'transport' },
       h('button', { class: 'btn big tb', 'aria-label': 'previous', onclick: () => ctx.cmd('transport.prev').catch(() => {}) }, '<<'), playBtn,
       h('button', { class: 'btn big tb', 'aria-label': 'next', onclick: () => ctx.cmd('transport.next').catch(() => {}) }, '>>'),
       h('div', { class: 'sp' }),
-      h('button', { class: 'btn big tb qbtn', onclick: () => ctx.openQueue() }, 'QUEUE'),
+      queueBtn,
       h('div', { class: 'sp' }),
       h('button', { class: 'btn big tb vb', 'aria-label': 'volume down', onclick: () => ctx.cmd('volume.step', { steps: -1 }).catch(() => {}) }, '-'), volTxt,
       h('button', { class: 'btn big tb vb', 'aria-label': 'volume up', onclick: () => ctx.cmd('volume.step', { steps: 1 }).catch(() => {}) }, '+')));
@@ -82,7 +84,7 @@ export function createNow(ctx) {
     if (store.state.now.source === 'usb') {                       // a USB input: the progress bar is the input level (peak dBFS, -60..0)
       const db = store.state.usb?.level_db, lc = 'usb|' + db;
       fill.style.clipPath = `inset(0 ${100 - (db == null ? 0 : pct(db, -60, 0))}% 0 0)`;
-      if (lc !== lastClock) { lastClock = lc; tl.textContent = 'LEVEL'; td.textContent = db == null ? '-- dBFS' : db.toFixed(1) + ' dBFS'; }
+      if (lc !== lastClock) { lastClock = lc; tl.textContent = t('LEVEL'); td.textContent = db == null ? '-- dBFS' : db.toFixed(1) + ' dBFS'; }
       return;
     }
     fill.style.clipPath = `inset(0 ${100 - (duration ? pct(p, 0, duration) : 0)}% 0 0)`;
@@ -105,17 +107,18 @@ export function createNow(ctx) {
     if (shown && !wasShown) requestAnimationFrame(() => { marquee(title, titleTxt); marquee(artist.el, artist.txt); marquee(album.el, album.txt); });
     wasShown = shown;
     const n = s.now, bt = n.source === 'bluetooth', hint = !n.title && (n.source === 'spotify' || bt), hintTxt = hint ? (bt ? btHint(s) : hintText(s)) : '';
-    const k = [n.title, n.artist, n.album, n.source, hintTxt].join('\u0001');
-    const animate = key !== null && motion() === 'full';
+    const base = [n.title, n.artist, n.album, n.source, hintTxt].join('\u0001'), k = base + '\u0001' + lang();
+    const animate = key !== null && !key.startsWith(base + '\u0001') && motion() === 'full';      // a language change redraws the texts without the typewriter
     duration = n.duration || 0;
     if (k !== key) {
-      key = k; typeTitle((n.title || 'NOTHING PLAYING').toUpperCase(), animate);
+      key = k; typeTitle((n.title || t('NOTHING PLAYING')).toUpperCase(), animate);
       setMq(artist, (hint ? hintTxt : n.artist || '').toUpperCase());
       setMq(album, (n.album || '').toUpperCase());
-      coverUrl = undefined;                       // force a cover redraw for the new track
+      coverUrl = undefined; lastClock = '';       // force a cover redraw for the new track (and the clock texts, a language change)
     }
     if (n.cover_url !== coverUrl) { coverUrl = n.cover_url; showCover(canvas, coverUrl, animate, bt ? 'phone' : undefined); }
     el.classList.toggle('usb', n.source === 'usb'); el.classList.toggle('bt', bt); el.classList.toggle('nodur', !duration);        // Bluetooth: no queue, no cover, a progress bar only when AVRCP gave a duration
+    nowTxt.textContent = ' ' + t('NOW PLAYING') + ' · '; queueBtn.textContent = t('QUEUE'); vidBtn.textContent = t('SHOW VIDEO');
     srcLab.textContent = (n.source || '--').toUpperCase();
     glyph.textContent = n.playing ? '[>]' : '[||]';
     glyph.className = 'glyph ' + (n.playing ? 'pulse' : 'paused');
@@ -123,7 +126,7 @@ export function createNow(ctx) {
     vidBtn.style.display = n.source === 'youtube' && s.youtube?.video_hidden ? '' : 'none';
     lastState = s; paintErr();
     const v = s.volume;
-    volTxt.textContent = v.muted ? 'MUTE' : fmtDb(v.db);
+    volTxt.textContent = v.muted ? t('MUTE') : fmtDb(v.db);
     tick();
     schedule();
   }
