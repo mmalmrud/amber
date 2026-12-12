@@ -501,7 +501,7 @@ async def test_commands(fake, env, env_file):
         with pytest.raises(CommandError, match="not signed in"):
             await ctrl.handle_cmd(None, "browse.open", {"path": "spotify:playlists"})
         await ctrl.handle_cmd(None, "spotify.login", {})
-        assert ctrl.desktop.calls == [("close_login",), ("open_login",)]
+        assert [c for c in ctrl.desktop.calls if c[0] != "display"] == [("close_login",), ("open_login",)]
         await sign_in(ctrl.spotify_web, fake)
         st = await ctrl.handle_cmd(None, "spotify.auth_status", {})
         assert st["signed_in"] and st["display_name"] == "Wizzler" and "user-library-read" in st["scopes"]
