@@ -224,7 +224,13 @@ def test_swedish_screens_have_no_english_leftovers(page):
 # elements that must never be cut off: tabs, the main buttons, titles, the status chips
 CUT = """() => [...document.querySelectorAll('#tabs .tab, #kbd, #view .btn.big, #view .sbtn, #view .edit, #view .subhead .title, #view .stitle .nm, #view .crumb, #status > span, #view .abanner .atx')]
   .filter(e => e.offsetParent !== null && e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1)
-  .map(e => (e.id || e.className || e.tagName) + ': ' + e.innerText.trim().slice(0, 40) + ' ' + e.scrollWidth + '>' + e.clientWidth)"""
+  .map(e => (e.id || e.className || e.tagName) + ': ' + e.innerText.trim().slice(0, 40) + ' ' + e.scrollWidth + '>' + e.clientWidth)
+  .concat([...document.querySelectorAll('#view .btn, #view .sbtn')]                                   // text clipped inside any button
+    .filter(b => b.offsetParent !== null && b.clientWidth > 0 && b.scrollWidth > b.clientWidth + 1)
+    .map(b => 'clipped button: ' + b.innerText.trim().slice(0, 30)))
+  .concat([...document.querySelectorAll('#view .row .seg .btn')]                                      // segmented buttons must sit inside their row
+    .filter(b => { const r = b.closest('.row').getBoundingClientRect(), q = b.getBoundingClientRect(); return q.top < r.top + 1 || q.bottom > r.bottom - 1 || q.left < r.left || q.right > r.right; })
+    .map(b => 'button outside its row: ' + b.innerText.trim().slice(0, 30)))"""
 # label text of a setting row that is shown with an ellipsis (the English table has a few of those too)
 ELLIPSIS = "() => [...document.querySelectorAll('#view .row .lbl')].filter(e => e.offsetParent !== null && e.scrollWidth > e.clientWidth + 1).length"
 

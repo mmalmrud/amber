@@ -71,3 +71,5 @@ button:focus{outline:none}
 html.short #view{overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
 html.short #view::-webkit-scrollbar{display:none}
 html.short #view>*{position:relative;inset:auto;height:470px}
+.row .seg{flex:none;height:44px;gap:6px}      /* a segmented control inside a setting row sits inside it (the row is 60px, the stand-alone buttons 64px) */
+.row .seg .btn{flex:0 0 auto;height:100%;min-width:56px;padding:0 12px;font-size:26px}
