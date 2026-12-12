@@ -144,7 +144,7 @@ async def test_unit_failure_becomes_status_failed_with_journal_hint():
     await svc.stop()
 
 
-async def test_unit_finishing_fine_without_a_restart_goes_idle():
+async def test_unit_finishing_fine_without_a_restart_shows_up_to_date():
     svc, fake, _, _ = make()
     fake.git["count"] = (0, "1\n")
     await svc.check()
@@ -409,3 +409,134 @@ async def test_unit_failure_is_sticky_across_restarts_and_a_good_check_clears_it
     await svc.check()                                                  # CHECK works from FAILED and retries
     assert svc.state()["status"] == "up_to_date" and svc.state()["error"] is None
     assert ("systemctl", "reset-failed", "amber-update.service") in fake.calls
+
+
+# ---- the watcher must always leave "applying"
+class Pi(Fake):
+    """The real unit: a oneshot without RemainAfterExit is unloaded once done (no InvocationID); HEAD moves when it has run."""
+
+    def __init__(self):
+        super().__init__()
+        self.loaded = False
+
+    async def __call__(self, *args, timeout=0, **kw):
+        if args[0] == "systemctl" and args[1] == "show":
+            self.calls.append(args)
+            inv = f"inv{self.inv}" if self.loaded else ""
+            return 0, f"ActiveState={self.unit[0]}\nResult={self.unit[1]}\nExecMainStatus={self.unit[2]}\nInvocationID={inv}\n"
+        return await super().__call__(*args, timeout=timeout, **kw)
+
+
+async def _spin(n=60):
+    for _ in range(n):
+        await asyncio.sleep(0)
+
+
+async def test_unit_that_ran_and_was_unloaded_between_polls_finishes_and_shows_the_new_version():
+    fake = Pi()
+    svc, _, clock, _ = make(fake, watch_s=0)
+    fake.git["count"] = (0, "5\n")
+    await svc.check()
+    await svc.apply()
+    fake.git["log"] = (0, "35b9f0c 2026-12-12\n")                  # the pull happened
+    fake.git["count"] = (0, "0\n")
+    await _spin(5)
+    assert svc.state()["status"] == "applying"                     # too early to tell from silence alone
+    clock[0] += 10
+    await _spin()
+    st = svc.state()
+    assert st["status"] == "up_to_date" and st["current"] == "35b9f0c" and st["behind"] == 0 and st["available"] is None
+    await svc.stop()
+
+
+async def test_no_op_installer_that_was_seen_running_finishes_too():
+    fake = Pi()
+    svc, _, _, _ = make(fake, watch_s=0)
+    fake.git["count"] = (0, "1\n")
+    await svc.check()
+    await svc.apply()
+    fake.unit[:] = ["activating", "success", "0"]
+    fake.loaded = True
+    await _spin(5)
+    assert svc.state()["status"] == "applying"
+    fake.unit[:] = ["inactive", "success", "0"]
+    fake.git["count"] = (0, "0\n")
+    await _spin()
+    assert svc.state()["status"] == "up_to_date"
+    await svc.stop()
+
+
+async def test_silent_unit_with_unmoved_head_fails_after_the_start_timeout():
+    fake = Pi()
+    svc, _, clock, _ = make(fake, watch_s=0)
+    fake.git["count"] = (0, "1\n")
+    await svc.check()
+    await svc.apply()
+    clock[0] += 30
+    await _spin()
+    assert svc.state()["status"] == "applying"
+    clock[0] += 60
+    await _spin()
+    assert svc.state()["status"] == "failed" and "did not start" in svc.state()["error"]
+    await svc.stop()
+
+
+async def test_failure_after_running_is_reported():
+    fake = Pi()
+    svc, _, _, _ = make(fake, watch_s=0)
+    fake.git["count"] = (0, "1\n")
+    await svc.check()
+    await svc.apply()
+    fake.loaded = True
+    fake.unit[:] = ["failed", "exit-code", "1"]
+    await _spin()
+    st = svc.state()
+    assert st["status"] == "failed" and "exit 1" in st["error"] and "journalctl" in st["error"]
+    await svc.stop()
+
+
+async def test_backend_restart_mid_update_resumes_and_ends_with_the_new_version():
+    fake = Pi()
+    svc, _, _, _ = make(fake, watch_s=0)
+    fake.unit[:] = ["activating", "success", "0"]
+    fake.loaded = True
+    await svc.resume()
+    assert svc.state()["status"] == "applying"
+    fake.unit[:] = ["inactive", "success", "0"]
+    fake.git["log"] = (0, "35b9f0c 2026-12-12\n")
+    await _spin()
+    st = svc.state()
+    assert st["status"] == "up_to_date" and st["current"] == "35b9f0c"
+    await svc.stop()
+
+
+async def test_finished_but_offline_follow_up_check_says_it_could_not_check():
+    fake = Pi()
+    svc, _, _, _ = make(fake, watch_s=0)
+    fake.git["count"] = (0, "1\n")
+    await svc.check()
+    await svc.apply()
+    fake.unit[:] = ["activating", "success", "0"]
+    fake.loaded = True
+    await _spin(5)
+    fake.unit[:] = ["inactive", "success", "0"]
+    fake.git["fetch"] = (1, "no route")
+    fake.git["log"] = (0, "35b9f0c 2026-12-12\n")
+    await _spin()
+    st = svc.state()
+    assert st["status"] == "failed" and "could not check" in st["error"] and st["current"] == "35b9f0c"
+    await svc.stop()
+
+
+async def test_unknown_head_baseline_never_counts_silence_as_success():
+    fake = Pi()
+    svc, _, clock, _ = make(fake, watch_s=0)
+    fake.git["count"] = (0, "1\n")
+    await svc.check()
+    fake.git["log"] = (1, "boom")                                    # HEAD unreadable at apply
+    await svc.apply()
+    fake.git["log"] = (0, "35b9f0c 2026-12-12\n")
+    clock[0] += 30
+    await _spin()
+    assert svc.state()["status"] == "applying"
+    await svc.stop()

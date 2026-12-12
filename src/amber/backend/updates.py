@@ -188,12 +188,12 @@ class UpdateService:
             res = await self._check()
         except Exception as e:
             res = {"error": str(e)}
-        if res.get("error"):                                  # e.g. offline right after the pull: show at least HEAD
-            keep = {k: v for k, v in res.items() if k in ("current", "current_date")}
-            head = None if keep else await self._head()
-            if head:
-                keep = {"current": head}
-            self._set(status="up_to_date", error=None, available=None, behind=0, **keep)
+        if res.get("error"):
+            # The installer ran but the follow-up check could not (offline right after the pull): show the HEAD we can read and
+            # say we could not check, instead of claiming "up to date".
+            head = {k: v for k, v in res.items() if k in ("current", "current_date")} or {"current": await self._head()}
+            self._set(status="failed", error="updated, but could not check for newer versions: " + str(res["error"])[:100],
+                      available=None, behind=0, **head)
         else:
             self._set(status="available" if res["behind"] else "up_to_date", error=None, last_checked=self.wall(), **res)
         log.warning("update finished (now %s)", self.st["current"])
@@ -220,7 +220,7 @@ class UpdateService:
                 quiet = self.wall() if quiet is None else quiet
                 if started:
                     await self._finished_ok()
-                elif self.wall() - quiet >= SETTLE_S and (await self._head()) != self._head_before:
+                elif self.wall() - quiet >= SETTLE_S and self._head_before is not None and (await self._head()) != self._head_before:
                     await self._finished_ok()           # ran and was unloaded between two polls
                 elif self.wall() - t0 >= START_TIMEOUT_S:
                     self._set(status="failed", error=f"{UNIT} did not start; see: {JOURNAL_HINT}")
