@@ -46,7 +46,7 @@ def open_room(browser, server, query="mock=1", touch=False):
 
 
 def calls(pg):
-    return pg.evaluate("window.amberMock.dev.rcCalls")
+    return [c for c in pg.evaluate("window.amberMock.dev.rcCalls") if c != "devices"]       # without the screen's background device rescans
 
 
 def step(pg):
@@ -370,4 +370,55 @@ def test_wizard_setup_keeps_the_action_row_visible(browser, server):
     pg.locator(".rcscreen").evaluate("e => { e.scrollTop = e.scrollHeight }")
     b = pg.locator("[data-act=start]").bounding_box()
     assert b["y"] + b["height"] <= 544 + 1
+    pg.close()
+
+
+def test_every_setup_row_scrolls_fully_clear_of_the_pinned_action_row(browser, server):
+    pg = open_room(browser, server)
+    act(pg, "start")
+    wait_step(pg, "setup")
+    pg.wait_for_selector("[data-role=miclevel]")
+    sc = pg.locator(".rcscreen")
+    sc.evaluate("e => { e.scrollTop = e.scrollHeight }")
+    pg.wait_for_timeout(100)
+    top = pg.locator(".seg.act").bounding_box()["y"]
+    rows = pg.locator(".rcscreen .stack > *").all()
+    assert len(rows) >= 5
+    for r in rows:
+        b = r.bounding_box()
+        assert b["y"] >= 74 - 1 and b["y"] + b["height"] <= top + 1, r.inner_text()   # every row ends above the START/CANCEL row
+    assert pg.locator("[data-role=miclevel]").bounding_box()["y"] + 52 <= top + 1
+    assert "POSITIONS" in pg.locator(".rcscreen .stack > *").last.inner_text()
+    pg.close()
+
+
+def test_opening_the_screen_rescans_the_capture_devices(browser, server):
+    pg = open_room(browser, server)
+    pg.wait_for_function("window.amberMock.state.roomcorr.mic.present === true")   # known before any wizard start
+    assert "devices" in pg.evaluate("window.amberMock.dev.rcCalls")
+    pg.close()
+
+
+def test_a_rejected_calibration_file_keeps_the_window_open_and_shows_why(browser, server):
+    pg = open_room(browser, server)
+    act(pg, "cal")
+    act(pg, "open")
+    pg.wait_for_selector("[data-role=url]")
+    pg.evaluate("() => { const c = window.amberMock.state.roomcorr.cal; c.error = 'NO FREQUENCY DATA'; window.amberMock.push(); }")
+    pg.wait_for_selector("[data-role=caldata]")
+    assert "NO FREQUENCY DATA" in pg.inner_text("[data-role=caldata]") and pg.locator("[data-role=url]").count() == 1
+    pg.close()
+
+
+def test_encoder_focus_on_the_last_setup_row_lands_above_the_action_row(browser, server):
+    pg = open_room(browser, server)
+    act(pg, "start")
+    wait_step(pg, "setup")
+    pg.wait_for_selector("[data-role=miclevel]")
+    pg.locator(".rcscreen").evaluate("e => { e.scrollTop = 0 }")
+    top = pg.locator(".seg.act").bounding_box()["y"]
+    pg.evaluate("() => document.querySelector('.rcscreen .stack').lastElementChild.scrollIntoView({ block: 'nearest' })")   # what the focus manager does
+    pg.wait_for_timeout(100)
+    last = pg.locator(".rcscreen .stack").locator("> *").last.bounding_box()
+    assert last["y"] + last["height"] <= pg.locator(".seg.act").bounding_box()["y"] + 1, (last, top)
     pg.close()

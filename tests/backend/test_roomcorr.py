@@ -408,11 +408,17 @@ async def test_calibration_window_expires_and_rejects_bad_files(env):
         assert "rejected" in (await r.text()).lower()
         s = c.snapshot()["roomcorr"]["cal"]
         assert s["pending"] is None and "NO FREQUENCY" in s["error"] and not list(paths.ROOM_CORRECTION.glob("*.txt"))
-        await cmd(c, "rc.cal_open")
+        assert s["window"]["open"] and c.roomcorr._runner is not None                # a rejected file keeps the window and the listener
         fd = FormData()
         fd.add_field("f", b"1 1\n" * 100000, filename="big.txt", content_type="text/plain")
         assert (await client.post("/cal", data=fd)).status == 413
-        assert not c.cal_window_open if False else not c.roomcorr.cal_window_open()
+        assert c.roomcorr.cal_window_open() and c.roomcorr._runner is not None       # too large: also still open
+        fd = FormData()
+        fd.add_field("f", CAL.encode(), filename="7012345_0deg.txt", content_type="text/plain")
+        assert (await client.post("/cal", data=fd)).status == 200                    # the retry is accepted ...
+        await asyncio.sleep(0.1)
+        s = c.snapshot()["roomcorr"]["cal"]
+        assert s["pending"]["serial"] == "7012345" and s["error"] is None and not s["window"]["open"] and c.roomcorr._runner is None   # ... and closes
     finally:
         await client.close()
         await c.roomcorr.stop()
@@ -712,7 +718,7 @@ async def test_lan_listener_closes_with_the_window_on_close_expiry_and_stop(env)
     assert r._runner is None
 
 
-async def test_lan_listener_refuses_oversize_posts_and_closes(env):
+async def test_lan_listener_refuses_oversize_posts_and_stays_open(env):
     import aiohttp
     c = make(env)
     await cmd(c, "rc.cal_open")
@@ -721,7 +727,8 @@ async def test_lan_listener_refuses_oversize_posts_and_closes(env):
         fd = aiohttp.FormData()
         fd.add_field("f", b"1 1\n" * 100000, filename="big.txt", content_type="text/plain")
         assert (await http.post(f"http://127.0.0.1:{port}/cal", data=fd)).status == 413
-    assert not c.roomcorr.cal_window_open()
+    assert c.roomcorr.cal_window_open() and c.roomcorr._runner is not None           # a rejected file does not close the window
+    assert "TOO LARGE" in c.snapshot()["roomcorr"]["cal"]["error"]
     await c.roomcorr.stop()
 
 
@@ -801,3 +808,14 @@ async def test_a_late_stop_never_closes_a_listener_opened_in_the_meantime(env):
         assert r._runner is not None and r.cal_window_open()
         assert (await http.get(f"http://127.0.0.1:{r._port}/cal")).status == 200
     await r.stop()
+
+
+async def test_capture_devices_are_known_after_a_restart_before_the_wizard_opens(env):
+    c = make(env)
+    assert c.snapshot()["roomcorr"]["mic"]["present"] is False                      # nothing scanned yet
+    await c.start()
+    try:
+        m = c.snapshot()["roomcorr"]["mic"]
+        assert m["present"] is True and m["devices"]
+    finally:
+        await c.stop()
