@@ -131,11 +131,7 @@ class Controller:
         self.queue_delay_s = 0.15
         self._yt_sig: tuple | None = None
         self._queue_rev = 0                       # stamped on every queue payload when its computation starts (the shell drops older ones)
-<<<<<<< HEAD
-        self.desktop = desktop or MockDesktop()
         self._display_on = True                   # sway output power as last applied (the session starts with the outputs on)
-=======
->>>>>>> main
         self._engine_probe = engine_probe or engine_mod.read_engine       # blocking (files, `soloist --version`): run in a thread
         self.engine_info: dict = {"installed": False, "version": None, "build_date": None, "expires": None, "checked": None,
                                   "check_ok": None, "restart_pending": False}
