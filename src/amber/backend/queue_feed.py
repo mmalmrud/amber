@@ -32,8 +32,8 @@ class RateLimited(Exception):
 
 
 class QueueFeeder:
-    """`add_one(uri, use_web) -> (use_web, needs_reauth)` adds one track (raises RateLimited on 429, CommandError-like when the
-    sink is gone); `notify(text)` shows a top-bar note; `spawn(coro) -> Task` starts the worker."""
+    """`add_one(uri, use_web) -> (use_web, needs_reauth)` adds one track (raises RateLimited on 429, any other exception, e.g. CommandError
+    "not connected", when the sink is gone); `notify(text)` shows a top-bar note; `spawn(coro) -> Task` starts the worker."""
 
     def __init__(self, add_one: Callable[[str, bool], Awaitable[tuple[bool, bool]]], notify: Callable[[str], None],
                  spawn: Callable[[Awaitable], asyncio.Task], *, clock: Callable[[], float],
@@ -57,6 +57,13 @@ class QueueFeeder:
         self._recent = {k: t for k, t in self._recent.items() if now - t < self.dup_window_s or (k == key and self.busy)}
         return key in self._recent
 
+    def mark(self, key: str) -> bool:
+        """Record a tap handled outside the feeder (one track added inline). False: a repeated tap, do nothing."""
+        if self.duplicate(key):
+            return False
+        self._recent[key] = self._clock()
+        return True
+
     def submit(self, uris: list[str], key: str, use_web: bool = True) -> bool:
         """Queue `uris` behind whatever is pending. False: a repeated tap on `key`, nothing added."""
         if self.duplicate(key):
@@ -69,7 +76,7 @@ class QueueFeeder:
             self.task = self._spawn(self._run())
         return True
 
-    def cancel(self, why: str = "") -> bool:
+    def cancel(self) -> bool:
         """Drop what is still pending (a play-now or a queue edit took over). True when something was dropped."""
         dropped = bool(self.pending) or self.task is not None
         left = len(self.pending)

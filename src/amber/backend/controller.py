@@ -1875,6 +1875,9 @@ class Controller:
             return out
         feed = self.queue_feed
         if len(uris) == 1 and not feed.busy:         # one track: a single call, so errors and needs_reauth go in the reply
+            if not feed.mark(uri):
+                out["duplicate"] = True              # a repeated tap
+                return out
             try:
                 _, reauth = await self._queue_one(uris[0], True)
             except RateLimited:

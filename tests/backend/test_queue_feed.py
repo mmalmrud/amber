@@ -76,18 +76,16 @@ async def test_a_repeated_tap_does_not_double_queue(ctrl):
 async def test_play_now_cancels_the_pending_tracks(ctrl):
     web, orig, gate = ctrl.spotify_web, ctrl.spotify_web.queue, asyncio.Event()
 
-    async def slow(device, uri):
+    async def slow(device, uri):                           # the first call is still in flight when play now arrives
+        await gate.wait()
         await orig(device, uri)
-        if len([c for c in web.calls if c[0] == "queue"]) == 1:
-            await gate.wait()
     web.queue = slow
     await play(ctrl, uri="spotify:playlist:big", action="queue")
     await asyncio.sleep(0.01)
-    assert len([c for c in web.calls if c[0] == "queue"]) == 1
     await play(ctrl, path="spotify:album:al1", action="now")
     gate.set()
     await asyncio.sleep(0.01)
-    assert len([c for c in web.calls if c[0] == "queue"]) == 1             # the other 49 were dropped
+    assert [c for c in web.calls if c[0] == "queue"] == []                 # the in-flight call and the other 49 were dropped
     assert not ctrl.queue_feed.busy and not ctrl.queue_feed.pending
     assert ctrl.notices == ["QUEUE: 0 OF 50 ADDED, REST CANCELLED"]
 
@@ -108,3 +106,10 @@ async def test_a_different_add_waits_behind_the_running_one(ctrl):
     await play(ctrl, uri="spotify:track:t79", action="queue")
     await drained(ctrl)
     assert [c[2] for c in ctrl.spotify_web.calls] == [*TRACKS[:3], TRACKS[79]]
+
+
+async def test_a_repeated_tap_on_a_single_track_does_not_double_queue(ctrl):
+    r1 = await play(ctrl, uri="spotify:track:t5", action="queue")
+    r2 = await play(ctrl, uri="spotify:track:t5", action="queue")
+    assert "duplicate" not in r1 and r2["duplicate"] is True
+    assert [c[2] for c in ctrl.spotify_web.calls] == ["spotify:track:t5"]
