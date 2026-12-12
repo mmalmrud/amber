@@ -112,6 +112,7 @@ async def test_camilla_call_times_out_and_releases_the_lock(monkeypatch):
     monkeypatch.setattr(camilla_mod, "CALL_TIMEOUT_S", 0.05)
     c = CamillaClient()
     c.connected = True
+    c._client = object()                                      # pycamilladsp may be absent: any client stands in
     import threading
     gate = threading.Event()
     assert await c._call(lambda: gate.wait(5), default="d", timeout=0.05) == "d"
@@ -137,10 +138,14 @@ async def test_rejected_config_is_reported_once_and_keeps_connection(ctrl):
     assert cam.config is not old
 
 
-async def test_real_client_keeps_connection_on_camilla_error():
+async def test_real_client_keeps_connection_on_camilla_error(monkeypatch):
+    class CamillaError(Exception):                            # stands in for pycamilladsp's, which may not be installed
+        pass
+    monkeypatch.setattr(camilla_mod, "_REJECTED", (CamillaError,))
+
     class Cfg:
         def set_active(self, cfg):
-            raise camilla_mod._cdsp.CamillaError("bad config")
+            raise CamillaError("bad config")
 
     c = CamillaClient()
     c.connected = True
