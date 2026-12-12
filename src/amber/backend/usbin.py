@@ -103,8 +103,10 @@ async def real_spawn(argv: list[str], *, stdout: bool = False):
 class Pw:
     """The PipeWire facts and the one knob a USB input needs (pw-dump, pw-cli)."""
 
-    async def _run(self, *argv: str, timeout: float = 5.0) -> tuple[int, str]:
-        proc = await asyncio.create_subprocess_exec(*argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+    async def _run(self, *argv: str, timeout: float = 5.0, merge: bool = True) -> tuple[int, str]:
+        """merge: stderr goes into the output (messages); off for JSON, where a warning on stderr must not break the parse."""
+        proc = await asyncio.create_subprocess_exec(*argv, stdout=asyncio.subprocess.PIPE,
+                                                    stderr=asyncio.subprocess.STDOUT if merge else asyncio.subprocess.DEVNULL)
         try:
             out, _ = await asyncio.wait_for(proc.communicate(), timeout)
         except asyncio.TimeoutError:
@@ -114,7 +116,7 @@ class Pw:
         return proc.returncode or 0, out.decode(errors="replace")
 
     async def nodes(self) -> list[dict]:
-        rc, out = await self._run("pw-dump", "Node")
+        rc, out = await self._run("pw-dump", "Node", merge=False)
         if rc:
             raise UsbInError("PIPEWIRE NOT RESPONDING")
         try:
@@ -339,6 +341,8 @@ class UsbIn:
             win = int(RATE * METER_WINDOW_S) * 4
             while True:
                 peak = peak_dbfs(await proc.stdout.readexactly(win))
+                if not publish and self.rc_busy(card):         # room correction took the card: let go of it at once
+                    break
                 if publish:
                     self._publish(peak + float(self.input_cfg(card.id)["trim_db"]))
                 else:
@@ -395,7 +399,7 @@ class UsbIn:
                 node = source_node(await self.pw.nodes(), card) if card else None
             except UsbInError:
                 node = None
-            if node is not None:
+            if node is not None and not self.rc_busy(card):
                 self._above.pop(did, None)
                 await self._meter_loop(node["name"], card, publish=False)
             await asyncio.sleep(self.monitor_retry_s)
@@ -403,7 +407,7 @@ class UsbIn:
     def _detect(self, did: str, peak_db: float) -> None:
         """One meter window: a signal above the threshold for the hold time (and nothing else audibly playing) triggers the switch.
         The trigger runs as its own task: it ends in start(), which cancels the monitors."""
-        c = self.cfg()["usb"]
+        c = self.cfg()["usb"]                                  # the threshold is on the raw input peak, before the input's trim
         now = self.clock()
         if peak_db < float(c["auto_threshold_db"]):
             self._above.pop(did, None)

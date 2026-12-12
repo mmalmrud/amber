@@ -602,8 +602,8 @@ The analog input of a USB capture card (a line-in dongle such as the Behringer U
   is refused with the same text, and playing an input whose card the wizard's SETUP meter or a sweep has open (`_rc_has_card`: step setup/measure and the wizard's
   mic device is that card id) is refused with `ROOM CORRECTION HAS THE INPUT: LEAVE IT FIRST`; the input row then reads `IN USE BY ROOM CORRECTION`.
 - **Auto-switch on signal** (per input, `usb.inputs.<id>.auto_switch`, off by default): while the input is not playing and nothing else is, a pw-cat
-  meter listens on it; a peak above `usb.auto_threshold_db` (default -45 dBFS) for `usb.auto_hold_s` (3 s) while `is_playing()` is false selects the input.
-  The listening holds the card open (it blocks room correction on that card, which then shows IN USE), hence off by default. One meter per enabled input.
+  meter listens on it; a peak of the raw input (before the input's trim; trim is a playback gain) above `usb.auto_threshold_db` (default -45 dBFS) for `usb.auto_hold_s` (3 s) while `is_playing()` is false selects the input.
+  The listening holds the card open, hence off by default; room correction taking the card (`_rc_changed` -> `sync_monitor`, and the meter loop re-checks every 100 ms) ends the listening at once. One meter per enabled input.
 - **State** `usb`: `{available, state: idle|starting|running|error, error, device, name, level_db, inputs: [{id, name, state: playing|available|busy, trim_db, auto_switch}]}`.
   `level_db` is the peak of the last 100 ms after trim (null when not running, published at most 5 times a second and only when the 0.1 dB value moves).
   `now` for the source: `{source: "usb", title: "USB · <CARD NAME>", device, playing: state == running}`, no artist, album, queue or position.

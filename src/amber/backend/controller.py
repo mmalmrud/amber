@@ -664,7 +664,7 @@ class Controller:
 
     def attach_roomcorr(self, audio: Any, **kw) -> rc_mod.RoomCorrection:
         host = rc_mod.Host(cfg=lambda: self.cfg, mode=lambda: self.cfg["output"]["mode"], blocker=self._rc_blocker, playing=self.is_playing,
-                           set_flat=self._rc_set_flat, set_override=self._rc_set_override, set_setting=self.set_setting, changed=self.changed,
+                           set_flat=self._rc_set_flat, set_override=self._rc_set_override, set_setting=self.set_setting, changed=self._rc_changed,
                            lan_ips=self._lan_ips, mdns_name=rc_mod.default_mdns_name)
         self.roomcorr = rc_mod.RoomCorrection(host, audio, **kw)
         return self.roomcorr
@@ -1075,6 +1075,14 @@ class Controller:
             raise CommandError(str(e)) from e
         await self.after_setting("usb.inputs")
         return {"device": did, **cur}
+
+    def _rc_changed(self) -> None:
+        """Room correction changed (its step too): a USB input's auto-switch meter must not hold a card the wizard now needs."""
+        try:
+            self.usb.sync_monitor()
+        except RuntimeError:                                  # no running loop (sync callers in tests)
+            pass
+        self.changed()
 
     def _rc_has_card(self, card) -> bool:
         """Room correction has this capture card open (its SETUP meter or a sweep records from it)."""

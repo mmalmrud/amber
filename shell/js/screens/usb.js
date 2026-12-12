@@ -59,5 +59,5 @@ export function usbSettings(ctx, items, title = 'SRC / USB SETTINGS') {
   if (!blocks.length) blocks.push(h('div', { class: 'note', 'data-row': 'none' }, NO_INPUTS));
   return h('div', {}, subhead(ctx, items, title),
     h('div', { class: 'stack' }, ...blocks, settingRow('usb.auto_threshold_db', items), settingRow('usb.auto_hold_s', items),
-      h('div', { class: 'note' }, 'TRIM IS APPLIED BEFORE THE AMBER CHAIN · SWITCH ON SIGNAL (OFF BY DEFAULT) LISTENS TO THE INPUT AND TAKES OVER WHEN IT STAYS ABOVE THE THRESHOLD FOR THE HOLD TIME AND NOTHING ELSE IS PLAYING · ROOM CORRECTION AND A USB INPUT CANNOT USE ONE CARD AT THE SAME TIME')));
+      h('div', { class: 'note' }, 'TRIM IS A PLAYBACK GAIN (THE NOW LEVEL SHOWS IT) · SWITCH ON SIGNAL (OFF BY DEFAULT) LISTENS TO THE INPUT AND TAKES OVER WHEN THE RAW INPUT LEVEL, BEFORE TRIM, STAYS ABOVE THE THRESHOLD FOR THE HOLD TIME AND NOTHING ELSE IS PLAYING · ROOM CORRECTION AND A USB INPUT CANNOT USE ONE CARD AT THE SAME TIME')));
 }

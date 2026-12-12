@@ -446,3 +446,19 @@ async def test_each_input_has_its_own_trim_and_auto_switch(ctrl):
     assert len(ctrl.spawner.of("pw-cat")) == 1                      # the monitor of the input with auto-switch on listens
     with pytest.raises(CommandError, match="NO SUCH USB INPUT"):
         await ctrl.handle_cmd(None, "usb.play", {"device": "usb:ffff:ffff@x"})
+
+
+async def test_room_correction_taking_the_card_ends_the_auto_switch_listening(ctrl):
+    ctrl.roomcorr = FakeRc()
+    await ctrl.handle_cmd(None, "usb.set_input", {"device": CARD.id, "auto_switch": True})
+    await settle()
+    cat = ctrl.spawner.of("pw-cat")
+    assert len(cat) == 1 and cat[0].returncode is None
+    ctrl.roomcorr.step = "setup"                                   # the wizard opens its SETUP meter on that card
+    ctrl._rc_changed()
+    await settle()
+    assert cat[0].returncode is not None and ctrl.usb._monitors == {}
+    ctrl.roomcorr.step = "idle"
+    ctrl._rc_changed()
+    await settle()
+    assert len(ctrl.spawner.of("pw-cat")) == 2                     # back to listening afterwards

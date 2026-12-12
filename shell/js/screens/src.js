@@ -9,7 +9,7 @@ import { usbList, usbSettings, usbSummary, usbSig, usbInputs, NO_INPUTS } from '
 
 const SOURCES = [
   ['nas', 'NAS LIBRARY', 'MPD'], ['spotify', 'SPOTIFY', 'CONNECT'],
-  ['bluetooth', 'BLUETOOTH', 'A2DP SINK'], ['youtube', 'YOUTUBE', 'MPV · COLOR VIDEO'], ['usb', 'USB', 'LINE IN'],
+  ['bluetooth', 'BLUETOOTH', 'A2DP SINK'], ['youtube', 'YOUTUBE', 'MPV · COLOR VIDEO'], ['usb', 'USB', 'CAPTURE CARDS'],
 ];
 // What is wrong with the Spotify engine (Soloist), if anything: shown instead of "CONNECT" on the SPOTIFY row.
 export function spotifyHint(s) {
