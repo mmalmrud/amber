@@ -112,7 +112,7 @@ def test_connect_new_network_with_password(page):
     assert "8-63" in page.inner_text(".netpw .smsg") and "connect" not in calls(page)
     page.fill(".netpw input", "wrong-password")
     page.click(".netpw [data-act=connect]")
-    page.wait_for_function("document.getElementById('toast').textContent.includes('WRONG PASSWORD')")
+    page.wait_for_function("document.getElementById('note').textContent.includes('WRONG PASSWORD')")
     page.click(row("Neighbour"))
     page.click(".sheet [data-act=connect]")
     page.click(".sheet [data-act=confirm]")

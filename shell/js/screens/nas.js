@@ -18,7 +18,7 @@ export const TYPES = [
 ];
 const NAME = { smb: 'SAMBA', nfs: 'NFS', dlna: 'DLNA' };
 const up = s => String(s ?? '').toUpperCase();
-const fail = ctx => e => ctx.toast('ERR ' + up(e.message || e).slice(0, 50));
+const fail = ctx => e => ctx.note('ERR ' + up(e.message || e).slice(0, 50));
 export const nasServers = s => s?.nas?.servers || [];
 export const nasSummary = s => {
   const l = nasServers(s);
@@ -69,7 +69,7 @@ export function createNas(ctx, route) {
     const n = store.state?.nas || { servers: [], scanning: false };
     const headEl = head(items, 'SRC / NAS SERVERS', () => ctx.go('src'));
     const rows = n.servers.map(s => {
-      const rescan = () => ctx.cmd('nas.rescan', { id: s.id }).then(() => ctx.toast('RESCANNING ' + up(s.name))).catch(fail(ctx));
+      const rescan = () => ctx.cmd('nas.rescan', { id: s.id }).catch(fail(ctx));
       const remove = () => removeSheet(s);
       const sub = [NAME[s.type], up(s.host), s.detail ? up(s.detail) : ''].filter(Boolean).join(' · ');
       const ok = s.status === 'ok';
@@ -208,7 +208,7 @@ export function createNas(ctx, route) {
     try {
       const r = await ctx.cmd('nas.add', payload());
       const name = up(payload().name || flow.d.host || 'NAS');
-      flow = null; ctx.toast('ADDED ' + name); ctx.go('src', 'nas');
+      flow = null; ctx.go('src', 'nas');
       return r;
     } catch (e) { say(up(e.message || e).slice(0, 60), true); }
   });
@@ -240,7 +240,7 @@ export function createNas(ctx, route) {
     if (sheet) return;
     saved = focus.index();
     const go = async () => {
-      try { await ctx.cmd('nas.remove', { id: s.id }); closeSheet(true); ctx.toast('REMOVED ' + up(s.name)); } catch (e) { closeSheet(); fail(ctx)(e); }
+      try { await ctx.cmd('nas.remove', { id: s.id }); closeSheet(true); } catch (e) { closeSheet(); fail(ctx)(e); }
     };
     const cancel = () => closeSheet();
     const b1 = h('button', { class: 'btn big sbtn', 'data-act': 'cancel-remove', onclick: cancel }, 'CANCEL'), b2 = h('button', { class: 'btn big sbtn btok', 'data-act': 'confirm-remove', onclick: go }, 'REMOVE');

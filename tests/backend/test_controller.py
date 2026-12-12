@@ -100,7 +100,7 @@ async def test_headphone_plug_sequence(ctrl):
                    ("main", -45.0),                      # headphone start level
                    ("fader", AUX2, None, False)]         # then the headphones open
     assert cam.faders[AUX1]["mute"] and not cam.faders[AUX2]["mute"]
-    assert (await events(ctrl, "toast"))[-1]["data"] == {"text": "HEADPHONES"}
+    assert (await events(ctrl, "notice"))[-1]["data"] == {"text": "HEADPHONES"}
 
 
 async def test_headphone_unplug_restores_speakers(ctrl):
@@ -352,3 +352,10 @@ async def test_mpd_poll_updates_now_and_throttled_broadcast(ctrl):
     await settle()
     states = [m for m in ctrl.client.ws.sent if m["type"] == "state"]
     assert states and states[-1]["data"]["now"]["playing"] is True
+
+
+async def test_no_toast_method_or_event_is_left(ctrl):
+    assert not hasattr(ctrl, "toast")
+    ctrl.notice("X")
+    assert (await events(ctrl, "notice"))[-1]["data"] == {"text": "X"}
+    assert await events(ctrl, "toast") == []

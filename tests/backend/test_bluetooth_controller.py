@@ -122,7 +122,7 @@ async def test_spotify_start_pauses_phone_and_selects_spotify(ctrl):
     assert ctrl.bt.snapshot()["playing"] is False
 
 
-async def test_still_playing_after_pause_toasts(ctrl):
+async def test_still_playing_after_pause_notifies(ctrl):
     ctrl.client = type("C", (), {"ws": type("W", (), {"sent": [], "send_str": None})()})()
     msgs = []
 
@@ -138,7 +138,7 @@ async def test_still_playing_after_pause_toasts(ctrl):
     await ctrl.handle_cmd(None, "source.select", {"source": "nas"})
     await asyncio.sleep(0.15)
     await drain(ctrl)
-    assert any(m.get("name") == "toast" and "PHONE STILL PLAYING" in m["data"]["text"] for m in msgs)
+    assert any(m.get("name") == "notice" and "PHONE STILL PLAYING" in m["data"]["text"] for m in msgs)
 
 
 async def test_mpd_start_while_bluetooth_pauses_phone(ctrl):

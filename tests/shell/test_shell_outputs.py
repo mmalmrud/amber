@@ -287,12 +287,12 @@ def test_extra_editor_signal_picker(opened):
     assert pg.errors == []
 
 
-def test_extra_editor_error_is_toasted_and_reverted(opened):
+def test_extra_editor_error_is_noted_and_reverted(opened):
     pg = opened()
     edit(pg, "rear")
     mock(pg, "const real = m.handlers['outputs.set_extra']; m.handlers['outputs.set_extra'] = () => { throw new Error('boom'); };")
     pg.click("[data-key=trim_db] .arr[aria-label=increase]")
-    pg.wait_for_function("document.getElementById('toast').textContent.includes('ERR BOOM')")
+    pg.wait_for_function("document.getElementById('note').textContent.includes('ERR BOOM')")
     pg.wait_for_function("document.querySelector('[data-key=trim_db] .v').textContent === '-3 dB'")      # the optimistic value is rolled back
 
 
@@ -324,7 +324,7 @@ def test_remove_confirm_cancel_keeps_and_confirm_removes(opened):
     pg.wait_for_selector("[data-act=add]")
     assert calls(pg) == [{"cmd": "remove_extra", "name": "rear"}]
     assert pg.locator("[data-out=rear]").count() == 0 and pg.locator(".sheetwrap").count() == 0
-    assert "REMOVED REAR" in pg.inner_text("#toast")
+    assert "REMOVED REAR" in pg.inner_text("#note")
     assert pg.evaluate("window.amberMock.state.devices[1].bridge") is None          # no mapping: no bridge
 
 
@@ -360,7 +360,7 @@ def test_add_flow_saves_an_extra_output(opened):
     pg.wait_for_selector("[data-out=rear]")
     assert calls(pg) == [{"cmd": "set_extra", "name": "rear", "source": "mains", "device": CODEC, "channels": [0, 1]}]
     assert "DAC8X" not in pg.inner_text("[data-out=rear]") and "BEHRINGER CODEC · MAINS COPY" in pg.inner_text("[data-out=rear]")
-    assert "ADDED REAR" in pg.inner_text("#toast")
+    assert "ADDED REAR" in pg.inner_text("#note")
     assert "BRIDGE RUNNING" in pg.locator(f"[data-dev='{CODEC}']").inner_text()
     assert pg.evaluate("window.amberMock.state.devices[0].outputs") == ["mains", "vu", "sub", "headphones"]
 
@@ -397,12 +397,12 @@ def test_add_flow_refuses_existing_name_and_cancel_leaves_nothing(opened):
 def test_add_is_refused_without_a_free_card_or_at_the_limit(opened):
     pg = opened("mock=1&outputs=extra")                                            # the only extra card is used up
     pg.click("[data-act=add]")
-    assert "NO FREE USB CARD" in pg.inner_text("#toast") and pg.locator(".sfield").count() == 0
+    assert "NO FREE USB CARD" in pg.inner_text("#note") and pg.locator(".sfield").count() == 0
     pg2 = opened("mock=1")
     mock(pg2, f"for (const n of ['a', 'b', 'c', 'd']) v.outputs.extra[n] = {{ device: '{CODEC}', channels: [0], trim_db: 0, delay_ms: 0, mute: false }}; m.pushSettings();")
     pg2.wait_for_selector("[data-out=d]")
     pg2.click("[data-act=add]")
-    assert "AT MOST 4" in pg2.inner_text("#toast") and pg2.locator(".sfield").count() == 0
+    assert "AT MOST 4" in pg2.inner_text("#note") and pg2.locator(".sfield").count() == 0
 
 
 def test_mock_set_extra_rules(opened):

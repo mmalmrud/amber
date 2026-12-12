@@ -13,7 +13,7 @@ function spotifyAccountRow(ctx, items) {
   const sp = store.state.spotify || { signed_in: false, display_name: null };
   const st = authState();
   const login = !sp.signed_in || st === 'reauth' || st === 'refresh_failed';     // reauth: the token lacks the playback permission
-  const act = () => ctx.cmd(login ? 'spotify.login' : 'spotify.logout').catch(e => ctx.toast('ERR ' + e.message));
+  const act = () => ctx.cmd(login ? 'spotify.login' : 'spotify.logout').catch(e => ctx.note('ERR ' + e.message));
   const b = h('button', { class: 'btn', onclick: act }, !sp.signed_in ? 'SIGN IN' : login ? 'SIGN IN AGAIN' : 'SIGN OUT');
   items.push({ el: b, kind: 'press', activate: act });
   const problem = st !== 'ok' && st !== 'signed_out';

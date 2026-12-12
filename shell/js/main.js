@@ -1,7 +1,7 @@
 // Boot: link (real or mock), routing between tabs, rendering views, wiring effects and input.
 import { store } from './store.js';
 import { createLink } from './link.js';
-import { fmtDb, h } from './dom.js';
+import { fmtDb } from './dom.js';
 import { focus } from './focus.js';
 import { bindControls } from './controls.js';
 import { applySettings, applyPower, fit, keepFocusVisible, motion } from './fx.js';
@@ -24,39 +24,28 @@ const route = { tab: 'now', sub: null };
 const ui = { busy: false, afterBusy: null };
 
 const link = params.get('mock') && params.get('mock') !== '0' ? (await import('./mock.js')).createMock(store) : createLink(store);
-const toastEl = $('toast'); let toastT;
 const ctx = {
   cmd: (n, a, t) => link.cmd(n, a, t),
   go, route, home: () => go('now'),
   refresh: () => render(true),
   back: () => (views[route.tab]?.sheetOpen?.() && (route.tab === 'dsp' || route.tab === 'sys') ? views[route.tab].back() : route.tab === 'browse' ? views.browse.back(false) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : route.sub ? go(route.tab, views[route.tab]?.parent?.(route.sub) ?? null) : go('now')),     // BACK: one level up (SYS > OUTPUTS > editor), else the tab's top
   longpress: () => (views[route.tab]?.onLong?.() ? null : views[route.tab]?.sheetOpen?.() && (route.tab === 'dsp' || route.tab === 'sys') ? views[route.tab].back() : route.tab === 'browse' ? views.browse.back(true) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : route.tab === 'src' && route.sub ? go('src') : go('now')),   // encoder long-press: back inside browse/queue/SRC settings, else home
-  // toast(text[, {label, fn}]): with an action the toast has a 64 px button (e.g. VIEW QUEUE) and stays 4.5 s
-  toast(text, action) { showToast(text, action, action ? 4500 : 2000); },
-  // warn(text, label, key): a toast that stays until its DISMISS button is pressed (once per `key` and day; see engineWarning)
-  warn(text, label, key) { warning = { text, label, key }; showWarning(); },
-  openQueue: () => go('que'),                     // the queue screen: a sub-screen of NOW (from NOW's QUEUE button or a browse toast)
+  // note(text): a short message in the top bar's status area (3.5 s), for events no screen shows by itself. Errors that belong to
+  // a screen go inline there. `toast` is the old name, kept until outputs.js (another pair's file) is switched over.
+  note: text => showNote(text), toast: text => showNote(text),
+  openQueue: () => go('que'),                     // the queue screen: a sub-screen of NOW (from NOW's QUEUE button)
   queueFrom: { tab: 'now', sub: null },          // where the queue was opened from (its BACK / encoder long-press returns there)
 };
-let warning = null;
-function hideToast() { toastEl.classList.remove('show', 'act', 'sticky'); }
-function showToast(text, action, ms, sticky) {
-  toastEl.replaceChildren(h('span', {}, text));
-  toastEl.classList.toggle('act', !!action); toastEl.classList.toggle('sticky', !!sticky);
-  if (action) toastEl.append(h('button', { class: 'btn big tbtn', onclick: () => { hideToast(); action.fn(); } }, action.label));
-  toastEl.classList.add('show'); clearTimeout(toastT);
-  if (!sticky) toastT = setTimeout(() => { hideToast(); showWarning(); }, ms);      // a pending warning comes back after a short toast
-}
-function showWarning() {
-  if (!warning) return;
-  const w = warning;
-  showToast(w.text, { label: w.label || 'DISMISS', fn: () => { if (warning === w) warning = null; try { localStorage.setItem('amber.warn.' + w.key, new Date().toDateString()); } catch { /* storage blocked */ } } }, 0, true);
+const noteEl = $('note'); let noteT;
+function showNote(text) {
+  noteEl.textContent = String(text || ''); noteEl.hidden = !noteEl.textContent; header();
+  clearTimeout(noteT); noteT = setTimeout(() => { noteEl.hidden = true; noteEl.textContent = ''; header(); }, 3500);
 }
 bindControls(ctx);
 const input = setupInput(ctx);
 ctx.syncInput = () => input.sync();            // screens that fill their list after load tell the input layer to (un)grab the encoder
 link.onopen = () => input.resend();
-store.onEvent((name, d) => { if (name === 'toast') ctx.toast(String(d.text || '')); else if (name === 'volume') showVolume(); });
+store.onEvent((name, d) => { if (name === 'notice') ctx.note(String(d.text || '')); else if (name === 'volume') showVolume(); });
 
 const views = { now: createNow(ctx), src: createSrc(ctx, route), dsp: createDsp(ctx, route, ui), sys: createSys(ctx, route), browse: createBrowse(ctx), que: createQueue(ctx), bt: createBluetooth(ctx) };
 let lastSig = null;
@@ -98,7 +87,7 @@ $('kbd').addEventListener('click', () => ctx.cmd('osk.toggle').catch(() => {}));
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => go(b.dataset.tab, b.dataset.tab === route.tab ? null : null)));
 
 // Header status + volume overlay
-const out = $('st-out'), stLabel = $('st-label'), stVol = $('st-vol'), volEl = $('vol'); let volT;
+const out = $('st-out'), stNet = $('st-net'), stBt = $('st-bt'), stPlay = $('st-play'), volEl = $('vol'); let volT;
 const volPct = () => { const v = store.state.volume; return Math.round((v.db - v.min_db) / (v.max_db - v.min_db) * 100); };
 function volText() { const v = store.state.volume; return v.muted ? 'MUTE' : `VOL [${'█'.repeat(Math.round(volPct() / 100 * 12)).padEnd(12, '░')}] ${fmtDb(v.db)}`; }
 function showVolume() {
@@ -106,29 +95,38 @@ function showVolume() {
   volEl.textContent = volText(); volEl.classList.add('show');
   clearTimeout(volT); volT = setTimeout(() => volEl.classList.remove('show'), 1500);
 }
+// Top bar: network (WIFI n% / ETH / OFFLINE), the connected Bluetooth device and play/pause of the current source. Volume has its own
+// overlay (turning the encoder) and the NOW screen; only MUTE shows here.
+function netText(n) {
+  if (n?.ethernet?.connected) return 'ETH';
+  if (n?.wifi?.state === 'connected') return n.wifi.signal == null ? 'WIFI' : `WIFI ${n.wifi.signal}%`;
+  return 'OFFLINE';
+}
+function setText(el, t) { if (el.textContent !== t) { el.textContent = t; el.title = t; } }
 function header() {
   const s = store.state;
   $('st-link').hidden = store.connected;
   if (!s) return;
   $('st-clip').hidden = !s.dsp.clipped;
   const dspDown = s.services?.camilladsp === false;                      // CamillaDSP is not reachable: the volume shown would be a guess
-  $('st-dsp').hidden = !dspDown; out.hidden = dspDown || !store.connected;      // without a link the output/volume text is stale
-  const label = s.output.headphones ? 'HEADPHONES' : s.output.label, vol = ` · ${s.volume.muted ? 'MUTE' : 'VOL ' + fmtDb(s.volume.db)}`;
-  if (stLabel.textContent !== label) { stLabel.textContent = label; stLabel.title = label; }
-  if (stVol.textContent !== vol) stVol.textContent = vol;
+  $('st-dsp').hidden = !dspDown;
+  $('st-mute').hidden = !s.volume.muted || dspDown;
+  const showNoteNow = !noteEl.hidden;
+  out.hidden = showNoteNow || !store.connected;                          // without a link the status text is stale
+  setText(stNet, netText(s.network));
+  const bt = (s.bluetooth?.devices || []).find(d => d.connected);
+  stBt.hidden = !bt; if (bt) setText(stBt, 'BT ' + String(bt.name || bt.addr).toUpperCase());
+  stPlay.hidden = !s.now?.source; if (s.now?.source) setText(stPlay, s.now.playing ? '[>]' : '[||]');
+  stPlay.dataset.state = s.now?.playing ? 'play' : 'pause';
   if (volEl.classList.contains('show')) volEl.textContent = volText();
 }
 
-// Soloist (Spotify engine) builds expire 90 days after their build date: warn when < 14 days are left or the last update check failed.
-// Dismissed warnings stay away for the rest of the day (localStorage); a changed condition shows again.
+// Soloist (Spotify engine) builds expire 90 days after their build date: a chip in the top bar while fewer than 14 days are left or the
+// last update check failed (details in SRC > SPOTIFY > EDIT).
 function engineWarning(s) {
-  const e = s.spotify?.engine, key = e && e.enabled && e.installed && e.warn ? 'engine-' + e.warn : null;
-  if (!key) { if (warning?.key.startsWith('engine-')) { warning = null; hideToast(); } return; }
-  let dismissed = false;
-  try { dismissed = localStorage.getItem('amber.warn.' + key) === new Date().toDateString(); } catch { /* storage blocked */ }
-  if (dismissed || (warning && warning.key === key)) return;
-  const d = e.days_left;
-  ctx.warn(e.warn === 'expiring' ? (d < 0 ? 'SPOTIFY ENGINE EXPIRED' : `SPOTIFY ENGINE EXPIRES IN ${d} DAY${d === 1 ? '' : 'S'}`) : 'SPOTIFY ENGINE UPDATE CHECK FAILED', 'DISMISS', key);
+  const e = s.spotify?.engine, on = e && e.enabled && e.installed && e.warn;
+  const chip = $('st-engine'); chip.hidden = !on;
+  if (on) setText(chip, e.warn === 'expiring' ? (e.days_left < 0 ? 'ENGINE EXPIRED' : `ENGINE ${e.days_left}D`) : 'ENGINE CHECK FAILED');
 }
 
 let hp = null, started = false;

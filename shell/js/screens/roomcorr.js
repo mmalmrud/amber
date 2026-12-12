@@ -10,7 +10,7 @@ import { subhead } from './dsp.js';
 export const isRoom = sub => sub === 'room' || (sub || '').startsWith('room:');
 const R = () => store.state?.roomcorr || { available: false, step: 'idle' };
 const up = s => String(s ?? '').toUpperCase();
-const fail = ctx => e => ctx.toast('ERR ' + up(e.message || e).slice(0, 50));
+const fail = ctx => e => ctx.note('ERR ' + up(e.message || e).slice(0, 50));
 const RUNNING = ['setup', 'measure', 'move', 'design', 'result'];
 const STEP_OF = { setup: 1, measure: 2, move: 2, design: 3, result: 3, applied: 4 };
 const HINTS = ['MAIN LISTENING SPOT', 'LEFT OF THE SPOT', 'RIGHT OF THE SPOT', 'FORWARD', 'BACK'];
@@ -174,7 +174,7 @@ export function createRoom(ctx, route) {
     stopTick();
     if (p) {
       const seg = ['0', '90'].map(o => { const act = () => { orient = o; ctx.refresh(); }; const b = h('button', { class: 'btn' + (orient === o ? ' on' : ''), 'data-orient': o, onclick: act }, o + ' DEG' + (o === '0' ? ' (AT SPEAKERS)' : ' (AT CEILING)')); items.push({ el: b, kind: 'press', activate: act }); return b; });
-      const use = () => ctx.cmd('rc.cal_accept', { orientation: orient, confirm: p.serial_mismatch ? true : undefined }).then(() => ctx.toast('CALIBRATION SAVED')).catch(err);
+      const use = () => ctx.cmd('rc.cal_accept', { orientation: orient, confirm: p.serial_mismatch ? true : undefined }).catch(err);
       return h('div', { class: 'scroll' }, head, h('div', { class: 'stack' },
         row('SERIAL', up(p.serial || 'UNKNOWN'), { 'data-role': 'serial' }), row('RANGE', `${Math.round(p.f_lo)} - ${Math.round(p.f_hi)} HZ · ${p.rows} POINTS`), h('div', { class: 'lab' }, 'WHICH FILE IS THIS?'), h('div', { class: 'seg' }, seg)),
         p.serial_mismatch ? h('div', { class: 'note bad', 'data-role': 'mismatch' }, `SERIAL ${up(p.serial)} IS NOT THE CONNECTED MIC (${up(p.mic_serial)})`) : null,

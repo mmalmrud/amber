@@ -57,7 +57,7 @@ function display(ctx, items) {
   return twoCols(ctx, items, 'SYS / DISPLAY & IDLE', ['DISPLAY', dk], ['IDLE & STANDBY', idle], 'CHANGES APPLY LIVE · ANY TOUCH OR ENCODER TURN WAKES THE SCREEN');
 }
 function poweroff(ctx, items) {
-  const cancel = () => ctx.go('sys'), ok = () => { ctx.cmd('system.poweroff', { confirm: true }).catch(() => {}); ctx.toast('POWERING DOWN...'); ctx.go('sys'); };
+  const cancel = () => ctx.go('sys'), ok = () => { ctx.cmd('system.poweroff', { confirm: true }).catch(() => {}); ctx.go('sys'); };
   const b1 = h('button', { class: 'btn big', onclick: cancel }, 'CANCEL'), b2 = h('button', { class: 'btn big on', onclick: ok }, 'POWER OFF');
   items.push({ el: b1, kind: 'press', activate: cancel }, { el: b2, kind: 'press', activate: ok });
   return h('div', { class: 'confirm' }, h('div', { class: 'box' }, h('div', {}, 'POWER DOWN?'), h('div', { class: 'd', style: 'font-size:26px' }, 'AUDIO STOPS AND THE STREAMER SHUTS DOWN'), h('div', { class: 'seg' }, b1, b2)));

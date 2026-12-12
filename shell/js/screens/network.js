@@ -59,7 +59,7 @@ export function networkSummary(s = store.state) {
 export function createNetwork(ctx, route) {
   let sheet = null, saved = 0, nets = [], scanning = false, scanned = false, busy = '', lastSig = '', tab = 'wifi';
   const api = { sig, build, back, leave, sheetOpen: () => !!sheet };
-  const toast = m => ctx.toast(m);
+  const say = m => ctx.note(m);
   const redraw = () => { if (!sheet && route.sub === 'network') ctx.refresh(); };      // under an open sheet the screen is frozen (close() redraws)
 
   function sig() {
@@ -74,14 +74,14 @@ export function createNetwork(ctx, route) {
     if (scanning || !store.state?.network?.available) return;
     scanning = true; redraw();
     try { nets = await ctx.cmd('net.scan', { rescan: true }, 15000) || []; }
-    catch (e) { nets = []; toast(errText(e)); }
+    catch (e) { nets = []; say(errText(e)); }
     scanning = false; redraw();
   }
 
   async function run(label, cmd, args, done) {
     busy = label; redraw();
-    try { await ctx.cmd(cmd, args, SLOW); toast(done); }
-    catch (e) { toast(errText(e)); }
+    try { await ctx.cmd(cmd, args, SLOW); }
+    catch (e) { say(errText(e)); }
     busy = '';
     redraw();
     if (route.sub === 'network' && tab === 'wifi' && !(cmd === 'net.wifi_enabled' && !args.on) && cmd !== 'net.ipconfig') scan();
@@ -145,7 +145,7 @@ export function createNetwork(ctx, route) {
         ['IP', addr(e)], ['GATEWAY', e.gateway], ['DNS', (e.dns || []).join(' ')], ['MAC', e.mac]]);
       if (connected) {
         addBtn('DISCONNECT', 'eth-disconnect', () => confirmSheet('DISCONNECT ETHERNET?', RISK, 'DISCONNECT', () => run('', 'net.disconnect', { iface: 'ethernet' }, 'DISCONNECTED')));
-      } else if (e.state === 'connecting') addBtn('CONNECTING...', 'eth-connecting', () => toast('WAITING FOR AN ADDRESS (DHCP)'));
+      } else if (e.state === 'connecting') addBtn('CONNECTING...', 'eth-connecting', () => say('WAITING FOR AN ADDRESS (DHCP)'));
       else addBtn('CONNECT', 'eth-connect', () => run('ethernet', 'net.connect', { iface: 'ethernet' }, 'ETHERNET CONNECTING'));
       if (e.present !== false) addBtn('IP CONFIG', 'ipconfig', () => ipSheet('ethernet'));      // also without a link: a static address is what a cable without DHCP needs
       body = [grid, bar];
