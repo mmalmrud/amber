@@ -122,7 +122,7 @@ function header() {
   setText(stNet, netText(s.network));
   const bt = (s.bluetooth?.devices || []).find(d => d.connected);
   stBt.hidden = !bt; if (bt) setText(stBt, 'BT ' + String(bt.name || bt.addr).toUpperCase());
-  stPlay.hidden = !s.now?.source || !s.now.title; if (s.now?.source) setText(stPlay, s.now.playing ? '[>]' : '[||]');
+  stPlay.hidden = !s.now?.source || (!s.now.playing && !s.now.title); if (s.now?.source) setText(stPlay, s.now.playing ? '[>]' : '[||]');
   stPlay.dataset.state = s.now?.playing ? 'play' : 'pause';
   if (volEl.classList.contains('show')) volEl.textContent = volText();
 }
