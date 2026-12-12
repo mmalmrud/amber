@@ -62,6 +62,8 @@ async def test_dim_mode_never_calls_the_desktop_and_switching_restores(env):
 @pytest.mark.asyncio
 async def test_a_failed_call_is_retried_on_the_next_tick(env):
     ctrl = make()
+    now = {"t": 100.0}
+    ctrl.clock = lambda: now["t"]
     ok = {"v": False}
     orig = ctrl.desktop.display
 
@@ -73,6 +75,9 @@ async def test_a_failed_call_is_retried_on_the_next_tick(env):
     await ctrl.dispatch_idle(ctrl.idle.sleep())
     assert ctrl.desktop.calls == []
     ok["v"] = True
+    await ctrl.tick()                                               # still inside the 1 s backoff: no call
+    assert ctrl.desktop.calls == []
+    now["t"] += 1.1
     await ctrl.tick()
     assert ctrl.desktop.calls == [("display", False)]
 

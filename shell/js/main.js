@@ -151,8 +151,17 @@ store.sub(kind => {
     hp = s.output.headphones;
     if (route.sub === 'crossover' && s.output.mode === 'sub_off') go('dsp');
   }
-  if (!started) { started = true; go(route.tab); } else render();
+  if (!started) { started = true; go(route.tab); signalReady(); } else render();
 });
+// First render done: tell the boot watchdog (index.html) and, once the frame is painted, the backend (which makes the sway window
+// visible: it starts at opacity 0 so Chromium's blank first frame is never shown). Falls back to a timer when no frame callback comes.
+function signalReady() {
+  let sent = false;
+  const fire = () => { if (sent) return; sent = true; ctx.cmd('shell.ready').catch(() => {}); };
+  window.__amberBootReady?.();
+  requestAnimationFrame(() => requestAnimationFrame(fire));
+  setTimeout(fire, 500);
+}
 // A deploy restarts the backend with a new version: reload once so the page picks up the new files (no loops: once per version).
 let seenVersion = null;
 function reloadOnNewVersion(v) {

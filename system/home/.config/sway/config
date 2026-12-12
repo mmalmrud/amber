@@ -18,6 +18,10 @@ exec {{AMBER_HOME}}/.config/amber/shell.sh
 for_window [app_id="^chrome-"] border none
 assign [app_id="^chrome-127\.0\.0\.1__"] workspace number 1
 focus_on_window_activation focus
+# The shell window starts invisible (opacity 0 over the black swaybg) so Chromium's blank first frame is never shown. The backend
+# makes it visible when the page reports its first paint (shell.ready -> desktop.reveal_shell); shell.sh does it too after 20 s as a
+# fallback, so a broken page can never leave the panel black.
+for_window [app_id="^chrome-127\.0\.0\.1__-"] opacity 0
 
 # On-screen keyboard (squeekboard, Swedish layout from dconf: system/etc/dconf/db/local.d/00-amber-osk). It shows
 # itself when a text field takes focus (Chromium text-input-v3); the backend shows/hides it over D-Bus

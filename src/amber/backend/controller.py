@@ -143,6 +143,7 @@ class Controller:
         self.queue_delay_s = 0.15
         self._yt_sig: tuple | None = None
         self._queue_rev = 0                       # stamped on every queue payload when its computation starts (the shell drops older ones)
+        self._display_fails, self._display_retry_at = 0, 0.0      # failed sway calls in a row / earliest next try (backoff 1, 2, 4 ... 30 s)
         self._display_on: bool | None = None    # sway output power as last applied; None = unknown (a restart may find them off), the first apply always calls sway
         self._engine_probe = engine_probe or engine_mod.read_engine       # blocking (files, `soloist --version`): run in a thread
         self.engine_info: dict = {"installed": False, "version": None, "build_date": None, "expires": None, "checked": None,
@@ -827,17 +828,33 @@ class Controller:
         """True = outputs powered. The HDMI signal only goes off when the screen is off and display.blank_mode is `off`."""
         return not (self.idle.power == "off" and self.cfg["display"].get("blank_mode", "off") == "off")
 
-    async def _apply_display(self) -> None:
-        """Bring sway's output power in line with the idle machine; only calls the desktop on a change (a failed call is retried)."""
+    async def _apply_display(self, *, force: bool = False) -> None:
+        """Bring sway's output power in line with the idle machine; only calls the desktop on a change. A failed call (sway not up
+        yet at boot) is retried with a backoff of 1, 2, 4 ... 30 s, logged once, not every second; `force` (user activity) skips the wait."""
         want = self._display_wanted()
         if want == self._display_on:
             return
-        if await self._desktop("display", want):
-            self._display_on = want
+        if not force and self.clock() < self._display_retry_at:
+            return
+        try:
+            ok = bool(await getattr(self.desktop, "display")(want))
+            err = "" if ok else "did not succeed"
+        except Exception as e:
+            ok, err = False, str(e)
+        if ok:
+            if self._display_fails:
+                log.info("desktop display %s ok again after %d failed tries", want, self._display_fails)
+            self._display_on, self._display_fails, self._display_retry_at = want, 0, 0.0
+            return
+        self._display_fails += 1
+        delay = min(30.0, 2.0 ** (self._display_fails - 1))
+        self._display_retry_at = self.clock() + delay
+        if self._display_fails == 1:
+            log.warning("desktop display %s failed: %s (retrying with backoff, up to 30 s)", want, err)
 
     async def activity(self) -> None:
         await self.dispatch_idle(self.idle.activity())
-        await self._apply_display()                 # a restart that found the outputs off: the first touch powers them on
+        await self._apply_display(force=True)                 # a restart that found the outputs off: the first touch powers them on
 
     async def tick(self) -> None:
         await self.dispatch_idle(self.idle.tick())
@@ -1656,6 +1673,9 @@ class Controller:
             return None
         if cmd == "display.sleep":
             await self.dispatch_idle(self.idle.sleep())
+            return None
+        if cmd == "shell.ready":                    # the page painted its first frame: the compositor may show the window (no blank first frame)
+            await self._desktop("reveal_shell")
             return None
         if cmd == "input.grab":
             if client is not None:

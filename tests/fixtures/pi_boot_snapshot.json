@@ -1,0 +1,366 @@
+{
+ "version": "387f6aa",
+ "now": {
+  "source": "spotify",
+  "title": "",
+  "artist": "",
+  "album": "",
+  "duration": 0,
+  "position": 0,
+  "updated_at": 0,
+  "playing": false,
+  "cover_url": null
+ },
+ "volume": {
+  "db": -40.0,
+  "min_db": -80.0,
+  "max_db": -6.0,
+  "muted": false,
+  "output": "speakers"
+ },
+ "output": {
+  "mode": "sub_off",
+  "headphones": false,
+  "label": "STEREO"
+ },
+ "dsp": {
+  "bypass": false,
+  "preset": "flat",
+  "clipped": false,
+  "headroom_db": 0.0,
+  "clip": {
+   "count": 0,
+   "last_at": null
+  },
+  "user_presets": [],
+  "state": "running"
+ },
+ "display": {
+  "power": "dim"
+ },
+ "standby": false,
+ "services": {
+  "camilladsp": true,
+  "mpd": true,
+  "bluetooth": true,
+  "spotify": true,
+  "spotify_paired": false
+ },
+ "spotify": {
+  "signed_in": true,
+  "display_name": "Listener",
+  "needs_reauth": false,
+  "auth": "ok",
+  "online": null,
+  "engine": {
+   "installed": true,
+   "version": "2.0.0.24",
+   "build_date": "20261211",
+   "expires": 1804788125,
+   "checked": 1797093709,
+   "check_ok": true,
+   "restart_pending": false,
+   "days_left": 89,
+   "warn": null,
+   "enabled": true
+  }
+ },
+ "bluetooth": {
+  "available": true,
+  "pairing": {
+   "active": false,
+   "until": null
+  },
+  "devices": [
+   {
+    "addr": "02:00:00:00:00:03",
+    "name": "Pixel 7a",
+    "paired": true,
+    "connected": false,
+    "trusted": true
+   }
+  ],
+  "connected": false,
+  "playing": false
+ },
+ "nas": {
+  "servers": [
+   {
+    "id": "ilmare",
+    "name": "ilmare",
+    "type": "dlna",
+    "host": "192.168.1.20",
+    "detail": "",
+    "status": "ok"
+   }
+  ],
+  "scanning": false,
+  "discovering": false,
+  "discovered": []
+ },
+ "youtube": {
+  "available": true,
+  "running": false,
+  "video": false,
+  "video_hidden": false,
+  "error": null
+ },
+ "usb": {
+  "available": true,
+  "state": "idle",
+  "error": null,
+  "device": "usb:08bb:2902@usb1/1-2",
+  "name": "USB Audio CODEC",
+  "level_db": null,
+  "inputs": [
+   {
+    "id": "usb:08bb:2902@usb1/1-2",
+    "name": "USB Audio CODEC",
+    "state": "available",
+    "trim_db": 0.0,
+    "auto_switch": false
+   }
+  ]
+ },
+ "update": {
+  "status": "idle",
+  "current": null,
+  "current_date": null,
+  "available": null,
+  "behind": 0,
+  "last_checked": null,
+  "error": null
+ },
+ "network": {
+  "available": true,
+  "wifi": {
+   "present": true,
+   "state": "connected",
+   "connection": "HomeNet",
+   "method": "dhcp",
+   "ip": "192.168.1.50",
+   "prefix": 16,
+   "gateway": "192.168.1.1",
+   "dns": [
+    "192.168.1.2"
+   ],
+   "mac": "02:00:00:00:00:01",
+   "enabled": true,
+   "ssid": "HomeNet",
+   "signal": 51
+  },
+  "ethernet": {
+   "present": true,
+   "state": "unavailable",
+   "connection": null,
+   "method": null,
+   "ip": null,
+   "prefix": null,
+   "gateway": null,
+   "dns": [],
+   "mac": "02:00:00:00:00:02",
+   "connected": false
+  },
+  "known": [
+   "HomeNet"
+  ]
+ },
+ "roomcorr": {
+  "available": true,
+  "step": "idle",
+  "position": 0,
+  "positions": 4,
+  "next_position": 1,
+  "done": [],
+  "channel": null,
+  "progress": 0.0,
+  "phase": "",
+  "error": null,
+  "warnings": [],
+  "outliers": [],
+  "preview": "off",
+  "mic": {
+   "level": "none",
+   "peak_db": null,
+   "rms_db": null,
+   "error": null,
+   "device": "CODEC",
+   "name": "USB Audio CODEC",
+   "present": true,
+   "devices": [
+    {
+     "id": "CODEC",
+     "name": "USB Audio CODEC"
+    }
+   ],
+   "selected": ""
+  },
+  "checks": {
+   "mic": true,
+   "audio_stopped": true,
+   "cal": false,
+   "blocker": null,
+   "can_start": true
+  },
+  "cal": {
+   "active": null,
+   "files": [],
+   "window": {
+    "open": false,
+    "remaining_s": 0.0
+   },
+   "lan": [
+    "http://192.168.1.50:8081/cal",
+    "http://samwise.local:8081/cal"
+   ],
+   "pending": null,
+   "error": null
+  },
+  "active": {
+   "mode": "sub_off",
+   "has": false,
+   "others": [],
+   "enabled": true,
+   "bands": 0,
+   "created": null,
+   "limit_hz": null,
+   "target": null,
+   "positions": null,
+   "preamp_db": 0.0,
+   "uncalibrated": false
+  },
+  "can_undo": false,
+  "result": null
+ },
+ "devices": [
+  {
+   "id": "alsa:sndrpihifiberry",
+   "name": "HiFiBerry DAC8x",
+   "card_id": "sndrpihifiberry",
+   "channels": 8,
+   "rates": [
+    44100,
+    48000,
+    88200,
+    96000,
+    176400,
+    192000
+   ],
+   "formats": [
+    "S32_LE"
+   ],
+   "connected": false,
+   "role": "primary",
+   "kind": "platform",
+   "capture": false,
+   "outputs": [
+    "mains",
+    "vu",
+    "sub",
+    "headphones"
+   ],
+   "bridge": {
+    "unit": "amber-bridge@alsa-sndrpihifiberry.service",
+    "rate": 44100,
+    "state": "running",
+    "format": "S16LE",
+    "resample": false,
+    "restarts": 0,
+    "xruns": 0,
+    "buffer_level": 878,
+    "rate_adjust": 1.00008,
+    "load": 0.017
+   }
+  },
+  {
+   "id": "usb:08bb:2902@usb1/1-2",
+   "name": "USB Audio CODEC",
+   "card_id": "CODEC",
+   "channels": 2,
+   "rates": [
+    32000,
+    44100,
+    48000
+   ],
+   "formats": [
+    "S16_LE",
+    "S8",
+    "U8"
+   ],
+   "connected": true,
+   "role": "extra",
+   "kind": "usb",
+   "capture": true,
+   "outputs": [
+    "extra1"
+   ],
+   "bridge": {
+    "unit": "amber-bridge@usb-08bb-2902-usb1-1-2.service",
+    "rate": 44100,
+    "state": "running",
+    "format": "S16LE",
+    "resample": false,
+    "restarts": 0,
+    "xruns": 0,
+    "buffer_level": 1209,
+    "rate_adjust": 0.999906,
+    "load": 0.015
+   }
+  },
+  {
+   "id": "usb:08bb:2902@usb3/3-1",
+   "name": "USB Audio CODEC",
+   "card_id": "CODEC",
+   "channels": 2,
+   "rates": [
+    32000,
+    44100,
+    48000
+   ],
+   "formats": [
+    "S16_LE",
+    "S8",
+    "U8"
+   ],
+   "connected": false,
+   "role": "extra",
+   "kind": "usb",
+   "capture": false,
+   "outputs": [],
+   "bridge": null
+  },
+  {
+   "id": "alsa:vc4hdmi0",
+   "name": "vc4-hdmi-0",
+   "card_id": "vc4hdmi0",
+   "channels": 0,
+   "rates": [],
+   "formats": [],
+   "connected": true,
+   "role": null,
+   "kind": "hdmi",
+   "capture": false,
+   "outputs": [],
+   "bridge": null
+  },
+  {
+   "id": "alsa:vc4hdmi1",
+   "name": "vc4-hdmi-1",
+   "card_id": "vc4hdmi1",
+   "channels": 0,
+   "rates": [],
+   "formats": [],
+   "connected": true,
+   "role": null,
+   "kind": "hdmi",
+   "capture": false,
+   "outputs": [],
+   "bridge": null
+  }
+ ],
+ "hardware": {
+  "dac_present": false,
+  "encoder": true,
+  "headphone_detect": true
+ }
+}

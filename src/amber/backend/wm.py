@@ -61,10 +61,25 @@ def focus_commands(con_id: int, workspace: str) -> list[str]:
     return [f"[con_id={con_id}] move container to workspace {workspace}", f"[con_id={con_id}] focus"]
 
 
-def find_sway_socket(uid: int | None = None) -> tuple[str | None, str | None]:
-    """(SWAYSOCK, WAYLAND_DISPLAY) for the login user's sway session, from /run/user/<uid>."""
-    run = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{uid if uid is not None else os.getuid()}")
-    socks = sorted(glob.glob(str(run / "sway-ipc.*.sock")))
+class SwayUnavailable(RuntimeError):
+    """No sway IPC socket (sway is not up yet, e.g. the backend starts before the login session's compositor)."""
+
+
+def find_sway_socket(uid: int | None = None, run_dir: str | os.PathLike | None = None) -> tuple[str | None, str | None]:
+    """(SWAYSOCK, WAYLAND_DISPLAY) for the login user's sway session. The backend runs as a system service, so SWAYSOCK is not in its
+    environment: look in /run/user/<uid> for sway-ipc.<uid>.<pid>.sock (the newest one, by mtime: a crashed sway can leave an old
+    file behind) and wayland-N. Called again on every swaymsg, so a sway that starts or restarts later is found."""
+    run = Path(run_dir) if run_dir else Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{uid if uid is not None else os.getuid()}")
+
+    def newest(pattern: str) -> list[str]:
+        out = []
+        for p in glob.glob(str(run / pattern)):
+            try:
+                out.append((os.stat(p).st_mtime, p))
+            except OSError:
+                pass
+        return [p for _, p in sorted(out)]
+    socks = newest("sway-ipc.*.sock")
     wl = sorted(p for p in glob.glob(str(run / "wayland-*")) if not p.endswith(".lock"))
     return (socks[-1] if socks else None, Path(wl[0]).name if wl else None)
 
@@ -76,6 +91,7 @@ class Sway:
     def _env(self) -> dict[str, str]:
         sock, wl = find_sway_socket()
         env = dict(os.environ)
+        env.pop("SWAYSOCK", None)                    # a stale inherited value must not win over the live socket
         env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
         if sock:
             env["SWAYSOCK"] = sock
@@ -84,7 +100,10 @@ class Sway:
         return env
 
     async def msg(self, *args: str, timeout: float = 5.0) -> str:
-        proc = await asyncio.create_subprocess_exec("swaymsg", *args, env=self._env(),
+        env = self._env()
+        if "SWAYSOCK" not in env:
+            raise SwayUnavailable("sway is not running (no sway-ipc socket)")     # do not spawn swaymsg just to have it fail
+        proc = await asyncio.create_subprocess_exec("swaymsg", *args, env=env,
                                                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:
             out, err = await asyncio.wait_for(proc.communicate(), timeout)
@@ -197,6 +216,13 @@ class Desktop:
     async def osk(self, action: str) -> bool:
         return await osk(action)
 
+    async def reveal_shell(self) -> bool:
+        """The shell window starts invisible (system/home/.config/sway/config: opacity 0, so Chromium's blank first frame is never
+        shown); the page reports `shell.ready` after its first paint and this makes it visible."""
+        pattern = self.cfg()["apps"]["shell"]["app_id"]
+        await self.sway.msg(f'[app_id="{pattern}"] opacity 1')
+        return True
+
     async def display(self, on: bool) -> bool:
         """Real screen blanking: sway DPMS for every output (HDMI signal off: the panel cuts its backlight). Touch
         keeps working while the outputs are off, and the first touch wakes them (the shell swallows that tap)."""
@@ -235,6 +261,10 @@ class MockDesktop:
 
     async def display(self, on: bool) -> bool:
         self.calls.append(("display", on))
+        return True
+
+    async def reveal_shell(self) -> bool:
+        self.calls.append(("reveal_shell",))
         return True
 
     async def show_player(self) -> bool:
