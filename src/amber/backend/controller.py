@@ -51,6 +51,9 @@ SPOTIFY_CONTEXT = re.compile(r"^spotify:(album|playlist):[A-Za-z0-9]{1,64}$")
 SPOTIFY_TRANSPORT = {"play": "play", "pause": "pause", "next": "skip_next", "prev": "skip_prev"}
 BT_ADDR = re.compile(r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
 BT_PAIR_MIN_S, BT_PAIR_MAX_S = 5, 600
+BT_VOL_DEBOUNCE_S = 0.15        # Amber volume -> phone slider: coalesce encoder bursts
+BT_VOL_ECHO_S = 2.0             # a phone volume within BT_VOL_ECHO_TOL of what we just pushed is its quantised echo
+BT_VOL_ECHO_TOL = 2             # (AVRCP steps of 1/127; Android has only 15 steps)
 BT_PAUSE_CHECK_S = 2.0          # after an AVRCP pause for another source: still streaming this much later = tell the user
 
 
@@ -60,6 +63,14 @@ def percent_to_db(percent: float, min_db: float, max_db: float) -> float:
     the range in dB terms (-28 dB for -80..-6), 100 % is max_db (so the caps of the active output hold)."""
     x = max(0.0, min(100.0, float(percent))) / 100.0
     return min_db + (max_db - min_db) * x ** 0.5
+
+
+def db_to_percent(db: float, min_db: float, max_db: float) -> float:
+    """Inverse of percent_to_db."""
+    if max_db <= min_db:
+        return 0.0
+    x = max(0.0, min(1.0, (float(db) - min_db) / (max_db - min_db)))
+    return 100.0 * x * x
 
 
 DSP_KEYS = ("dsp.", "sub.", "output.", "vu.", "audio.", "room_correction.", "outputs.", "devices")
@@ -141,6 +152,13 @@ class Controller:
         self.bt_pause_check_s = BT_PAUSE_CHECK_S
         self._bt_playing = False                 # last seen snapshot["playing"] (the edge false -> true is "a phone started playing")
         self._bt_lock = asyncio.Lock()
+        self._bt_vol_path: Any = None            # the volume transport last seen (a new one gets Amber's volume pushed)
+        self._bt_vol_want: Optional[float] = None  # dB waiting to be written to the phone (debounced)
+        self._bt_vol_task: Optional[asyncio.Task] = None
+        self._bt_vol_pushed: tuple[int, float] = (-1, -1e9)    # (value, time) of the last push to the phone
+        self._bt_phone_vol: Optional[int] = None  # latest phone-side value waiting to be applied
+        self._bt_phone_task: Optional[asyncio.Task] = None
+        self._bt_skip_push = False               # the volume change in progress came from the phone: do not push it back
         self._mpd_playing = False
         self._mpd_quiet_until = 0.0
         self.clients: set[Client] = set()
@@ -644,6 +662,8 @@ class Controller:
                 await self._set_vu_comp()
                 await self.camilla.set_fader(AUX1, mute=self.idle.standby)
         self.toast("HEADPHONES" if plugged else "SPEAKERS")
+        if self.bluetooth is not None:
+            self.bt_volume_push()
         self.save_state()
         self.changed()
 
@@ -658,6 +678,8 @@ class Controller:
         self.event("volume", {"db": new, "muted": v.muted, "output": v.output})
         self.save_state()
         self.changed()
+        if self.bluetooth is not None:
+            self.bt_volume_push()
         return new
 
     # ------------------------------------------------------------ idle / standby
@@ -833,7 +855,12 @@ class Controller:
         dev = next((d for d in s["devices"] if d["connected"]), None)
         now["device"] = dev["name"] if dev else None
         p = s["player"]
-        now["playing"] = bool(s["playing"] or (p and p["status"] == "playing"))
+        # the phone's own player status wins when it is definite (it says "paused" at once, while the A2DP transport
+        # stays active for seconds); the transport decides without a player or when the status is "stopped"/unknown
+        if p and p["status"] in ("playing", "paused"):
+            now["playing"] = p["status"] == "playing"
+        else:
+            now["playing"] = bool(s["playing"])
         if p:
             now.update(title=p["title"] or "", artist=p["artist"] or "", album=p["album"] or "",
                        duration=p["duration_s"] or 0, position=p["position_s"] or 0, updated_at=p["updated_at"] or 0)
@@ -846,10 +873,90 @@ class Controller:
         except RuntimeError:                      # no running loop (sync callers in tests)
             pass
 
+    # ---- Bluetooth absolute volume (AVRCP, MediaTransport1.Volume 0..127)
+    # Amber's master volume (dB) is the truth. Mapping = the Spotify curve: dB = min + (max - min) * (pct/100)^0.5, 127 = 100 %.
+    # Loops are broken three ways: the service drops echoes of our own writes; a phone value within a step or two of what we pushed a
+    # moment ago is its quantised echo; a volume change that came from the phone is not pushed back. Phones without absolute volume
+    # have no transport Volume: nothing is read or written and Amber's volume stays the only one.
+    def _bt_attach(self) -> None:
+        bt = self.bluetooth
+        if bt is not None and getattr(bt, "on_volume", None) != self._on_bt_volume:
+            bt.on_volume = self._on_bt_volume
+
+    def _bt_v127(self, db: float) -> int:
+        v = self.volume
+        return max(0, min(127, round(db_to_percent(db, v.min_db(), v.max_db()) * 127 / 100)))
+
+    def bt_volume_push(self) -> None:
+        """Amber's volume changed (or a phone appeared): move the phone's slider, debounced, latest value wins."""
+        bt = self.bluetooth
+        if bt is None or not getattr(bt, "volume_supported", False):
+            return
+        if self._bt_skip_push:
+            self._bt_skip_push = False
+            return
+        self._bt_vol_want = self.volume.db
+        if self._bt_vol_task is None or self._bt_vol_task.done():
+            try:
+                self._bt_vol_task = asyncio.get_running_loop().create_task(self._bt_vol_flush())
+            except RuntimeError:
+                pass
+
+    async def _bt_vol_flush(self) -> None:
+        bt = self.bluetooth
+        while self._bt_vol_want is not None and bt is not None:
+            await asyncio.sleep(BT_VOL_DEBOUNCE_S)
+            db, self._bt_vol_want = self._bt_vol_want, None
+            try:
+                v = self._bt_v127(db)
+                if v != bt.volume():
+                    self._bt_vol_pushed = (v, self.clock())
+                    await bt.set_volume(v)
+            except Exception:
+                log.exception("could not push the volume to the phone")
+
+    def _on_bt_volume(self, v: int) -> None:
+        """The phone's slider moved (sync callback of the service). Latest value wins; applied by one task."""
+        self._bt_phone_vol = int(v)
+        if self._bt_phone_task is None or self._bt_phone_task.done():
+            try:
+                self._bt_phone_task = asyncio.get_running_loop().create_task(self._bt_apply_phone_volume())
+            except RuntimeError:
+                pass
+
+    async def _bt_apply_phone_volume(self) -> None:
+        while self._bt_phone_vol is not None:
+            v, self._bt_phone_vol = self._bt_phone_vol, None
+            bt = self.bluetooth
+            if bt is None or self.now["source"] != "bluetooth" or not bt.snapshot()["connected"]:
+                continue                            # the phone's slider only rules while Bluetooth is the source
+            pv, pt = self._bt_vol_pushed
+            if abs(v - pv) <= BT_VOL_ECHO_TOL and self.clock() - pt < BT_VOL_ECHO_S:
+                continue                            # the phone rounding what we just told it
+            vm = self.volume
+            if v == self._bt_v127(vm.db):
+                continue
+            db = round(percent_to_db(v * 100 / 127, vm.min_db(), vm.max_db()) * 2) / 2     # 0.5 dB grid
+            log.info("phone volume %d/127 -> %.1f dB", v, db)
+            await self.activity()
+            self._bt_skip_push = True
+            try:
+                new = await self.set_volume(db)
+            finally:
+                self._bt_skip_push = False
+            if abs(self._bt_v127(new) - v) > BT_VOL_ECHO_TOL:       # capped (headphones, max): put the slider where we are
+                self.bt_volume_push()
+
     async def _on_bluetooth(self) -> None:
         """The Bluetooth snapshot changed. A phone starting to play takes over ("last started wins") when bluetooth.auto_source is on."""
         if self.bluetooth is None:
             return
+        self._bt_attach()
+        vp = self.bluetooth.volume_transport() if hasattr(self.bluetooth, "volume_transport") else None
+        if vp != self._bt_vol_path:
+            self._bt_vol_path = vp
+            if vp is not None:
+                self.bt_volume_push()               # a phone with absolute volume appeared: its slider follows Amber
         async with self._bt_lock:
             playing = bool(self.bluetooth.snapshot()["playing"])
             started, self._bt_playing = playing and not self._bt_playing, playing

@@ -209,3 +209,110 @@ async def test_device_name_setting_is_live(ctrl):
     ctrl.bt.apply_settings = apply
     assert await ctrl.handle_cmd(None, "settings.set", {"key": "bluetooth.device_name", "value": "Den"}) == "live"
     assert calls == [1]
+
+
+# ---------------------------------------------------------------- volume and play/pause sync
+
+@pytest.fixture
+def fast_vol(monkeypatch):
+    from amber.backend import controller
+    monkeypatch.setattr(controller, "BT_VOL_DEBOUNCE_S", 0.01)
+
+
+async def settle_vol(c):
+    for _ in range(4):
+        await asyncio.sleep(0.03)
+        await drain(c)
+
+
+async def bt_source(c):
+    await c.bt.connect(ADDR)
+    await c.handle_cmd(None, "source.select", {"source": "bluetooth"})
+    await settle_vol(c)
+
+
+async def test_amber_volume_moves_the_phone_slider_debounced_and_not_back(ctrl, fast_vol):
+    await bt_source(ctrl)
+    assert ctrl.bt.volume_writes, "a phone with absolute volume gets Amber's volume when it appears"
+    ctrl.bt.volume_writes.clear()
+    for i in range(1, 6):                                       # an encoder burst
+        await ctrl.set_volume(-40 + i)
+    await settle_vol(ctrl)
+    db = ctrl.volume.db
+    assert ctrl.bt.volume_writes == [ctrl._bt_v127(db)]         # one write, the latest value
+    assert ctrl.volume.db == db
+
+
+async def test_phone_slider_moves_amber_volume_and_is_not_pushed_back(ctrl, fast_vol):
+    await bt_source(ctrl)
+    ctrl.bt.volume_writes.clear()
+    ctrl.bt.simulate_phone_volume(80)
+    await settle_vol(ctrl)
+    exp = round(__import__("amber.backend.controller", fromlist=["x"]).percent_to_db(
+        80 * 100 / 127, ctrl.volume.min_db(), ctrl.volume.max_db()) * 2) / 2
+    assert ctrl.volume.db == exp
+    assert ctrl.bt.volume_writes == []                          # no echo to the phone
+    ctrl.bt.simulate_phone_volume(81)                           # a second phone move still works
+    await settle_vol(ctrl)
+    assert ctrl.volume.db > exp and ctrl.bt.volume_writes == []
+
+
+async def test_phone_echo_of_our_push_within_a_step_is_ignored(ctrl, fast_vol):
+    await bt_source(ctrl)
+    await ctrl.set_volume(-30)
+    await settle_vol(ctrl)
+    pushed = ctrl.bt.volume_writes[-1]
+    ctrl.bt.simulate_phone_volume(pushed - 2)                   # the phone quantised our value (Android: 15 steps)
+    await settle_vol(ctrl)
+    assert ctrl.volume.db == -30
+    assert len(ctrl.bt.volume_writes) >= 1 and ctrl.bt.volume_writes[-1] == pushed
+    ctrl.clock = lambda: 1010.0                                 # later the same move is a real user action
+    ctrl.bt.simulate_phone_volume(pushed - 2)
+    await settle_vol(ctrl)
+    assert ctrl.volume.db < -30
+
+
+async def test_phone_volume_is_ignored_unless_bluetooth_is_the_source(ctrl, fast_vol):
+    await ctrl.bt.connect(ADDR)
+    await ctrl.handle_cmd(None, "source.select", {"source": "nas"})
+    await settle_vol(ctrl)
+    before = ctrl.volume.db
+    ctrl.bt.simulate_phone_volume(10)
+    await settle_vol(ctrl)
+    assert ctrl.volume.db == before
+
+
+async def test_phone_beyond_the_output_cap_gets_its_slider_put_back(ctrl, fast_vol):
+    await bt_source(ctrl)
+    ctrl.volume.on_headphones(True)                             # headphones: a jump rises at most 6 dB
+    start = ctrl.volume.db
+    ctrl.bt.volume_writes.clear()
+    ctrl.bt.simulate_phone_volume(127)
+    await settle_vol(ctrl)
+    assert ctrl.volume.db == start + 6.0
+    assert ctrl.bt.volume_writes and ctrl.bt.volume_writes[-1] == ctrl._bt_v127(ctrl.volume.db)
+
+
+async def test_phone_not_connected_nothing_is_written(ctrl, fast_vol):
+    await ctrl.set_volume(-33)
+    await settle_vol(ctrl)
+    assert ctrl.bt.volume_writes == []
+
+
+async def test_volume_mapping_roundtrip():
+    from amber.backend.controller import db_to_percent, percent_to_db
+    for pct in (0, 10, 50, 100):
+        assert db_to_percent(percent_to_db(pct, -80, -6), -80, -6) == pytest.approx(pct)
+
+
+async def test_player_status_wins_over_a_lingering_active_transport(ctrl):
+    await bt_source(ctrl)
+    snap = ctrl.bt.snapshot()
+    paused = {**snap, "playing": True, "player": {**(snap["player"] or {}), "status": "paused", "title": "T", "artist": None,
+                                                  "album": None, "duration_s": None, "position_s": 3.0, "updated_at": 1000.0}}
+    ctrl.bt.snapshot = lambda: paused
+    assert ctrl._bt_now()["playing"] is False                   # AVRCP said paused: the transport stays active a while
+    paused["player"]["status"] = "stopped"
+    assert ctrl._bt_now()["playing"] is True                    # not definite: the transport decides
+    paused["player"] = None
+    assert ctrl._bt_now()["playing"] is True

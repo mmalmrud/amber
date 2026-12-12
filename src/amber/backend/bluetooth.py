@@ -26,7 +26,15 @@ snapshot() = {"available": bool,
               "playing": bool,             # a MediaTransport1 is "active": audio is flowing
               "player": None | {"status", "title", "artist", "album", "duration_s", "position_s",
                                 "updated_at"}}
-position_s was valid at updated_at (epoch seconds); extrapolate while status == "playing".
+position_s was valid at updated_at (epoch seconds); extrapolate while status == "playing". The service
+re-anchors the position (advances it by the elapsed time while playing) on every PropertiesChanged of
+the player, so updated_at never moves without position_s following; a new track (title/artist/album/
+track number changed, not just a late duration) restarts at 0 unless the same signal carries Position.
+
+Absolute volume (AVRCP): MediaTransport1.Volume (uint16, 0..127) exists only while the phone supports it.
+  volume_supported / volume() / await set_volume(v) write it; on_volume(v) (assigned by the controller)
+  is called for changes made on the phone, never for echoes of our own writes, for the phone's first
+  report right after the transport appeared, or for repeated values.
 
 This module deliberately does not use `from __future__ import annotations`: dbus-fast reads the
 D-Bus signatures from the method annotations of the agent class.
@@ -57,6 +65,10 @@ BACKOFF_START_S = 2.0
 BACKOFF_MAX_S = 60.0
 CALL_TIMEOUT_S = 30.0
 FIRST_ATTEMPT_TIMEOUT_S = 10.0
+VOLUME_MAX = 127                                # AVRCP absolute volume range (MediaTransport1.Volume)
+VOLUME_ECHO_S = 1.5                             # a Volume change equal to what we just wrote is its echo
+VOLUME_SETTLE_S = 1.5                           # the phone's own first volume report after a transport appears is not a user action
+STATUS_VERIFY_S = 2.5                           # after our Play/Pause: re-read Status once, in case the phone never signals
 WINDOW_DEFAULT_S = 120
 
 
@@ -302,6 +314,12 @@ class BluetoothService:
         self._dev: dict[str, dict] = {}                 # path -> Device1 properties
         self._players: dict[str, dict] = {}             # path -> player state (see _player_state)
         self._transports: dict[str, str] = {}           # path -> State
+        self._tvol: dict[str, int] = {}                 # path -> last known Volume (only transports that have one)
+        self._tadded: dict[str, float] = {}             # path -> when the transport appeared (settle window)
+        self._vol_written: dict[str, tuple[int, float]] = {}   # path -> (value, time) of our last Volume write
+        self._verify: dict[str, asyncio.Task] = {}      # player path -> pending Status re-read after Play/Pause
+        self.on_volume: Optional[Callable[[int], None]] = None
+        self.verify_s = STATUS_VERIFY_S
         self._available = False
         self._agent_registered = False
         self._until: Optional[float] = None             # wall-clock end of the pairing window
@@ -346,6 +364,7 @@ class BluetoothService:
                 pass
         self._available = False
         self._agent_registered = False
+        self._cancel_verify()
         await self._drain()
         try:
             await self._bus.close()
@@ -393,7 +412,8 @@ class BluetoothService:
         self._adapter = None
         self._dev.clear()
         self._players.clear()
-        self._transports.clear()
+        self._clear_transports()
+        self._cancel_verify()
         self._cancel_timer()
         self._until = None
         self._pairing_devs.clear()
@@ -406,7 +426,7 @@ class BluetoothService:
             raise RuntimeError("no bluetooth adapter")
         self._dev.clear()
         self._players.clear()
-        self._transports.clear()
+        self._clear_transports()
         for path, ifaces in objs.items():
             self._take(path, ifaces)
         self._adapter = adapter
@@ -440,32 +460,61 @@ class BluetoothService:
             log.warning("could not set the bluetooth name: %s", e)
 
     # ---- bookkeeping of BlueZ objects
+    def _clear_transports(self) -> None:
+        for d in (self._transports, self._tvol, self._tadded, self._vol_written):
+            d.clear()
+
+    def _cancel_verify(self) -> None:
+        for t in self._verify.values():
+            t.cancel()
+        self._verify.clear()
+
     def _take(self, path: str, ifaces: dict) -> None:
         if DEVICE in ifaces:
             self._dev.setdefault(path, {}).update(ifaces[DEVICE])
         if PLAYER in ifaces:
             self._player_update(path, ifaces[PLAYER], fresh=True)
         if TRANSPORT in ifaces:
-            self._transports[path] = str(ifaces[TRANSPORT].get("State", "idle"))
+            props = ifaces[TRANSPORT]
+            self._transports[path] = str(props.get("State", "idle"))
+            self._tadded[path] = self._clock()
+            self._vol_written.pop(path, None)
+            if props.get("Volume") is not None:
+                self._tvol[path] = int(props["Volume"])
+            else:
+                self._tvol.pop(path, None)
+
+    @staticmethod
+    def _track_id(t: dict) -> tuple:
+        return (t.get("Title") or None, t.get("Artist") or None, t.get("Album") or None, t.get("TrackNumber"))
 
     def _player_update(self, path: str, props: dict, fresh: bool = False) -> None:
+        """Merge MediaPlayer1 properties. Position is an anchor (position_s at updated_at): before anything else it is
+        advanced to now while the old status was "playing", so that every re-anchor keeps the same trajectory."""
+        now = self._clock()
         st = self._players.get(path)
         if st is None or fresh:
             st = self._players[path] = {"status": "stopped", "title": None, "artist": None, "album": None,
-                                        "duration_s": None, "position_s": 0.0, "updated_at": self._clock()}
+                                        "duration_s": None, "position_s": 0.0, "updated_at": now, "_track": None}
+        elif st["status"] == "playing":
+            st["position_s"] += max(0.0, now - st["updated_at"])
         if "Status" in props:
             st["status"] = str(props["Status"])
         if "Track" in props:
             t = props["Track"] or {}
+            ident = self._track_id(t)
             st["title"], st["artist"], st["album"] = (t.get("Title") or None, t.get("Artist") or None,
                                                       t.get("Album") or None)
             d = t.get("Duration")
             st["duration_s"] = d / 1000.0 if d else None
-            if "Position" not in props:
-                st["position_s"] = 0.0
+            if ident != st.get("_track") and "Position" not in props:
+                st["position_s"] = 0.0                  # a new track starts at 0; a late duration does not
+            st["_track"] = ident
         if "Position" in props:
             st["position_s"] = props["Position"] / 1000.0
-        st["updated_at"] = self._clock()
+        if st["duration_s"]:
+            st["position_s"] = min(st["position_s"], st["duration_s"])
+        st["updated_at"] = now
 
     def _on_event(self, kind: str, *a) -> None:
         try:
@@ -492,8 +541,12 @@ class BluetoothService:
                 self._pairing_devs.discard(path)
             if PLAYER in ifaces:
                 self._players.pop(path, None)
+                t = self._verify.pop(path, None)
+                if t:
+                    t.cancel()
             if TRANSPORT in ifaces:
-                self._transports.pop(path, None)
+                for d in (self._transports, self._tvol, self._tadded, self._vol_written):
+                    d.pop(path, None)
             if ADAPTER in ifaces and path == self._adapter:
                 self._lost.set()                        # adapter unplugged: set up again when it is back
         elif kind == "changed":
@@ -505,8 +558,11 @@ class BluetoothService:
                     self._spawn(self._paired(path))
             elif iface == PLAYER:
                 self._player_update(path, props)
-            elif iface == TRANSPORT and "State" in props:
-                self._transports[path] = str(props["State"])
+            elif iface == TRANSPORT:
+                if "State" in props:
+                    self._transports[path] = str(props["State"])
+                if props.get("Volume") is not None:
+                    self._transport_volume(path, int(props["Volume"]))
         self._notify()
 
     def _spawn(self, coro) -> None:
@@ -536,8 +592,17 @@ class BluetoothService:
         return sorted(out, key=lambda d: (d["name"].lower(), d["addr"]))
 
     def _active_player(self) -> Optional[tuple[str, dict]]:
-        items = sorted(self._players.items())
-        return next(((p, s) for p, s in items if s["status"] == "playing"), items[0] if items else None)
+        """The player to show and control: a playing one, else one of a connected device, else the most recently
+        updated (a phone that reconnects gets a new player path)."""
+        def rank(item):
+            path, st = item
+            dev = self._dev.get(path.rsplit("/", 1)[0], {})
+            return (st["status"] == "playing", bool(dev.get("Connected")), st["updated_at"], path)
+        return max(self._players.items(), key=rank, default=None)
+
+    @staticmethod
+    def _public(st: dict) -> dict:
+        return {k: v for k, v in st.items() if not k.startswith("_")}
 
     def snapshot(self) -> dict:
         devs = self.devices()
@@ -547,13 +612,16 @@ class BluetoothService:
                 "devices": devs,
                 "connected": any(d["connected"] for d in devs),
                 "playing": any(s == "active" for s in self._transports.values()),
-                "player": dict(ap[1]) if ap else None}
+                "player": self._public(ap[1]) if ap else None}
 
     def _notify(self) -> None:
         snap = self.snapshot()
-        if snap["player"]:
-            snap["player"].pop("updated_at")
-        key = json.dumps(snap, sort_keys=True)
+        p = snap["player"]
+        if p:
+            # while playing the anchor moves with the clock: what identifies the trajectory is the start time
+            ua = p.pop("updated_at")
+            p["position_s"] = round(p["position_s"] - (ua if p["status"] == "playing" else 0.0), 1)
+        key = json.dumps([snap, self.volume_transport()], sort_keys=True)
         if key == self._last_key:
             return
         self._last_key = key
@@ -562,6 +630,57 @@ class BluetoothService:
                 self._on_change()
             except Exception:
                 log.exception("bluetooth on_change failed")
+
+    # ---- absolute volume (MediaTransport1.Volume, 0..127)
+    def volume_transport(self) -> Optional[str]:
+        """The transport whose Volume we drive: the active one, else any that has a Volume."""
+        if not self._available:
+            return None
+        paths = sorted(self._tvol)
+        return next((p for p in paths if self._transports.get(p) == "active"), paths[0] if paths else None)
+
+    @property
+    def volume_supported(self) -> bool:
+        return self.volume_transport() is not None
+
+    def volume(self) -> Optional[int]:
+        p = self.volume_transport()
+        return self._tvol.get(p) if p else None
+
+    def _transport_volume(self, path: str, v: int) -> None:
+        """PropertiesChanged Volume. Forward only what the phone did: not repeats, not the echo of our own write,
+        not the phone's first report right after the transport appeared."""
+        now = self._clock()
+        old = self._tvol.get(path)
+        self._tvol[path] = v
+        written = self._vol_written.get(path)
+        if v == old or (written and written[0] == v and now - written[1] < VOLUME_ECHO_S):
+            return
+        if now - self._tadded.get(path, -1e9) < VOLUME_SETTLE_S:
+            return
+        if self.on_volume and path == self.volume_transport():
+            try:
+                self.on_volume(v)
+            except Exception:
+                log.exception("bluetooth on_volume failed")
+
+    async def set_volume(self, v: int) -> bool:
+        """Tell the phone its volume (0..127). False when there is no volume-capable transport or BlueZ refuses."""
+        path = self.volume_transport()
+        if path is None:
+            return False
+        v = max(0, min(VOLUME_MAX, int(v)))
+        if self._tvol.get(path) == v:
+            return True
+        self._vol_written[path] = (v, self._clock())
+        try:
+            await self._bus.set_property(path, TRANSPORT, "Volume", v, "q")
+        except Exception as e:
+            self._vol_written.pop(path, None)
+            log.warning("bluetooth volume write failed: %s", e)
+            return False
+        self._tvol[path] = v
+        return True
 
     # ---- pairing window
     async def pair_start(self, seconds: Optional[float] = None) -> Optional[float]:
@@ -665,12 +784,39 @@ class BluetoothService:
         ap = self._active_player()
         if not self._available or ap is None:
             return False
+        path = ap[0]
         try:
-            await self._bus.call(ap[0], PLAYER, method)
-            return True
+            await self._bus.call(path, PLAYER, method)
         except Exception as e:
             log.warning("bluetooth player %s failed: %s", method, e)
             return False
+        want = {"Play": "playing", "Pause": "paused"}.get(method)
+        if want:
+            if path in self._players and self._players[path]["status"] != want:
+                self._player_update(path, {"Status": want})        # the phone accepted: show it now, BlueZ confirms
+                self._notify()
+            old = self._verify.pop(path, None)
+            if old:
+                old.cancel()
+            self._verify[path] = asyncio.ensure_future(self._verify_status(path, want))
+        return True
+
+    async def _verify_status(self, path: str, want: str) -> None:
+        """A phone may accept Play/Pause and never signal: look at the real Status once, a little later."""
+        try:
+            await asyncio.sleep(self.verify_s)
+            real = await self._bus.get_property(path, PLAYER, "Status")
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            return
+        finally:
+            if self._verify.get(path) is asyncio.current_task():
+                self._verify.pop(path, None)
+        st = self._players.get(path)
+        if real and st is not None and str(real) != st["status"]:
+            self._player_update(path, {"Status": str(real)})
+            self._notify()
 
     async def play(self) -> bool:
         return await self._player_call("Play")
@@ -744,8 +890,34 @@ class MockBluetooth:
         self._playing = False
         self._status = "stopped"
         self._pos, self._t0 = 0.0, clock()
+        self.on_volume: Optional[Callable[[int], None]] = None
+        self._vol = 64                                  # the fake phone's volume (0..127)
+        self.volume_writes: list[int] = []
 
     until = property(lambda self: self._until)
+
+    @property
+    def volume_supported(self) -> bool:
+        return any(d["connected"] for d in self._devs.values())
+
+    def volume(self):
+        return self._vol if self.volume_supported else None
+
+    def volume_transport(self):
+        return "/mock/fd0" if self.volume_supported else None
+
+    async def set_volume(self, v):
+        if not self.volume_supported:
+            return False
+        self._vol = max(0, min(VOLUME_MAX, int(v)))
+        self.volume_writes.append(self._vol)
+        return True
+
+    def simulate_phone_volume(self, v):
+        """The user moves the slider on the phone."""
+        self._vol = int(v)
+        if self.on_volume:
+            self.on_volume(self._vol)
 
     def _fire(self):
         if self._on_change:
