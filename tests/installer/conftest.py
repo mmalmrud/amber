@@ -242,3 +242,10 @@ def env(tmp_path, monkeypatch):
 
     return SimpleNamespace(make=make, runner=runner, settings=settings, gen=gen, root=root, repo=repo,
                            data=data, fetches=fetches, tmp=tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def _no_live_backend(monkeypatch):
+    """The installer asks the running backend for its version: tests never talk to a real one."""
+    from amber.installer import finish
+    monkeypatch.setattr(finish, "running_backend_version", lambda *a, **k: None)

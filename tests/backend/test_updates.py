@@ -149,9 +149,10 @@ async def test_unit_finishing_fine_without_a_restart_goes_idle():
     fake.git["count"] = (0, "1\n")
     await svc.check()
     await svc.apply()
+    fake.git["count"] = (0, "0\n")                                    # the pull happened
     for _ in range(20):
         await asyncio.sleep(0)
-    assert svc.state()["status"] == "idle" and svc.state()["behind"] == 0
+    assert svc.state()["status"] == "up_to_date" and svc.state()["behind"] == 0
     await svc.stop()
 
 
@@ -169,6 +170,7 @@ async def test_stale_finished_state_of_an_earlier_run_is_not_success():
             if len(polls) <= 3:
                 return 0, "ActiveState=inactive\nResult=success\nExecMainStatus=0\nInvocationID=inv0\n"
             fake.unit[:] = ["inactive", "success", "0"]
+            fake.git["count"] = (0, "0\n")
             return 0, "ActiveState=inactive\nResult=success\nExecMainStatus=0\nInvocationID=inv1\n"
         return await real(*args, **kw)
     svc._run = run
@@ -178,7 +180,7 @@ async def test_stale_finished_state_of_an_earlier_run_is_not_success():
     assert svc.state()["status"] == "applying"
     for _ in range(30):
         await asyncio.sleep(0)
-    assert svc.state()["status"] == "idle" and len(polls) > 3
+    assert svc.state()["status"] == "up_to_date" and len(polls) > 3
     await svc.stop()
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import time
+import urllib.request
 from pathlib import Path
 
 from . import aloop
@@ -36,11 +37,29 @@ def git_rev(ctx: Context) -> str:
     return r.out.strip() if r.rc == 0 and r.out.strip() else "unknown"
 
 
+def running_backend_version(url: str = "http://127.0.0.1:8080/api/state", timeout: float = 3.0) -> str | None:
+    """The `version` (short git sha) the running backend loaded at its start; None when it is unreachable."""
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            v = json.load(r).get("version")
+        return v if isinstance(v, str) and v else None
+    except Exception:
+        return None
+
+
 def backend_restart_reasons(ctx: Context) -> list[str]:
-    """Why the running backend (which imported the old code and settings) must be restarted."""
+    """Why the running backend (which imported the old code and settings) must be restarted.
+
+    The recorded install rev says what the last installer run saw; the running backend's own version says what it actually
+    loaded. Either differing from HEAD means stale code, so the update never ends with a backend that still runs old files."""
     reasons = []
-    if read_state(ctx).get("rev") != git_rev(ctx):
+    rev = git_rev(ctx)
+    if read_state(ctx).get("rev") != rev:
         reasons.append("new version")
+    else:
+        running = running_backend_version()
+        if running and running != "dev" and rev != "unknown" and not rev.startswith(running):
+            reasons.append("running backend is stale")
     if ctx.requirements_changed:
         reasons.append("requirements reinstalled")
     if ctx.settings_migrated:

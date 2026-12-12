@@ -31,6 +31,7 @@ FIRST_CHECK_S = 300.0              # auto update: first check this long after st
 CHECK_EVERY_S = 86400.0            # ... then daily
 TICK_S = 60.0                      # how often the auto loop looks at the clock / at playback
 START_TIMEOUT_S = 60.0             # the unit must have started (new InvocationID or seen running) within this
+SETTLE_S = 6.0                     # inactive and never seen running this long: judge by whether HEAD moved
 WATCH_S = 3.0                      # while applying: how often the unit is polled
 JOURNAL_HINT = "journalctl -u amber-update.service"
 
@@ -82,6 +83,7 @@ class UpdateService:
         self._next_check: float | None = None
         self._watch: asyncio.Task | None = None
         self._inv_before = ""
+        self._head_before: str | None = None
         self._unit_failed = False                   # the failed status comes from the unit (kept across backend restarts)
 
     # ------------------------------------------------------------ state
@@ -150,6 +152,7 @@ class UpdateService:
             raise UpdateError("an update is already being installed")
         if self.st["status"] != "available":
             raise UpdateError("no update available: run CHECK FOR UPDATES first")
+        self._head_before = await self._head()
         self._inv_before = (await self._unit())["inv"]          # a finished earlier run keeps Result=success: tell runs apart
         rc, out = await self._run("systemctl", "start", "--no-block", UNIT, timeout=SYSTEMCTL_TIMEOUT_S)
         if rc != 0:
@@ -175,24 +178,52 @@ class UpdateService:
         code = f", exit {u['code']}" if u["code"] not in ("", "0") else ""
         return f"the update failed ({u['result'] or 'error'}{code}); see: {JOURNAL_HINT}"
 
+    async def _head(self) -> str | None:
+        rc, out = await self._git("log", "-1", "--format=%h", "HEAD")
+        return out.strip() if rc == 0 and out.strip() else None
+
+    async def _finished_ok(self) -> None:
+        """The unit ended fine: re-read the checkout (current/available/behind) so the panel shows the new version."""
+        try:
+            res = await self._check()
+        except Exception as e:
+            res = {"error": str(e)}
+        if res.get("error"):                                  # e.g. offline right after the pull: show at least HEAD
+            keep = {k: v for k, v in res.items() if k in ("current", "current_date")}
+            head = None if keep else await self._head()
+            if head:
+                keep = {"current": head}
+            self._set(status="up_to_date", error=None, available=None, behind=0, **keep)
+        else:
+            self._set(status="available" if res["behind"] else "up_to_date", error=None, last_checked=self.wall(), **res)
+        log.warning("update finished (now %s)", self.st["current"])
+
     async def _watch_unit(self) -> None:
-        """Poll the unit until it has finished. Normally the installer restarts the backend before this sees the end."""
-        misses, started, t0 = 0, False, self.wall()
+        """Poll the unit until it has finished. Normally the installer restarts the backend before this sees the end.
+
+        A oneshot without RemainAfterExit is unloaded as soon as it succeeds, and an unloaded unit reports no InvocationID, so
+        a run that starts and ends between two polls looks exactly like "never started". Finished is therefore decided by
+        any of: the unit was seen running, InvocationID changed, or (after SETTLE_S of inactive) HEAD moved since the apply.
+        A failed unit stays loaded, so failure is always visible."""
+        misses, started, t0, quiet = 0, False, self.wall(), None
         while self.st["status"] == "applying":
             await self._sleep(self.watch_s)
             u = await self._unit()
             running = u["active"] in ("activating", "active", "deactivating")
             started = started or running or bool(u["inv"] and u["inv"] != self._inv_before)
             if running:
-                misses = 0
-            elif not started:                       # still the previous run's state: wait for the new one
-                if self.wall() - t0 >= START_TIMEOUT_S:
-                    self._set(status="failed", error=f"{UNIT} did not start; see: {JOURNAL_HINT}")
-            elif u["active"] == "failed" or u["result"] not in ("", "success"):
+                misses, quiet = 0, None
+            elif u["active"] == "failed" or (started and u["result"] not in ("", "success")):
                 self._unit_failed = True
                 self._set(status="failed", error=self._failure(u))
             elif u["active"] == "inactive":
-                self._set(status="idle", error=None, available=None, behind=0)      # finished fine (new code runs after the restart)
+                quiet = self.wall() if quiet is None else quiet
+                if started:
+                    await self._finished_ok()
+                elif self.wall() - quiet >= SETTLE_S and (await self._head()) != self._head_before:
+                    await self._finished_ok()           # ran and was unloaded between two polls
+                elif self.wall() - t0 >= START_TIMEOUT_S:
+                    self._set(status="failed", error=f"{UNIT} did not start; see: {JOURNAL_HINT}")
             else:
                 misses += 1
                 if misses >= 3:
