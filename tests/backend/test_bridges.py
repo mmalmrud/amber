@@ -239,3 +239,48 @@ async def test_a_bridge_that_keeps_underrunning_is_restarted(cfg, mgr):
     mgr.systemd.xrun_count = 3                          # three within a minute: the resampler's rate adjust has run away
     await mgr.poll()
     assert ("restart", unit) in mgr.systemd.calls and mgr.started[CODEC] == 5115.0
+
+
+async def test_underrun_restarts_back_off_and_a_quiet_spell_resets_them(cfg, mgr):
+    await mgr.sync(P(cfg), {CODEC, DAC})
+    unit = unit_name("usb-08bb-2902-usb1-1-2")
+    t = {"now": 5100.0}
+    mgr.wall = lambda: t["now"]
+
+    async def burst():                                  # a burst of three underruns inside a minute, then a poll that sees it
+        mgr.systemd.xrun_count = 0                      # (a restarted unit's journal starts from zero)
+        await mgr.poll()
+        t["now"] += 5.0
+        mgr.systemd.xrun_count = 3
+        await mgr.poll()
+
+    def restarts():
+        return mgr.systemd.calls.count(("restart", unit))
+
+    mgr.started[CODEC] = 0.0
+    await burst()
+    assert restarts() == 1                              # first burst: restart
+    t["now"] += 40.0                                    # past the start-up grace
+    await burst()
+    assert restarts() == 1                              # second burst 45 s later: the backoff (60 s) holds it back
+    t["now"] += 40.0
+    await burst()
+    assert restarts() == 2                              # allowed again, the next wait is 120 s
+    assert mgr.xrun_restart_wait(CODEC) > 100
+    t["now"] += 700.0                                   # quiet for more than XRUN_QUIET_S
+    assert mgr.xrun_restart_wait(CODEC) <= 0
+    await burst()
+    assert restarts() == 3
+    assert mgr._xr_restarts[CODEC][1] == 1              # the count started over
+
+
+async def test_underruns_in_the_start_up_grace_never_restart(cfg, mgr):
+    await mgr.sync(P(cfg), {CODEC, DAC})
+    t = {"now": 5100.0}
+    mgr.wall = lambda: t["now"]
+    mgr.started[CODEC] = mgr.started[DAC] = 5100.0
+    await mgr.poll()
+    t["now"] += 10.0
+    mgr.systemd.xrun_count = 5
+    await mgr.poll()
+    assert not any(c[0] == "restart" for c in mgr.systemd.calls)

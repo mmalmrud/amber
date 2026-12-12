@@ -19,6 +19,10 @@ ExecStart=/bin/sh -c 'arecord -q -D ${AMBER_BRIDGE_CAPTURE} -t raw -f ${AMBER_BR
 Restart=on-failure
 RestartSec=2
 StartLimitIntervalSec=0
+# Real-time FIFO: with only Nice=-10 the bridge (a 23 ms chunk, ~1000 frames of slack) underran about once a minute even idle (the HDMI one;
+# 6 in 10 min), each restart for it underran again; as SCHED_FIFO it had 1 in 9 quiet minutes (docs/HANDOVER.md).
+CPUSchedulingPolicy=fifo
+CPUSchedulingPriority=40
 Nice=-10
 LimitRTPRIO=95
 LimitMEMLOCK=infinity
