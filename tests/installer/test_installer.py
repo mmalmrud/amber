@@ -565,3 +565,28 @@ def test_quiet_boot_cmdline_and_no_splash(env, capsys):
 def test_chromium_launch_has_black_background_flag():
     sh = (REAL_REPO / "system/home/.config/amber/chromium.sh").read_text()
     assert "--default-background-color=ff000000" in sh
+
+
+def test_bootrec_is_an_opt_in_one_shot(env, capsys, tmp_path):
+    """The boot recorder started from the sway config does nothing without the flag file, and consumes the flag when present."""
+    import subprocess
+    run(env.make(), capsys)
+    sway = (env.root / "home/pi/.config/sway/config").read_text()
+    assert "/home/pi/.config/amber/bootrec.sh" in sway
+    script = env.root / "home/pi/.config/amber/bootrec.sh"
+    assert script.stat().st_mode & 0o111 and "{{" not in script.read_text()
+    data = env.repo / "data"
+    data.mkdir(exist_ok=True)
+    shim = tmp_path / "bin"
+    shim.mkdir()
+    (shim / "grim").write_text("#!/bin/sh\nexit 1\n")          # no compositor here: a grim that always fails
+    (shim / "grim").chmod(0o755)
+    penv = {"PATH": f"{shim}:/usr/bin:/bin"}
+    subprocess.run(["sh", str(script)], env=penv, timeout=10, check=True)
+    assert not (data / "bootrec").exists()                       # no flag: no recording
+    flag = data / "bootrec.flag"
+    flag.write_text("")
+    short = tmp_path / "bootrec.sh"
+    short.write_text(script.read_text().replace("+ 45", "+ 1"))  # one second instead of 45
+    subprocess.run(["sh", str(short)], env=penv, timeout=20, check=True)
+    assert not flag.exists() and len(list((data / "bootrec").iterdir())) == 1

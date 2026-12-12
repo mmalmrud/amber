@@ -499,6 +499,23 @@ changes under the same route (browse folders and searches, wizards, scans) do no
   leaves a black panel (one sleeper process per respawn, harmless). The Spotify sign-in window is not affected (its app_id differs). While sway has a socket but
   swaymsg fails or hangs, every touch (`activity()` forces a display retry) runs one swaymsg (5 s timeout).
 
+White frame still seen after the opacity fix: investigation on the Pi (the panel in the session; frames from `grim` every 45-120 ms, the shell window restarted with
+`pkill -f 'chromium.*--app=http://127.0.0.1:8080/'`, also with dropped page cache and four busy loops to imitate boot load, plus a headless sway for the sway start):
+- The shell window path showed no white frame in any captured run (output black until the window shows). Runs that captured the UI appearing (e.g. a restart whose reveal was logged at 18:32:01.664, UI in the frame at 18:32:01.707) show the amber UI as the first visible frame; the tiled probe runs only show black.
+  `output * power on` and re-asserting `output HDMI-A-1 mode 960x544` do not toggle the HDMI encoder (ftrace of `vc4_hdmi_encoder_post_crtc_{disable,enable}`: no events;
+  `power off` then `on` does), so the backend's `display True` at boot (about 2 s after sway) cannot resync the panel. Sway's own empty output and `swaybg` are black.
+- Where white does exist: Chromium's unpainted surface is light (about #eee) and is shown for one frame when a window is resized right after it maps (reproduced
+  with a floating, resized probe window: 3 of 8 runs caught it, with or without the `opacity 0` rule: `for_window` commands run after the first frame, so they cannot hide it).
+  `--force-dark-mode` turned that frame dark grey (about #393939) in the same probe. The tiled shell window never showed it in 28 runs; it is a lead, not a proven cause.
+- squeekboard (started by the sway config) draws its keyboard for one frame when it starts (seen after a restart of it).
+- Not observable from here: firmware, kernel console (the login text on tty1 until about 2 s before sway) and sway's first modeset (HDMI resync, panel behaviour). A flash that
+  is on the panel but absent from the recorded frames is one of those.
+- To settle it on a real boot: `touch ~/amber/data/bootrec.flag` and reboot. `bootrec.sh` (started from the sway config, a no-op without the flag) saves
+  about 8 frames/s for 45 s from the start of sway into `~/amber/data/bootrec/<date>/` (240x136 ppm, file names are epoch seconds with milliseconds, e.g. `1765527000.123.ppm`; line them up with
+  `journalctl -b -o short-precise`) and removes the flag (the capture itself adds some load to the boot it measures). Look at the frames around the "shell window revealed" line:
+  `for f in *.ppm; do echo $f $(magick $f -format '%[fx:mean]' info:); done`. A white frame in the list means software (the frame then shows which surface);
+  none means the flash is before sway or in the panel.
+
 Watched-reboot checklist (white flash and boot):
 1. Before rebooting, on the Pi in the session: `swaymsg '[app_id="^chrome-127\.0\.0\.1__-"] opacity 0'`, `grim /tmp/a.png` (black), then `opacity 1` and `grim` (UI). Proves opacity works.
 2. Reboot and film the panel (phone, slow motion). Note the phase of any flash: firmware/kernel (0-4 s: 640x480 simplefb, then vc4 modeset to 960x544), sway start (about 12 s: HDMI resync), or Chromium (about 17 s).
