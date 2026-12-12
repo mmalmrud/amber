@@ -15,6 +15,9 @@ import { createQueue } from './screens/queue.js';
 import { createBluetooth } from './screens/bluetooth.js';
 import { attachBars } from './scrollbar.js';
 
+// A long touch must never open Chromium's context menu (kiosk panel): block it everywhere, before any other handler.
+window.addEventListener('contextmenu', e => e.preventDefault(), true);
+
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const TABS = ['now', 'src', 'dsp', 'sys'];
