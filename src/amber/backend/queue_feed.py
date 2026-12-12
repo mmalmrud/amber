@@ -64,6 +64,9 @@ class QueueFeeder:
         self._recent[key] = self._clock()
         return True
 
+    def unmark(self, key: str) -> None:
+        self._recent.pop(key, None)
+
     def submit(self, uris: list[str], key: str, use_web: bool = True) -> bool:
         """Queue `uris` behind whatever is pending. False: a repeated tap on `key`, nothing added."""
         if self.duplicate(key):

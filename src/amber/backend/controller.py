@@ -1880,8 +1880,11 @@ class Controller:
                 return out
             try:
                 _, reauth = await self._queue_one(uris[0], True)
-            except RateLimited:
-                raise CommandError("SPOTIFY IS BUSY: TRY AGAIN IN A MOMENT")
+            except BaseException as e:
+                feed.unmark(uri)                     # a failed add may be tapped again at once
+                if isinstance(e, RateLimited):
+                    raise CommandError("SPOTIFY IS BUSY: TRY AGAIN IN A MOMENT") from e
+                raise
             if reauth:
                 out["needs_reauth"] = True
             return out
