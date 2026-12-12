@@ -167,6 +167,30 @@ async def test_undo_restores_the_previous_correction(ctrl):
         await cmd(c, "rc.undo")
 
 
+async def test_undo_of_a_first_apply_restores_the_enabled_setting_as_it_was(ctrl):
+    c = ctrl
+    assert "enabled" not in c._user.get("room_correction", {})                  # default (true): the key is absent
+    await run_to_result(c)
+    await cmd(c, "rc.apply")
+    await cmd(c, "rc.undo")
+    assert "enabled" not in c._user.get("room_correction", {}) and c.cfg["room_correction"]["enabled"] is True
+    await c.set_setting("room_correction.enabled", False)                       # an explicit override comes back as it was
+    await run_to_result(c)
+    await cmd(c, "rc.apply")
+    assert c.cfg["room_correction"]["enabled"] is True
+    await cmd(c, "rc.undo")
+    assert c._user["room_correction"]["enabled"] is False
+
+
+async def test_apply_refuses_a_result_with_nothing_to_correct(ctrl):
+    c = ctrl
+    await run_to_result(c)
+    c.roomcorr.result["bands"], c.roomcorr.result["preamp_db"], c.roomcorr.result["filters"] = [], 0.0, []
+    with pytest.raises(CommandError, match="NOTHING TO CORRECT"):
+        await cmd(c, "rc.apply")
+    assert rc.read_active("sub_off") is None and not rc.prev_file("sub_off").exists() and c.roomcorr.step == "result"
+
+
 async def test_disable_turns_the_correction_off_but_keeps_the_file(ctrl):
     c = ctrl
     await run_to_result(c)

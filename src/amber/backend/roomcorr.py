@@ -787,6 +787,8 @@ class RoomCorrection:
         issues = rcmath.guard_issues(bands, pre, min_hz=float(rc["min_hz"]), max_hz=float(rc["max_hz"]), max_boost_db=float(rc["max_boost_db"]))
         if issues:
             raise RcError("GUARD RAIL: " + issues[0])
+        if not bands and pre > -0.05:
+            raise RcError("NOTHING TO CORRECT: WITHIN TOLERANCE OF THE TARGET")
         prev = read_active(mode)
         self._lm = float(r["level_match_db"])
         meta = {"created": int(self.wall()), "bands": len(bands), "limit_hz": r["limit_hz"], "target": r["target_name"], "positions": r["positions"],
@@ -816,7 +818,9 @@ class RoomCorrection:
             raise RcError("NOTHING TO UNDO")
         await asyncio.to_thread(self._restore, mode, slot["prev"])
         self._invalidate()
-        await self.host.set_setting("room_correction.enabled", bool(slot.get("prev_enabled")) and slot["prev"] is not None)
+        # back to the setting as it was before APPLY (the effective value is recorded; a value equal to the default drops the
+        # override from settings.json, so a first-ever APPLY leaves no `enabled` key behind after UNDO)
+        await self.host.set_setting("room_correction.enabled", bool(slot.get("prev_enabled", True)))
         await self.host.set_override(None)
         self.step = "idle"
         self._reset_session()

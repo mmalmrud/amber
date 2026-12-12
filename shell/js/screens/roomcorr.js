@@ -140,14 +140,17 @@ export function createRoom(ctx, route) {
     if (!res) return h('div', { class: 'center' }, 'NO RESULT');
     const bad = res.issues?.length > 0;
     const notes = [...(r.warnings || [])];
+    const none = !res.bands.length && !((res.preamp_db || 0) < -0.05);          // nothing to correct: no PEQ band, no preamp cut
     const right = h('div', { class: 'stack rcbtns' },
-      button(items, 'APPLY', call('rc.apply'), { cls: 'on', id: 'apply', disabled: bad }),
-      (() => { const b = button(items, 'A/B BYPASS', call('rc.preview', {}), { id: 'ab', cls: r.preview === 'off' ? 'on' : '' }); return b; })(),
+      none ? null : button(items, 'APPLY', call('rc.apply'), { cls: 'on', id: 'apply', disabled: bad }),
+      none ? null : button(items, 'A/B BYPASS', call('rc.preview', {}), { id: 'ab', cls: r.preview === 'off' ? 'on' : '' }),
       button(items, 'DISCARD', call('rc.discard'), { id: 'discard' }),
       button(items, 'REDO', call('rc.start'), { id: 'redo' }),
       ...(res.outliers || []).map(p => button(items, `REDO POSITION ${p}`, call('rc.measure', { position: p }), { id: 'redo-' + p })));
     return h('div', { class: 'cols rcres' }, h('div', {}, graph(res),
       h('div', { class: 'note', 'data-role': 'caption' }, `BEFORE (DASHED) / AFTER · ${res.positions} POSITIONS · ${bassOnly(res.limit_hz)} · ${res.bands.length} BANDS · ${r.preview === 'on' ? 'LISTENING: CORRECTED' : 'LISTENING: BYPASSED'}${Math.abs(res.level_match_db || 0) >= 0.1 ? ` · A/B LEVEL-MATCHED (${res.level_match_db} DB)` : ''}`),
+      none ? h('div', { class: 'rcbig', 'data-role': 'nothing' }, 'NOTHING TO CORRECT') : null,
+      none ? h('div', { class: 'note', 'data-role': 'nothing-note' }, 'THE MEASUREMENT IS WITHIN TOLERANCE OF THE TARGET') : null,
       bad ? h('div', { class: 'note bad' }, up(res.issues[0])) : null,
       notes.length ? h('div', { class: 'note bad', 'data-role': 'warn' }, up(notes.slice(0, 2).join(' · '))) : null), right);
   }
