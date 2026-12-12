@@ -1,7 +1,8 @@
 @font-face{font-family:VT323;src:url(../fonts/VT323-Regular.ttf) format("truetype");font-display:block}
 :root{--a:#FFB000;--d:#B87800;--b:#5C3D00;--glow-a:.45;--scan-a:.15;--mask:0;--dimmask:0}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:#000;overflow:hidden;user-select:none;-webkit-user-select:none;cursor:default}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:default}
+img,canvas{-webkit-user-drag:none;user-drag:none;-webkit-touch-callout:none}
 #stage{position:absolute;left:0;top:0;width:960px;height:544px;transform-origin:0 0}
 #app{position:relative;width:960px;height:544px;overflow:hidden;background:#000;color:var(--a);
   font:26px/1.1 VT323,monospace;text-shadow:0 0 6px rgba(255,176,0,var(--glow-a))}

@@ -345,3 +345,17 @@ def test_new_folder_and_new_search_start_at_the_top(page):
     page.wait_for_timeout(300)
     assert page.evaluate("document.querySelector('.blist').scrollTop") == 0
     assert page.errors == []
+
+
+def test_contextmenu_is_blocked_and_long_press_still_opens_the_sheet(page):
+    assert page.evaluate("document.body.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true})) === false")
+    assert page.evaluate("getComputedStyle(document.body).userSelect") == "none"
+    open_chill(page)
+    box = page.locator(".brow.br-t").nth(2).bounding_box()
+    page.mouse.move(box["x"] + 200, box["y"] + 30)
+    page.mouse.down()
+    page.wait_for_timeout(650)
+    assert page.evaluate("document.querySelector('.brow.br-t').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true})) === false")
+    page.mouse.up()
+    page.wait_for_selector(".sheet")
+    assert page.errors == []

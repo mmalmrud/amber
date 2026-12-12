@@ -457,7 +457,7 @@ changes under the same route (browse folders and searches, wizards, scans) do no
 ## Chromium windows and keyboard
 
 - One Chromium browser process, one profile (`data/chromium-profile`): `~/.config/amber/chromium.sh` (installed from
-  `system/home/.config/amber/`) adds the profile and the Wayland/IME flags; it is used by `shell.sh` (the UI window) and by the backend (the Spotify
+  `system/home/.config/amber/`) adds the profile and the Wayland/IME flags, plus `--disable-features=TouchDragAndContextMenu` (no touch long-press menu or drag; the feature exists in Chrome 159, not yet confirmed on the Pi's Chromium); it is used by `shell.sh` (the UI window) and by the backend (the Spotify
   sign-in window, `Desktop.open_login`). The Chromium web player, its extension (`shell/extension`), the mobile user agent, `app.launch`,
   `POST /api/cmd` and `GET /api/apps/*` were removed in S5 (settings migration `m0002` drops `apps.user_agent`, `apps.extension_id`, `apps.spotify.*`,
   `apps.youtube.*`); YouTube uses mpv, not a Chromium window (see "YouTube (yt-dlp + mpv)").
@@ -466,6 +466,7 @@ changes under the same route (browse folders and searches, wizards, scans) do no
   `swaymsg exec chromium.sh --app=<url>`, poll up to 15 s, then the same. `app.home` focuses the shell (workspace 1). Sway fullscreen is not used
   (it hides the layer-shell keyboard); one tiled borderless window per workspace fills the output, shell on 1, sign-in window on 2.
   SWAYSOCK is found in `/run/user/<uid>/sway-ipc.*.sock`. Every lookup logs the matching windows and all app_ids (`journalctl -u amber-backend`).
+- Long touch: the shell blocks `contextmenu` in a capture listener on `window` (main.js) and sets `user-select:none` (text fields excepted), `-webkit-touch-callout:none` and `-webkit-user-drag:none` on images and canvases (base.css); the long-press action sheets use pointer events and are unaffected.
 - Keyboard: `squeekboard` is started by the sway config. Chromium runs with `--enable-wayland-ime --wayland-text-input-version=3` (`chromium.sh`), so a
   focused text field shows the keyboard by itself and blur hides it. `osk.show|hide|toggle` (WebSocket commands) call `busctl --user call sm.puri.OSK0
   /sm/puri/OSK0 sm.puri.OSK0 SetVisible b true|false` (toggle reads the `Visible` property first), with `XDG_RUNTIME_DIR` / `DBUS_SESSION_BUS_ADDRESS` of the
