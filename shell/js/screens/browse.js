@@ -126,7 +126,7 @@ export function createBrowse(ctx) {
     if (f === cur) renderBody();
     try {
       const p = await ctx.cmd('browse.open', { path: f.path, offset: append ? f.next : 0 });
-      if (!append) { f.items = []; f.header = p.header || null; f.sections = p.sections || null; f.title = p.title; }
+      if (!append) { f.items = []; f.header = p.header || null; f.sections = p.sections || null; f.title = p.title; f.view = p.view || null; f.addPath = p.add_path || null; f.picker = !!p.picker; }
       f.items.push(...(p.items || []));
       f.next = p.next_offset ?? null; f.unavailable = p.unavailable || [];
       f.loaded = true;
@@ -207,17 +207,12 @@ export function createBrowse(ctx) {
     return el;
   }
 
-  // one 72 px list row
-  function rowEl(item, f, index) {
-    const act = () => (item.browsable ? open(item) : item.unplayable ? say('NOT PLAYABLE') : openSheet(item, f, index));
-    const el = h('div', { class: 'brow' + (item.browsable ? ' br-b' : ' br-t') + (item.unplayable ? ' dim' : ''), role: 'button', 'data-uri': item.uri },
-      cover(item.image, 56),
-      h('div', { class: 'tx' }, h('div', { class: 'nm' }, item.name || ' '), h('div', { class: 'sb d' }, item.subtitle || ' ')),
-      h('div', { class: 'rt d' }, item.browsable ? '>' : item.duration_ms ? mmss(item.duration_ms / 1000) : ''));
+  // Tap = act; a long press (500 ms) opens the action sheet of a playable item. Shared by list rows and tiles.
+  function bindPress(el, item, f, index, act, canSheet = item.playable) {
     let timer = 0, longed = false, sx = 0, sy = 0;
     el.addEventListener('pointerdown', e => {
       longed = false; sx = e.clientX; sy = e.clientY;
-      if (!item.playable) return;
+      if (!canSheet) return;
       timer = setTimeout(() => { longed = true; if (f === cur) openSheet(item, f, index); }, LONG_MS);
     });
     const cancel = () => clearTimeout(timer);
@@ -225,6 +220,66 @@ export function createBrowse(ctx) {
     el.addEventListener('pointerup', cancel); el.addEventListener('pointercancel', cancel); el.addEventListener('pointerleave', cancel);
     el.addEventListener('click', () => { if (longed) { longed = false; return; } if (f.kind === 'search') remember(f.q); act(); });
     el.addEventListener('contextmenu', e => e.preventDefault());
+  }
+
+  // one 72 px list row
+  function rowEl(item, f, index) {
+    const act = () => (item.browsable ? open(item) : item.unplayable ? say('NOT PLAYABLE') : openSheet(item, f, index));
+    const el = h('div', { class: 'brow' + (item.browsable ? ' br-b' : ' br-t') + (item.unplayable ? ' dim' : ''), role: 'button', 'data-uri': item.uri },
+      cover(item.image, 56),
+      h('div', { class: 'tx' }, h('div', { class: 'nm' }, item.name || ' '), h('div', { class: 'sb d' }, item.subtitle || ' ')),
+      h('div', { class: 'rt d' }, item.browsable ? '>' : item.duration_ms ? mmss(item.duration_ms / 1000) : ''));
+    bindPress(el, item, f, index, act);
+    focusItems.push({ el, kind: 'press', activate: act, uri: item.uri });
+    return el;
+  }
+
+  // ---- favourite playlists: tiles (library PLAYLISTS) and the ADD picker (check rows)
+  const favMeta = it => ({ name: it.name, subtitle: it.subtitle, image: it.image });
+  function favChanged() {                         // pages that list favourites reload when we come back to them
+    for (const f of stack) if (f.kind === 'page' && (f.path === 'spotify:playlists' || f.path === 'spotify:home')) f.loaded = false;
+  }
+  async function setFav(item, on) {
+    try {
+      await ctx.cmd('browse.favourite', { uri: item.uri, on, ...favMeta(item) });
+      favChanged();
+      return true;
+    } catch (e) { say('ERR ' + String(e.message || e).slice(0, 50)); return false; }
+  }
+  function tileEl(item, f, index) {
+    const act = () => open(item);
+    const el = h('div', { class: 'tile', role: 'button', 'data-uri': item.uri },
+      cover(item.image, 144), h('div', { class: 'tn' }, item.name || ' '));
+    bindPress(el, item, f, index, act, true);
+    focusItems.push({ el, kind: 'press', activate: act, uri: item.uri });
+    return el;
+  }
+  function addTile(f) {
+    const act = () => open({ uri: f.addPath, name: 'ADD PLAYLISTS' });
+    const el = h('div', { class: 'tile add', role: 'button', 'data-act': 'add', onclick: act }, h('div', { class: 'tplus' }, '+'), h('div', { class: 'tn' }, 'ADD'));
+    focusItems.push({ el, kind: 'press', activate: act });
+    return el;
+  }
+  function tilesBody(f, kids) {
+    const n = f.items.length, wait = f.rev && f.next != null && !f.error;
+    const cells = [];
+    if (f.addPath) cells.push(addTile(f));
+    if (!wait) f.items.forEach((it, i) => { const k = f.rev ? n - 1 - i : i; cells.push(tileEl(f.items[k], f, k)); });
+    kids.push(h('div', { class: 'tgrid' }, cells));
+    if (wait && !f.loading) kids.push(note('LOADING...', 'd'));
+    if (f.loaded && !n && !f.error && !f.loading) kids.push(note('NO FAVOURITE PLAYLISTS YET: TAP + TO CHOOSE SOME', 'd'));
+  }
+  function pickerRow(item, f, index) {
+    const chk = h('span', { class: 'chk' + (item.favourite ? ' on' : '') });
+    const act = async () => {
+      const on = !item.favourite;
+      item.favourite = on; chk.classList.toggle('on', on);
+      if (!(await setFav(item, on))) { item.favourite = !on; chk.classList.toggle('on', !on); }
+    };
+    const el = h('div', { class: 'brow pick br-t', role: 'button', 'data-uri': item.uri, 'aria-checked': String(!!item.favourite), onclick: act },
+      cover(item.image, 56),
+      h('div', { class: 'tx' }, h('div', { class: 'nm' }, item.name || ' '), h('div', { class: 'sb d' }, item.subtitle || ' ')),
+      h('div', { class: 'rt' }, chk));
     focusItems.push({ el, kind: 'press', activate: act, uri: item.uri });
     return el;
   }
@@ -289,11 +344,13 @@ export function createBrowse(ctx) {
       if (f.loaded && !shown && !f.signin && !f.error) kids.push(note('NOTHING HERE YET', 'd'));
     } else {
       const n = f.items.length, wait = f.rev && f.next != null && !f.error;       // reversed: only once the whole list is here
-      if (!wait) f.items.forEach((it, i) => { const k = f.rev ? n - 1 - i : i; kids.push(rowEl(f.items[k], f, k)); });
+      const mk = f.picker ? pickerRow : rowEl;
+      if (f.view === 'tiles') tilesBody(f, kids);
+      else if (!wait) f.items.forEach((it, i) => { const k = f.rev ? n - 1 - i : i; kids.push(mk(f.items[k], f, k)); });
       else if (!f.loading) kids.push(note('LOADING...', 'd'));
     }
     const unavail = f.loaded && !f.items.length && !f.sections && (f.unavailable || []).length && !f.error;
-    kids.push(...status(f, f.loaded && !f.items.length && !f.sections ? (unavail ? 'NOT AVAILABLE FOR THIS ACCOUNT' : 'NOTHING HERE') : null, banner));
+    kids.push(...status(f, f.loaded && !f.items.length && !f.sections && f.view !== 'tiles' ? (unavail ? 'NOT AVAILABLE FOR THIS ACCOUNT' : 'NOTHING HERE') : null, banner));
     if (f.next != null && !f.error && !f.rev) { const s = h('div', { class: 'sentinel' }); kids.push(s); more.observe(s); }
   }
 
@@ -301,11 +358,15 @@ export function createBrowse(ctx) {
     const hd = f.header, canPlay = CAPS[srcOf(hd.uri)]?.ready;
     const play = shuffle => () => runAction({ args: { uri: hd.uri, action: 'now', shuffle }, go: true });
     const pb = h('button', { class: 'btn big on', onclick: play(false) }, 'PLAY'), sb = h('button', { class: 'btn big', onclick: play(true) }, 'SHUFFLE');
+    const fav = hd.type === 'playlist' && typeof hd.favourite === 'boolean';
+    const toggle = async () => { const on = !hd.favourite; if (await setFav(hd, on)) { hd.favourite = on; if (f === cur) renderBody(); } };
+    const fb = fav ? h('button', { class: 'btn big favb' + (hd.favourite ? ' on' : ''), 'data-act': 'favourite', onclick: toggle }, hd.favourite ? 'FAVOURITE: ON' : 'FAVOURITE: OFF') : null;
     if (canPlay) { focusItems.push({ el: pb, kind: 'press', activate: play(false) }, { el: sb, kind: 'press', activate: play(true) }); }
+    if (fb) focusItems.push({ el: fb, kind: 'press', activate: toggle });
     const cv = cover(hd.image, 128); cv.classList.add('big');
     return h('div', { class: 'bdetail' }, h('div', { class: 'cover' }, cv),
       h('div', { class: 'dinfo' }, h('div', { class: 'dn' }, hd.name), h('div', { class: 'ds d' }, hd.subtitle || ' '),
-        h('div', { class: 'spacer' }), canPlay ? h('div', { class: 'dbtn' }, pb, sb) : null));
+        h('div', { class: 'spacer' }), canPlay ? h('div', { class: 'dbtn' }, pb, sb, fb) : null));
   }
 
   function searchBody(f, kids) {
@@ -349,6 +410,7 @@ export function createBrowse(ctx) {
       if (caps.shuffle) add('SHUFFLE', { uri: item.uri, action: 'now', shuffle: true }, { go: true });
       if (item.type !== 'artist' && caps.next) add('PLAY NEXT', { uri: item.uri, action: 'next' });
       if (item.type !== 'artist' && caps.queue) add('ADD TO QUEUE', { uri: item.uri, action: 'queue' });
+      if (item.type === 'playlist' && item.favourite) add('REMOVE FROM FAVOURITES', null, { fav: item });
     }
     return a;
   }
@@ -358,6 +420,7 @@ export function createBrowse(ctx) {
   }
   async function runAction(act) {
     closeSheet();
+    if (act.fav) { if (await setFav(act.fav, false) && cur) load(cur); return; }
     try {
       const r = (await ctx.cmd('browse.play', act.args)) || {};
       const a = act.args.action;

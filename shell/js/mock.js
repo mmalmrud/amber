@@ -117,7 +117,16 @@ const ARTISTS = ['Miles Davis', 'John Coltrane', 'Bill Evans', 'Nina Simone', 'P
 const ALBUMS = ['Kind of Blue', 'A Love Supreme', 'Waltz for Debby', 'I Put a Spell on You', 'The Dark Side of the Moon', 'Con Todo El Mundo',
   'Promise', 'An Extraordinarily Long Album Title That Will Never Fit In One Row Of The List'];
 const PLAYLISTS = [['chill', 'Chill', 60], ['jazz', 'Evening Jazz', 42], ['run', 'Morning Run', 25], ['focus', 'Deep Focus', 80], ['road', 'Road Trip', 33],
-  ['long', 'A Playlist With A Really Long Name That Must Truncate Properly In The List', 12], ['kids', 'Kids Dance Party', 18]];
+  ['long', 'A Playlist With A Really Long Name That Must Truncate Properly In The List', 12], ['kids', 'Kids Dance Party', 18],
+  ['soul', 'Sunday Soul', 30], ['rock', 'Classic Rock', 70], ['ambient', 'Ambient Nights', 55], ['bossa', 'Bossa Nova', 24], ['piano', 'Piano Bar', 16]];
+// favourites: the first 7 playlists unless ?favs=none; kept in localStorage so a reload keeps them (the backend keeps data/spotify-favourites.json)
+const FAV_KEY = 'amber.mock.favs';
+function favLoad() {
+  try { const v = JSON.parse(localStorage.getItem(FAV_KEY)); if (Array.isArray(v)) return v; } catch { /* none yet */ }
+  return new URLSearchParams(location.search).get('favs') === 'none' ? [] : PLAYLISTS.slice(0, 7).map(p => 'spotify:playlist:' + p[0]);
+}
+const favSave = l => { try { localStorage.setItem(FAV_KEY, JSON.stringify(l)); } catch { /* private mode */ } };
+const PL_PAGE = 8;
 const WORDS = ['Blue', 'Green', 'Moon', 'River', 'Night', 'Train', 'Waltz', 'Autumn', 'Summer', 'Sky', 'Dream', 'Fire', 'Rain', 'Street', 'Light', 'Ocean'];
 let coverCache = {};
 const cv = seed => (coverCache[seed % 6] ??= cover(seed % 6));
@@ -128,6 +137,7 @@ const trk = (i, art = ARTISTS[i % 5]) => mk('track', 't' + i, `${WORDS[i % 16]} 
 const tracks = (n, art) => Array.from({ length: n }, (_, i) => trk(i, art));
 const albumItem = i => mk('album', 'al' + i, ALBUMS[i], ARTISTS[i % 5 === 3 ? 3 : i % 8] + ' · ' + (1955 + i * 6), i);
 const playlistItem = ([id, name, n], i) => mk('playlist', id, name, `Mock User · ${n} tracks`, i + 2);
+const favItems = favs => favs.map(u => PLAYLISTS.findIndex(p => 'spotify:playlist:' + p[0] === u)).filter(i => i >= 0).map(i => ({ ...playlistItem(PLAYLISTS[i], i), favourite: true }));
 const artistItem = i => mk('artist', 'ar' + i, ARTISTS[i], i % 2 ? 'jazz, bebop' : 'rock, psychedelic', i, {});
 const slice = (all, offset, n = 50) => ({ items: all.slice(offset, offset + n), next_offset: offset + n < all.length ? offset + n : null });
 // ---- fake NAS: one SMB library (also used for NFS) and one DLNA server, same Page/Item shapes as backend/nas_browse.py
@@ -196,16 +206,20 @@ function browsePage(path, offset, mockState) {
   const unav = mockState.unavailable;
   if (what === 'home') {
     const secs = [{ title: 'RECENTLY PLAYED', path: 'spotify:recent', items: [albumItem(0), playlistItem(PLAYLISTS[0], 0), albumItem(4), albumItem(1), artistItem(3), albumItem(2)] },
-      { title: 'YOUR PLAYLISTS', path: 'spotify:playlists', items: PLAYLISTS.map(playlistItem) },
+      { title: 'YOUR PLAYLISTS', path: 'spotify:playlists', items: favItems(mockState.favs).length ? favItems(mockState.favs) : [{ id: 'spotify:playlists', uri: 'spotify:playlists', type: 'folder', name: 'ADD FAVOURITE PLAYLISTS', subtitle: 'CHOOSE WHICH PLAYLISTS SHOW HERE', image: null, browsable: true, playable: false }] },
       ...(unav.includes('saved_albums') ? [] : [{ title: 'SAVED ALBUMS', path: 'spotify:saved_albums', items: ALBUMS.map((_, i) => albumItem(i)) }]),
       { title: 'LIBRARY', items: [{ id: 'spotify:saved_tracks', uri: 'spotify:saved_tracks', type: 'folder', name: 'LIKED SONGS', subtitle: 'YOUR SAVED TRACKS', image: null, browsable: true, playable: false },
         { id: 'spotify:artists', uri: 'spotify:artists', type: 'folder', name: 'FOLLOWED ARTISTS', subtitle: 'ARTISTS YOU FOLLOW', image: null, browsable: true, playable: false }] }];
     return { title: 'SPOTIFY', items: [], next_offset: null, sections: secs, unavailable: unav };
   }
-  if (what === 'playlists') return { title: 'PLAYLISTS', ...slice(PLAYLISTS.map(playlistItem), offset), unavailable: unav };
+  if (what === 'playlists') return { title: 'PLAYLISTS', items: favItems(mockState.favs), next_offset: null, view: 'tiles', add_path: 'spotify:playlists_all', unavailable: unav };
+  if (what === 'playlists_all') {
+    const p = slice(PLAYLISTS.map((x, i) => ({ ...playlistItem(x, i), browsable: false, favourite: mockState.favs.includes('spotify:playlist:' + x[0]) })), offset, PL_PAGE);
+    return { title: 'ADD PLAYLISTS', ...p, picker: true, unavailable: unav };
+  }
   if (what === 'playlist') {
     const p = PLAYLISTS.find(x => x[0] === id) || PLAYLISTS[0];
-    return { title: p[1], header: playlistItem(p, 0), ...slice(tracks(p[2]), offset), unavailable: unav };
+    return { title: p[1], header: { ...playlistItem(p, 0), favourite: mockState.favs.includes('spotify:playlist:' + p[0]) }, ...slice(tracks(p[2]), offset), unavailable: unav };
   }
   if (what === 'album') { const i = +id.slice(2) || 0; return { title: ALBUMS[i], header: albumItem(i), ...slice(tracks(9, ARTISTS[i % 8]).map((t, k) => ({ ...t, subtitle: ARTISTS[i % 8] })), offset), unavailable: unav }; }
   if (what === 'artist') { const i = +id.slice(2) || 0; return { title: ARTISTS[i], header: artistItem(i), ...slice(ALBUMS.map((_, k) => albumItem(k)), offset), unavailable: unav }; }
@@ -346,7 +360,7 @@ export function createMock(store) {
     return { source: 'spotify', current: cur, previous: [], upcoming: up, capabilities: CAPS.spotify, context: { uri: q.contextUri, name: q.contextName } };
   }
   const pushQueue = src => store.setQueue(queuePayload(src));
-  const dev = { netCalls: [], unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [], rcCalls: [] };
+  const dev = { favs: favLoad(), favCalls: [], netCalls: [], unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [], rcCalls: [] };
   let btTimer = 0;
   const NETS = { 'Mock Home': [82, 'WPA2', 'mockpassword'], 'Neighbour': [45, 'WPA2', 'neighbourpw'], 'Cafe Guest': [30, '', ''], 'Far Away': [12, 'WPA1 WPA2', 'farawaypw'] };
   const netIp = { wifi: { method: 'dhcp', ip: '192.168.1.50', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] }, ethernet: { method: 'dhcp', ip: '192.168.1.60', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] } };
@@ -504,6 +518,15 @@ export function createMock(store) {
       }
       st.now.source = 'spotify'; st.now.playing = true; sync(true);
       return a.action === 'from_here' ? { action: 'from_here', mode: 'context' } : { action: 'now' };
+    },
+    'browse.favourite': a => {
+      dev.favCalls.push({ ...a });
+      if (!/^spotify:playlist:[A-Za-z0-9]+$/.test(a.uri || '')) throw new Error('not a Spotify playlist: ' + a.uri);
+      const on = a.on == null ? !dev.favs.includes(a.uri) : !!a.on;
+      dev.favs = dev.favs.filter(u => u !== a.uri);
+      if (on) dev.favs.push(a.uri);
+      favSave(dev.favs);
+      return { favourite: on, count: dev.favs.length };
     },
     'browse.recent_queries': a => {
       const q = (a.add || '').trim();
