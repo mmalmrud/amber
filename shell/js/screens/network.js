@@ -57,17 +57,17 @@ export function networkSummary(s = store.state) {
 }
 
 export function createNetwork(ctx, route) {
-  let sheet = null, saved = 0, nets = [], scanning = false, scanned = false, busy = '', lastSig = '', tab = 'wifi';
+  let sheet = null, saved = 0, nets = [], scanning = false, scanned = false, busy = '', lastSig = '', tab = 'wifi', details = false;
   const api = { sig, build, back, leave, sheetOpen: () => !!sheet };
   const say = m => ctx.note(m);
   const redraw = () => { if (!sheet && route.sub === 'network') ctx.refresh(); };      // under an open sheet the screen is frozen (close() redraws)
 
   function sig() {
     if (sheet) return lastSig;                                   // the sheet owns the screen: nothing underneath is rebuilt while it is open
-    lastSig = JSON.stringify([store.state?.network, nets, scanning, busy, tab]);
+    lastSig = JSON.stringify([store.state?.network, nets, scanning, busy, tab, details]);
     return lastSig;
   }
-  function leave() { if (sheet) { sheet.remove(); sheet = null; } nets = []; scanned = false; scanning = false; busy = ''; tab = 'wifi'; }
+  function leave() { if (sheet) { sheet.remove(); sheet = null; } nets = []; scanned = false; scanning = false; busy = ''; tab = 'wifi'; details = false; }
   function back() { if (sheet) close(); else ctx.go('sys'); }
 
   async function scan() {
@@ -92,6 +92,13 @@ export function createNetwork(ctx, route) {
 
   function statusGrid(rows) {
     return h('div', { class: 'netgrid' }, rows.map(([k, v]) => h('div', { class: 'netcell', 'data-k': k }, h('span', { class: 'lab' }, k), h('span', { class: 'v' }, v || '-'))));
+  }
+  // One summary line ("CONNECTED · MYHOME · 192.168.1.50 · 82%") and a DETAILS toggle for the full key/value list, so the Wi-Fi list gets the room.
+  function summary(parts, items) {
+    const toggle = () => { details = !details; ctx.refresh(); };
+    const b = h('button', { class: 'btn' + (details ? ' on' : ''), 'data-act': 'details', 'aria-pressed': String(details), onclick: toggle }, t('DETAILS'));
+    items.push({ el: b, kind: 'press', activate: toggle });
+    return h('div', { class: 'netsum' }, h('span', { class: 'line' }, parts.filter(Boolean).join(' · ')), b);
   }
   const addr = i => (i.ip ? `${i.ip}${i.prefix ? '/' + i.prefix : ''}` : '');
   const method = i => (i.method ? t(up(i.method)) : '');
@@ -119,6 +126,7 @@ export function createNetwork(ctx, route) {
       const stateTxt = !w.enabled ? t('OFF') : w.state === 'unavailable' ? t('NO ADAPTER') : t(up(w.state));
       const grid = statusGrid([[t('STATE'), stateTxt], [t('NETWORK'), up(w.ssid || w.connection)], [t('SIGNAL'), w.signal != null ? `${bars(w.signal)} ${w.signal}%` : ''], [t('METHOD'), method(w)],
         ['IP', addr(w)], [t('GATEWAY'), w.gateway], ['DNS', (w.dns || []).join(' ')], ['MAC', w.mac]]);
+      const sum = summary([stateTxt, up(w.ssid || w.connection), w.ip, w.signal != null ? w.signal + '%' : ''], items);
       const toggle = () => (w.enabled ? confirmSheet(t('TURN WI-FI OFF?'), RISK(), t('WI-FI OFF'), () => run('', 'net.wifi_enabled', { on: false }, 'WI-FI OFF')) : run('', 'net.wifi_enabled', { on: true }, 'WI-FI ON'));
       addBtn(t('WI-FI: {state}', { state: w.enabled ? t('ON') : t('OFF') }), 'wifi-toggle', toggle, w.enabled);
       addBtn(scanning ? t('SCANNING...') : t('SCAN'), 'scan', scan);
@@ -138,17 +146,18 @@ export function createNetwork(ctx, route) {
         items.push({ el: r, kind: 'press', activate: go });
         return r;
       });
-      body = [grid, bar, h('div', { class: 'netlist scroll' }, ...list)];
+      body = [sum, details ? grid : null, bar, h('div', { class: 'netlist scroll' }, ...list)];
     } else {
       const e = n.ethernet, connected = !!e.connected;
       const grid = statusGrid([[t('STATE'), e.present === false ? t('NO PORT') : t(up(e.state === 'unavailable' ? 'NO CABLE' : e.state))], [t('CONNECTION'), up(e.connection)], [t('METHOD'), method(e)],
         ['IP', addr(e)], [t('GATEWAY'), e.gateway], ['DNS', (e.dns || []).join(' ')], ['MAC', e.mac]]);
+      const sum = summary([e.present === false ? t('NO PORT') : t(up(e.state === 'unavailable' ? 'NO CABLE' : e.state)), up(e.connection), e.ip], items);
       if (connected) {
         addBtn(t('DISCONNECT'), 'eth-disconnect', () => confirmSheet(t('DISCONNECT ETHERNET?'), RISK(), t('DISCONNECT'), () => run('', 'net.disconnect', { iface: 'ethernet' }, 'DISCONNECTED')));
       } else if (e.state === 'connecting') addBtn(t('CONNECTING...'), 'eth-connecting', () => say(t('WAITING FOR AN ADDRESS (DHCP)')));
       else addBtn(t('CONNECT'), 'eth-connect', () => run('ethernet', 'net.connect', { iface: 'ethernet' }, 'ETHERNET CONNECTING'));
       if (e.present !== false) addBtn(t('IP CONFIG'), 'ipconfig', () => ipSheet('ethernet'));      // also without a link: a static address is what a cable without DHCP needs
-      body = [grid, bar];
+      body = [sum, details ? grid : null, bar];
     }
     return h('div', { class: 'netscreen' }, head, tabs, ...body);
   }

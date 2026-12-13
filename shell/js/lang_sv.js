@@ -291,4 +291,10 @@ export const SV = {
   'SETTINGS': 'INSTÄLLNINGAR', 'IN {name}': 'I {name}', 'NOTHING TO SEARCH: SET UP A SOURCE FIRST': 'INGET ATT SÖKA I: STÄLL IN EN KÄLLA FÖRST',
   'NOT SET UP': 'EJ INSTÄLLD',
   'NOTHING FOUND IN {name} FOR "{q}"': 'INGET HITTADES I {name} FÖR "{q}"', 'TRY ANOTHER SPELLING OR SOURCE': 'PROVA ANNAN STAVNING ELLER KÄLLA',
+
+  // ui-pages
+  'EQ ON': 'EQ PÅ', 'CUSTOM': 'EGET', 'DETAILS': 'DETALJER', 'CALIBRATION FILE (OPTIONAL): {name}': 'KALIBRERINGSFIL (VALFRI): {name}',
+  'ABOUT {n} MIN': 'CA {n} MIN', 'NEW: {list}': 'NYTT: {list}',
+  // ui-now
+  'CHOOSE A SOURCE': 'VÄLJ KÄLLA',
 };

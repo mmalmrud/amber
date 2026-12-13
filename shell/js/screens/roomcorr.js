@@ -98,11 +98,15 @@ export function createRoom(ctx, route) {
     const nextMic = () => { if (devs.length > 1) { const i = devs.findIndex(d => d.id === m.device); setValue('room_correction.mic_device', devs[(i + 1) % devs.length].id); } };
     const chk = (ok, text, act, id) => { const b = h('button', { class: 'row pad', 'data-check': id, onclick: act }, h('span', {}, (ok ? '[X] ' : '[ ] ') + text)); items.push({ el: b, kind: 'press', activate: act }); return b; };
     const calName = r.cal.active ? up(r.cal.active) : t('NONE (UNCALIBRATED)');
+    const calGo = () => ctx.go('sys', 'room:cal');
+    const calRow = h('button', { class: 'row pad', 'data-check': 'cal', onclick: calGo }, h('span', {}, (r.cal.active ? '[X] ' : '') + t('CALIBRATION FILE (OPTIONAL): {name}', { name: calName })), h('span', { class: 'd' }, '>'));   // optional: no check box, it is not a failed check
+    items.push({ el: calRow, kind: 'press', activate: calGo });
+    const mins = Math.max(2, Math.ceil((r.positions || 3) * 0.5 + 1));
     const start = button(items, t('START'), call('rc.next'), { cls: 'on', id: 'start', disabled: !c.can_start });
-    return h('div', {}, h('div', { class: 'lab' }, t('PLACE THE MIC AT THE LISTENING POSITION, POINTED AT THE SPEAKERS')),
+    return h('div', {}, h('div', { class: 'lab' }, t('PLACE THE MIC AT THE LISTENING POSITION, POINTED AT THE SPEAKERS'), h('span', { class: 'eta', 'data-role': 'eta' }, ' · ' + t('ABOUT {n} MIN', { n: mins }))),
       h('div', { class: 'stack' },
         chk(c.mic, m.present ? t('MIC: {name}', { name: up(m.name) }) + (devs.length > 1 ? '  ' + t('(TAP: NEXT)') : '') : t('MIC: NONE FOUND'), nextMic, 'mic'),
-        chk(c.cal, t('CALIBRATION FILE: {name}', { name: calName }), () => ctx.go('sys', 'room:cal'), 'cal'),
+        calRow,
         chk(c.audio_stopped, t('OTHER AUDIO STOPPED'), () => {}, 'audio'),
         h('div', { class: 'row', 'data-role': 'miclevel' }, h('span', {}, t('MIC LEVEL') + ' ' + bar(micPct(m), 16)), h('span', { class: 'd', style: 'padding-right:16px' }, m.error ? upt(m.error).slice(0, 24) : levelText(m.level, m, true))),
         settingRow('room_correction.positions', items)),
@@ -223,9 +227,10 @@ export function createRoom(ctx, route) {
     if (route.sub === 'room:cancel') return cancelPage(items);
     if (route.sub === 'room:cal') return cal(items, r);
     const body = { idle, setup, measure, move, result, applied }[r.step];
-    const inner = r.step === 'design' ? h('div', { class: 'center', 'data-role': 'design' }, t('DESIGNING THE CORRECTION...')) : body ? body(items, r) : h('div', { class: 'center' }, t('NOT AVAILABLE'));
-    const back = r.step === 'applied' || r.step === 'idle' ? null : () => ctx.go('sys', 'room:cancel');
-    return h('div', { class: 'scroll rcscreen', 'data-step': r.step }, subhead(ctx, items, t('SYS / ROOM CORRECTION'), back || undefined),
+    const inner = r.step === 'design' ? h('div', {}, h('div', { class: 'center', 'data-role': 'design' }, t('DESIGNING THE CORRECTION...')), h('div', { class: 'seg act' }, button(items, t('CANCEL'), () => ctx.go('sys', 'room:cancel'), { id: 'cancel' }))) : body ? body(items, r) : h('div', { class: 'center' }, t('NOT AVAILABLE'));
+    // While a run is in progress the header has no BACK: the action row's CANCEL (or DISCARD / DONE) is the one exit, so two buttons never do different things.
+    const head = RUNNING.includes(r.step) ? h('div', { class: 'subhead rchead' }, h('span', { class: 'title' }, t('SYS / ROOM CORRECTION'))) : subhead(ctx, items, t('SYS / ROOM CORRECTION'));
+    return h('div', { class: 'scroll rcscreen', 'data-step': r.step }, head,
       r.step !== 'idle' ? steps(r) : null, inner);
   }
 

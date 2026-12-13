@@ -1,5 +1,6 @@
 // NOW: title/artist/album, interpolated progress, cover dither, typewriter on track change.
 import { store } from '../store.js';
+import { focus } from '../focus.js';
 import { h, mmss, pct, fmtDb } from '../dom.js';
 import { showCover } from '../dither.js';
 import { motion } from '../fx.js';
@@ -18,36 +19,83 @@ export function createNow(ctx) {
   const glyph = h('span', { class: 'glyph' }, '[>]'), srcLab = h('span'), nowTxt = document.createTextNode(' ' + t('NOW PLAYING') + ' · ');
   const titleTxt = h('span'), cursor = h('i', { class: 'cursor off' });
   const title = h('div', { class: 'title mq' }, titleTxt, cursor);
-  const artist = mq('artist'), album = mq('album');
+  const artist = h('div', { class: 'artist' }), album = h('div', { class: 'album' });       // only the title scrolls; artist and album ellipsize
   const fill = h('i'), pg = h('div', { class: 'pg' }, fill);
+  const fail = e => (ctx.fail || (() => {}))(e);
   const tl = h('span'), td = h('span');
   const queueBtn = h('button', { class: 'btn big tb qbtn', onclick: () => ctx.openQueue() }, t('QUEUE'));
-  const playBtn = h('button', { class: 'btn big tb on', 'aria-label': 'play/pause', onclick: () => ctx.cmd('transport.toggle').catch(() => {}) });
-  const volTxt = h('div', { class: 'volbox' });
-  // an error of this screen (STREAM STALLED from the YouTube player, a refused video command) sits under the title, in the layout
+  const playBtn = h('button', { class: 'btn big tb on', 'aria-label': 'play/pause', onclick: () => ctx.cmd('transport.toggle').catch(fail) });
+  const volTxt = h('span'), volFill = h('i'), volBar = h('div', { class: 'volbox', role: 'slider', 'aria-label': 'volume' }, volFill, volTxt);
+  const muteBtn = h('button', { class: 'btn big tb mutebtn', 'aria-label': 'mute', onclick: () => ctx.cmd('volume.mute', { on: !store.state?.volume?.muted }).catch(fail) }, t('MUTE'));
+  const modes = h('span', { class: 'modes' });
+  // CHOOSE A SOURCE: the empty NOW screen has no live transport; this goes to SRC
+  const chooseBtn = h('button', { class: 'btn big choose', onclick: () => ctx.go('src') }, t('CHOOSE A SOURCE'));
+  // an error of this screen (STREAM STALLED from the YouTube player, a refused video command) takes the place of the album line
   const errLine = h('div', { class: 'errline', hidden: true }); let cmdErr = '', errT = 0;
   function showErr(msg) { cmdErr = msg; clearTimeout(errT); errT = setTimeout(() => { cmdErr = ''; paintErr(); }, 5000); paintErr(); }
   let lastState = null;
-  function paintErr() { const msg = cmdErr || tr((lastState?.now?.source === 'usb' ? lastState?.usb?.error : '') || lastState?.youtube?.error || ''); errLine.textContent = msg; errLine.hidden = !msg; }
+  function paintErr() { const msg = cmdErr || tr((lastState?.now?.source === 'usb' ? lastState?.usb?.error : '') || lastState?.youtube?.error || ''); errLine.textContent = msg; errLine.hidden = !msg; album.hidden = !!msg; }
   // YouTube: HOME (encoder long-press) turned the video off but the sound goes on; this brings the video back
-  const vidBtn = h('button', { class: 'btn big vidbtn', style: 'display:none', onclick: () => ctx.cmd('youtube.video').catch(e => showErr(errText(e))) }, t('SHOW VIDEO'));
+  const vidBtn = h('button', { class: 'btn big tb vidbtn', style: 'display:none', onclick: () => ctx.cmd('youtube.video').catch(e => showErr(errText(e))) }, t('SHOW VIDEO'));
+  const prevBtn = h('button', { class: 'btn big tb', 'aria-label': 'previous', onclick: () => ctx.cmd('transport.prev').catch(fail) }, '<<');
+  const nextBtn = h('button', { class: 'btn big tb', 'aria-label': 'next', onclick: () => ctx.cmd('transport.next').catch(fail) }, '>>');
+  const volDown = holdBtn('-', -1, 'volume down'), volUp = holdBtn('+', 1, 'volume up');
   const el = h('div', { class: 'now' },
     h('div', { class: 'top' },
       h('div', { class: 'cover' }, canvas),
       h('div', { class: 'info' },
-        h('div', { class: 'lbl' }, glyph, nowTxt, srcLab), title, artist.el, album.el, errLine, h('div', { class: 'spacer' }), pg,
-        h('div', { class: 'times' }, tl, td), vidBtn)),
-    // bottom control band, anchored to the bottom edge: prev/play/next | QUEUE | volume -/value/+ (every button >= 64 px high and wide)
+        h('div', { class: 'lbl' }, glyph, nowTxt, srcLab, modes), title, artist, album, errLine, h('div', { class: 'spacer' }), chooseBtn, pg,
+        h('div', { class: 'times' }, tl, td))),
+    // bottom control band, anchored to the bottom edge: prev/play/next | QUEUE (SHOW VIDEO) | MUTE, volume -/bar/+ (every button >= 64 px high and wide)
     h('div', { class: 'transport' },
-      h('button', { class: 'btn big tb', 'aria-label': 'previous', onclick: () => ctx.cmd('transport.prev').catch(() => {}) }, '<<'), playBtn,
-      h('button', { class: 'btn big tb', 'aria-label': 'next', onclick: () => ctx.cmd('transport.next').catch(() => {}) }, '>>'),
+      prevBtn, playBtn, nextBtn,
       h('div', { class: 'sp' }),
-      queueBtn,
+      queueBtn, vidBtn,
       h('div', { class: 'sp' }),
-      h('button', { class: 'btn big tb vb', 'aria-label': 'volume down', onclick: () => ctx.cmd('volume.step', { steps: -1 }).catch(() => {}) }, '-'), volTxt,
-      h('button', { class: 'btn big tb vb', 'aria-label': 'volume up', onclick: () => ctx.cmd('volume.step', { steps: 1 }).catch(() => {}) }, '+')));
+      muteBtn,
+      volDown, volBar, volUp));
 
-  function mq(cls) { const s = h('span'); return { el: h('div', { class: cls + ' mq' }, s), txt: s }; }
+  // Volume - / +: a press steps at once, holding repeats and speeds up (every 280 ms, down to 70 ms; a bigger step after 1.5 s).
+  // One command in flight at a time. A click without a preceding pointer press (the push button, a key) steps once.
+  function holdBtn(label, dir, aria) {
+    let timer = 0, t0 = 0, last = 0, busy = false, count = 0;
+    const stop = () => { clearTimeout(timer); timer = 0; last = performance.now(); };
+    const step = async () => {
+      const held = performance.now() - t0, n = held > 1500 ? 2 : 1, first = count++ === 0;
+      if (!busy) { busy = true; try { await ctx.cmd('volume.step', { steps: dir * n }); } catch (e) { fail(e); stop(); } finally { busy = false; } }
+      if (timer) timer = setTimeout(step, first ? 450 : Math.max(70, 280 - held / 8));
+    };
+    const b = h('button', { class: 'btn big tb vb', 'aria-label': aria, onclick: () => { if (performance.now() - last > 400) ctx.cmd('volume.step', { steps: dir }).catch(fail); } }, label);
+    b.addEventListener('pointerdown', () => { t0 = performance.now(); count = 0; timer = 1; step(); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => { if (timer) stop(); });
+    return b;
+  }
+  // a tap or drag on a bar: x position -> 0..1
+  function barDrag(bar, onMove, onEnd) {
+    const frac = e => { const r = bar.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / (r.width || 1))); };
+    bar.addEventListener('pointerdown', e => { if (bar.classList.contains('ro')) return; bar.setPointerCapture?.(e.pointerId); bar.dataset.drag = '1'; onMove(frac(e)); });
+    bar.addEventListener('pointermove', e => { if (bar.dataset.drag) onMove(frac(e)); });
+    bar.addEventListener('pointerup', e => { if (!bar.dataset.drag) return; delete bar.dataset.drag; onEnd(frac(e)); });
+    bar.addEventListener('pointercancel', () => { if (!bar.dataset.drag) return; delete bar.dataset.drag; onEnd(null); });
+  }
+  // volume bar: the fill is the position between the minimum and the maximum volume; at most one command at a time, the last value wins
+  let volBusy = false, volNext = null;
+  async function sendVol(db) {
+    if (volBusy) { volNext = db; return; }
+    volBusy = true;
+    try { await ctx.cmd('volume.set', { db }); } catch (e) { fail(e); } finally { volBusy = false; }
+    if (volNext != null) { const d = volNext; volNext = null; sendVol(d); }
+  }
+  barDrag(volBar, f => {
+    const v = store.state?.volume; if (!v) return;
+    const db = Math.round((v.min_db + f * (v.max_db - v.min_db)) * 2) / 2;
+    volFill.style.clipPath = `inset(0 ${100 - f * 100}% 0 0)`; volTxt.textContent = fmtDb(db); sendVol(db);
+  }, () => update());
+  // progress bar (Spotify, YouTube): tap or drag, the seek is sent on release
+  let seekDrag = null;
+  barDrag(pg, f => { seekDrag = f * duration; fill.style.clipPath = `inset(0 ${100 - f * 100}% 0 0)`; tl.textContent = mmss(seekDrag); },
+    f => { const p = seekDrag; seekDrag = null; if (f != null && p != null) ctx.cmd('transport.seek', { position: Math.round(p) }).catch(fail); });
+
   // Long text scrolls with a pause at each end (full motion), otherwise ellipsis.
   function marquee(box, span) {
     box.classList.remove('go', 'clip'); span.style.removeProperty('--dx');
@@ -58,7 +106,6 @@ export function createNow(ctx) {
     box.style.setProperty('--dx', -(over + 8) + 'px'); box.style.setProperty('--dur', Math.max(8, over / 40 + 6) + 's');
     box.classList.add('go');
   }
-  const setMq = (m, text) => { if (m.txt.textContent !== text) { m.txt.textContent = text; requestAnimationFrame(() => marquee(m.el, m.txt)); } };
 
   let key = null, typeTimer = 0, coverUrl = undefined, duration = 0, lastClock = '';
   function typeTitle(text, animate) {
@@ -81,6 +128,7 @@ export function createNow(ctx) {
   function tick() {
     if (!store.state) return;
     const p = position(), c = mmss(p) + '|' + duration;
+    if (seekDrag != null) return;
     if (store.state.now.source === 'usb') {                       // a USB input: the progress bar is the input level (peak dBFS, -60..0)
       const db = store.state.usb?.level_db, lc = 'usb|' + db;
       fill.style.clipPath = `inset(0 ${100 - (db == null ? 0 : pct(db, -60, 0))}% 0 0)`;
@@ -100,11 +148,11 @@ export function createNow(ctx) {
     timer = setTimeout(() => { tick(); schedule(); }, power === 'on' && motion() === 'full' ? 200 : 1000);
   }
 
-  let wasShown = false;
+  let wasShown = false, nasAsked = false, lastFocus = [false, false, false, false];
   function update() {
     const s = store.state; if (!s) return;
     const shown = el.isConnected;
-    if (shown && !wasShown) requestAnimationFrame(() => { marquee(title, titleTxt); marquee(artist.el, artist.txt); marquee(album.el, album.txt); });
+    if (shown && !wasShown) requestAnimationFrame(() => marquee(title, titleTxt));
     wasShown = shown;
     const n = s.now, bt = n.source === 'bluetooth', hint = !n.title && (n.source === 'spotify' || bt), hintTxt = hint ? (bt ? btHint(s) : hintText(s)) : '';
     const base = [n.title, n.artist, n.album, n.source, hintTxt].join('\u0001'), k = base + '\u0001' + lang();
@@ -112,11 +160,17 @@ export function createNow(ctx) {
     duration = n.duration || 0;
     if (k !== key) {
       key = k; typeTitle((n.title || t('NOTHING PLAYING')).toUpperCase(), animate);
-      setMq(artist, (hint ? hintTxt : n.artist || '').toUpperCase());
-      setMq(album, (n.album || '').toUpperCase());
+      artist.textContent = (hint ? hintTxt : n.artist || '').toUpperCase();
+      album.textContent = (n.album || '').toUpperCase();
       coverUrl = undefined; lastClock = '';       // force a cover redraw for the new track (and the clock texts, a language change)
     }
     if (n.cover_url !== coverUrl) { coverUrl = n.cover_url; showCover(canvas, coverUrl, animate, bt ? 'phone' : undefined); }
+    const seekable = (n.source === 'spotify' || n.source === 'youtube') && duration > 0, empty = !n.title && n.source !== 'usb';
+    pg.classList.toggle('ro', !seekable); pg.setAttribute('role', seekable ? 'slider' : 'progressbar');       // transport.seek: Spotify and YouTube only
+    el.classList.toggle('empty', empty); chooseBtn.textContent = t('CHOOSE A SOURCE'); muteBtn.textContent = t('MUTE');
+    if (n.source === 'nas' && !store.queues.nas && !nasAsked) { nasAsked = true; ctx.cmd('queue.get', { source: 'nas' }).then(q => store.setQueue(q), () => {}); }
+    const qm = store.queues[n.source]?.modes;                                         // shuffle / repeat state where the source reports it (NAS)
+    modes.textContent = qm && !empty ? [qm.random ? t('SHUFFLE') : '', qm.repeat === 'all' ? t('REPEAT ALL') : qm.repeat === 'one' ? t('REPEAT ONE') : ''].filter(Boolean).map(x => ' · ' + x).join('') : '';
     el.classList.toggle('usb', n.source === 'usb'); el.classList.toggle('bt', bt); el.classList.toggle('nodur', !duration);        // Bluetooth: no queue, no cover, a progress bar only when AVRCP gave a duration
     nowTxt.textContent = ' ' + t('NOW PLAYING') + ' · '; queueBtn.textContent = t('QUEUE'); vidBtn.textContent = t('SHOW VIDEO');
     srcLab.textContent = (n.source || '--').toUpperCase();
@@ -124,11 +178,26 @@ export function createNow(ctx) {
     glyph.className = 'glyph ' + (n.playing ? 'pulse' : 'paused');
     playBtn.textContent = n.playing ? '||' : '>';
     vidBtn.style.display = n.source === 'youtube' && s.youtube?.video_hidden ? '' : 'none';
+    lastFocus = [empty, n.source === 'usb', bt, n.source === 'youtube' && !!s.youtube?.video_hidden]; syncFocus(...lastFocus);
     lastState = s; paintErr();
     const v = s.volume;
-    volTxt.textContent = v.muted ? t('MUTE') : fmtDb(v.db);
+    if (!volBar.dataset.drag) {
+      volTxt.textContent = v.muted ? t('MUTE') : fmtDb(v.db);
+      volFill.style.clipPath = `inset(0 ${100 - pct(v.db, v.min_db, v.max_db)}% 0 0)`;
+    }
+    muteBtn.classList.toggle('on', !!v.muted); muteBtn.setAttribute('aria-pressed', v.muted ? 'true' : 'false');
     tick();
     schedule();
   }
-  return { sig: () => 'now', build: () => el, update };
+  // encoder / push button focus: the buttons that are shown, in reading order (the array is the one the router handed to focus)
+  let focusItems = null;
+  function syncFocus(empty, usb, bt, vid) {
+    if (!focusItems) return;
+    const btns = empty ? [chooseBtn, muteBtn, volDown, volUp] : usb ? [muteBtn, volDown, volUp]
+      : [prevBtn, playBtn, nextBtn, ...(bt ? [] : [queueBtn]), ...(vid ? [vidBtn] : []), muteBtn, volDown, volUp];
+    if (focusItems.length === btns.length && focusItems.every((it, i) => it.el === btns[i])) return;
+    focusItems.length = 0; focusItems.push(...btns.map(b => ({ el: b, kind: 'press', activate: () => b.click() })));
+    if (el.isConnected) focus.set(focusItems);
+  }
+  return { sig: () => 'now', build: its => { focusItems = its; syncFocus(...lastFocus); return el; }, update };
 }

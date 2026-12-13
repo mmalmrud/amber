@@ -19,7 +19,7 @@ class Fake:
     def __init__(self):
         self.calls = []
         self.git = {"log": (0, "a44826f 2026-12-09\n"), "upstream": (0, "origin/main\n"), "fetch": (0, ""),
-                    "count": (0, "0\n"), "short": (0, "b123456\n")}
+                    "count": (0, "0\n"), "short": (0, "b123456\n"), "changelog": (0, "")}
         self.start = (0, "")
         self.unit = ["inactive", "success", "0"]        # ActiveState, Result, ExecMainStatus
         self.inv = 0                                    # InvocationID: changes with every start
@@ -32,6 +32,8 @@ class Fake:
                 return self.start
             return 0, f"ActiveState={self.unit[0]}\nSubState=dead\nResult={self.unit[1]}\nExecMainStatus={self.unit[2]}\nInvocationID=inv{self.inv}\n"
         a = args[3:]                                    # after git -C root
+        if a[0] == "log" and "--format=%s" in a:
+            return self.git["changelog"]
         if a[0] == "log":
             return self.git["log"]
         if a[0] == "rev-parse" and "--abbrev-ref" in a:
@@ -540,3 +542,64 @@ async def test_unknown_head_baseline_never_counts_silence_as_success():
     await _spin()
     assert svc.state()["status"] == "applying"
     await svc.stop()
+
+
+
+async def test_changelog_lists_the_commit_subjects_between_current_and_available():
+    svc, fake, _, _ = make()
+    fake.git["count"] = (0, "2\n")
+    fake.git["changelog"] = (0, "Fix the thing\nAdd the other thing\n\n")
+    await svc.check()
+    assert svc.state()["changelog"] == ["Fix the thing", "Add the other thing"]
+    assert any("--max-count=5" in c for c in fake.calls)
+    fake.git["count"] = (0, "0\n")
+    await svc.check()
+    assert svc.state()["changelog"] == []                     # up to date: nothing to list
+
+
+async def test_startup_fills_the_version_and_checks_quietly():
+    svc, fake, clock, _ = make()
+    fake.git["count"] = (0, "1\n")
+    fake.git["changelog"] = (0, "One commit\n")
+    await svc.startup()
+    st = svc.state()
+    assert st["current"] == "a44826f" and st["current_date"] == "2026-12-09"
+    assert st["status"] == "available" and st["available"] == "b123456" and st["last_checked"] == 1000.0
+    assert st["changelog"] == ["One commit"]
+
+
+async def test_startup_offline_keeps_the_version_and_stays_idle_then_retries():
+    svc, fake, clock, _ = make()
+    fake.git["fetch"] = (1, "Could not resolve host\n")
+    await svc.startup()
+    st = svc.state()
+    assert st["current"] == "a44826f" and st["status"] == "idle" and st["error"] is None and st["last_checked"] is None
+    fetches = lambda: sum(1 for c in fake.calls if c[3:4] == ("fetch",))
+    n = fetches()
+    await svc.auto_step()                                      # too early: no retry
+    assert fetches() == n
+    fake.git["fetch"] = (0, "")
+    clock[0] += updates.PROBE_RETRY_S + 1
+    await svc.auto_step()
+    assert svc.state()["status"] == "up_to_date" and svc._probe_at is None
+
+
+async def test_startup_skips_the_check_when_the_last_one_is_recent_and_never_overrides_a_running_update():
+    svc, fake, clock, _ = make()
+    svc.st["last_checked"] = clock[0] - 60
+    await svc.startup()
+    assert svc.state()["current"] == "a44826f" and not any(c[3:4] == ("fetch",) for c in fake.calls)
+    svc2, fake2, _, _ = make()
+    svc2.st["status"] = "applying"
+    await svc2.startup()
+    assert fake2.calls == [] and svc2.state()["current"] is None
+
+
+async def test_run_loop_calls_startup_after_resume():
+    svc, fake, clock, _ = make()
+    task = asyncio.create_task(svc.run())
+    for _ in range(20):
+        await asyncio.sleep(0)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    assert svc.state()["current"] == "a44826f" and svc.state()["status"] == "up_to_date"

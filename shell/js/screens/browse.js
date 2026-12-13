@@ -6,6 +6,7 @@ import { h, mmss } from '../dom.js';
 import { focus } from '../focus.js';
 import { ditherCover, coverStyle } from '../dither.js';
 import { authBanner, authState, netDown } from '../banner.js';
+import { subhead } from './dsp.js';
 import { t, tr, errText, N_ } from '../i18n.js';
 
 // What each source's queue supports. Spotify: one Connect queue shared with phones, no remove/reorder. NAS: the MPD queue, full editing.
@@ -30,15 +31,16 @@ function revSet(path, on) {
 const covers = new Map();                                   // "url|g" -> dithered canvas (so re-rendered lists do not reload)
 
 export function createBrowse(ctx) {
-  let stack = [], serial = 0, cur = null, focusItems = [], root = null, list = null, crumbEl = null, input = null, revBtn = null, sheet = null, obs = null, more = null;
+  let stack = [], serial = 0, cur = null, focusItems = [], root = null, list = null, crumbEl = null, input = null, revBtn = null, headEls = [], headN = 0, sheet = null, obs = null, more = null;
   let searchTimer = 0, searchToken = 0;
   const api = { build, update, sig, back, openRoot, openSearch, open, search, sheetOpen: () => !!sheet, get stack() { return stack; } };
   ctx.browse = api;
 
   const frame = o => ({ id: String(++serial), items: [], sections: null, header: null, next: null, loading: false, error: null, signin: false,
-    loaded: false, scroll: 0, idx: 0, ...o });
+    loaded: false, scroll: 0, idx: null, ...o });
   const signedIn = () => store.state?.spotify?.signed_in;
   const say = msg => ctx.note(msg);
+  const fail = e => (ctx.fail ? ctx.fail(e) : say(errText(e)));
 
   // ------------------------------------------------------------------ navigation
   function show(f) { cur = f; ctx.go('browse', f.id); }
@@ -93,7 +95,6 @@ export function createBrowse(ctx) {
     if (!cur) cur = stack.at(-1) || null;
     focusItems = items;
     obs?.disconnect(); more?.disconnect();
-    const back = h('button', { class: 'btn big bk', onclick: () => api.back(false) }, t('< BACK'));
     list = h('div', { class: 'blist scroll' });
     let head;
     if (cur?.kind === 'search') {
@@ -105,14 +106,17 @@ export function createBrowse(ctx) {
         return h('button', { class: 'btn stog' + (cur.source === s ? ' on' : '') + (ok ? '' : ' d'), 'data-source': s,
           onclick: () => (ok ? (cur.source = s, runSearch(cur.q, true), head2()) : say(t('{name} NOT CONFIGURED', { name: CAPS[s].name }))) }, CAPS[s].name);
       });
-      head = h('div', { class: 'bhead' }, back, input, h('div', { class: 'stoggle' }, tog));
+      head = subhead(ctx, [], '', () => api.back(false), input, h('div', { class: 'stoggle' }, tog));
+      head.querySelector('.crumb').remove();
+      headEls = [head.querySelector('.bk'), ...head.querySelectorAll('.stog')];
       if (!cur.q && !cur.recentLoaded) loadRecent();
       if (!cur.q && !cur.autofocused) { cur.autofocused = true; setTimeout(() => input?.isConnected && input.focus(), 60); }
     } else {
-      crumbEl = h('div', { class: 'crumb' }, crumbText());
       revBtn = h('button', { class: 'btn big brev', 'data-act': 'reverse', onclick: () => toggleRev(cur), hidden: true }, t('REVERSE'));
-      head = h('div', { class: 'bhead' }, back, crumbEl, revBtn,
+      head = subhead(ctx, [], crumbText(), () => api.back(false), revBtn,
         h('button', { class: 'btn big', onclick: () => api.search(srcOf(cur.path)) }, t('SEARCH')));
+      crumbEl = head.querySelector('.crumb');
+      headEls = [head.querySelector('.bk'), revBtn, head.lastElementChild];
     }
     root = h('div', { class: 'br' }, head, list);
     if (cur?.kind === 'page' && !cur.loaded && !cur.loading) load(cur);
@@ -121,7 +125,7 @@ export function createBrowse(ctx) {
     // Restore scroll and cursor once the router has attached this view and called focus.set(). A microtask runs right after that, before any
     // input event; a requestAnimationFrame here could fire after the first encoder turns and snap the cursor back (flaky encoder test).
     const f0 = cur;
-    queueMicrotask(() => { if (cur === f0 && list.isConnected) { list.scrollTop = f0.scroll; focus.setIndex(f0.idx); } });
+    queueMicrotask(() => { if (cur === f0 && list.isConnected) { list.scrollTop = f0.scroll; focus.setIndex(f0.idx ?? headN); } });
     return root;
   }
   function head2() {                                           // search source toggle changed: repaint it
@@ -154,9 +158,9 @@ export function createBrowse(ctx) {
   // so the remaining pages are loaded first (up to MAX_REVERSE rows) and the list shows LOADING... meanwhile.
   function toggleRev(f) {
     f.rev = !f.rev; revSet(f.path, f.rev);
-    if (list) { list.scrollTop = 0; f.scroll = 0; f.idx = 0; }
+    if (list) { list.scrollTop = 0; f.scroll = 0; f.idx = null; }
     if (f.rev && f.next != null && !f.loading && !f.error) load(f, true);
-    renderBody(); if (list) focus.setIndex(0);
+    renderBody(); if (list) focus.setIndex(headN);
   }
   const reversible = f => f.kind === 'page' && !f.sections && !f.signin && f.items.length > 1;
 
@@ -179,7 +183,7 @@ export function createBrowse(ctx) {
     try {
       const p = await ctx.cmd('browse.search', { q: f.q.trim(), source: f.source, types: [g.type], offset: g.offset });
       g.items.push(...(p.items || [])); g.offset = p.next_offset ?? g.offset; g.more = p.next_offset != null && (p.items || []).length > 0;
-    } catch (e) { say(errText(e)); } finally { g.loading = false; if (f === cur) renderBody(); }
+    } catch (e) { fail(e); } finally { g.loading = false; if (f === cur) renderBody(); }
   }
   // Last 8 queries: the backend keeps them (state.json); localStorage is the fallback.
   async function loadRecent() {
@@ -231,13 +235,22 @@ export function createBrowse(ctx) {
     el.addEventListener('contextmenu', e => e.preventDefault());
   }
 
+  // the visible way to the action sheet (PLAY NEXT, ADD TO QUEUE ...): a 64 x 64 + at the right edge of a playable row. Tap or long press of the row work too.
+  function plusBtn(item, f, index) {
+    const b = h('button', { class: 'btn plus', 'data-act': 'actions', 'aria-label': 'actions', onclick: e => { e.stopPropagation(); openSheet(item, f, index); } }, '+');
+    b.addEventListener('pointerdown', e => e.stopPropagation());              // not the start of a long press on the row
+    return b;
+  }
+  const loadingNote = () => h('div', { class: 'bnote d ldg' }, t('LOADING...'));
+
   // one 72 px list row
   function rowEl(item, f, index) {
     const act = () => (item.browsable ? open(item) : item.unplayable ? say(t('NOT PLAYABLE')) : openSheet(item, f, index));
     const el = h('div', { class: 'brow' + (item.browsable ? ' br-b' : ' br-t') + (item.unplayable ? ' dim' : ''), role: 'button', 'data-uri': item.uri },
       cover(item.image, 56),
-      h('div', { class: 'tx' }, h('div', { class: 'nm' }, item.name || ' '), h('div', { class: 'sb d' }, sub(item.subtitle))),
-      h('div', { class: 'rt d' }, item.browsable ? '>' : item.duration_ms ? mmss(item.duration_ms / 1000) : ''));
+      h('div', { class: 'tx' }, h('div', { class: 'nm' }, item.name || ' '), h('div', { class: 'sb d' }, [sub(item.subtitle).trim(), !item.browsable && item.duration_ms ? mmss(item.duration_ms / 1000) : ''].filter(Boolean).join(' · ') || ' ')),
+      item.browsable ? h('div', { class: 'rt d' }, '>') : null,
+      item.playable && !item.unplayable ? plusBtn(item, f, index) : null);
     bindPress(el, item, f, index, act);
     focusItems.push({ el, kind: 'press', activate: act, uri: item.uri });
     return el;
@@ -253,7 +266,7 @@ export function createBrowse(ctx) {
       await ctx.cmd('browse.favourite', { uri: item.uri, on, ...favMeta(item) });
       favChanged();
       return true;
-    } catch (e) { say(errText(e)); return false; }
+    } catch (e) { fail(e); return false; }
   }
   function tileEl(item, f, index) {
     const act = () => open(item);
@@ -275,7 +288,7 @@ export function createBrowse(ctx) {
     if (f.addPath) cells.push(addTile(f));
     if (!wait) f.items.forEach((it, i) => { const k = f.rev ? n - 1 - i : i; cells.push(tileEl(f.items[k], f, k)); });
     kids.push(h('div', { class: 'tgrid' }, cells));
-    if (wait && !f.loading) kids.push(note(t('LOADING...'), 'd'));
+    if (wait && !f.loading) kids.push(loadingNote());
     if (f.loaded && !n && !f.error && !f.loading) kids.push(note(t('NO FAVOURITE PLAYLISTS YET: TAP + TO CHOOSE SOME'), 'd'));
   }
   function pickerRow(item, f, index) {
@@ -303,11 +316,11 @@ export function createBrowse(ctx) {
   function status(f, empty, banner) {
     const out = [];
     if (f.reauth && !f.signin && !banner) {
-      const go = () => ctx.cmd('spotify.login').catch(e => say(errText(e)));
+      const go = () => ctx.cmd('spotify.login').catch(fail);
       out.push(pressRow('reauth', t('SIGN IN AGAIN (NEW PERMISSION)'), go));
     }
     if (f.signin) {
-      const go = () => ctx.cmd('spotify.login').catch(e => say(errText(e)));
+      const go = () => ctx.cmd('spotify.login').catch(fail);
       const what = authState() === 'expired' ? t('SPOTIFY SESSION EXPIRED') : t('NOT SIGNED IN');
       out.push(h('div', { class: 'bcenter' }, h('div', {}, what), h('button', { class: 'btn big signin', onclick: go }, t('SIGN IN TO SPOTIFY'))));
       focusItems.push({ el: out.at(-1).querySelector('button'), kind: 'press', activate: go });
@@ -315,25 +328,28 @@ export function createBrowse(ctx) {
       const off = netDown(f.error);
       out.push(note(off && (f.kind === 'search' ? f.source : srcOf(f.path)) === 'spotify' ? t('NETWORK DOWN: CANNOT REACH SPOTIFY') : t('COULD NOT LOAD: {why}', { why: tr(f.error).toUpperCase().slice(0, 60) }), 'd neterr'));
       out.push(pressRow('retry', t('TAP TO RETRY'), () => (f.kind === 'search' ? runSearch(f.q, true) : load(f, f.items.length > 0 && f.next != null))));
-    } else if (f.loading) out.push(note(t('LOADING...'), 'd'));
+    } else if (f.loading) out.push(loadingNote());
     else if (empty) out.push(note(empty, 'd'));
     return out;
   }
 
   function renderBody(initial, top) {
     if (!cur || !list || (!initial && !list.isConnected)) return;          // a late response for a screen we have left
-    const f = cur, keep = top ? 0 : list.scrollTop, keepIdx = top ? 0 : focus.index();       // `top`: new content (a new search) starts at the top
+    const f = cur, keep = top ? 0 : list.scrollTop, keepIdx = top ? null : focus.index();       // `top`: new content (a new search) starts at the top
     obs?.disconnect(); more?.disconnect();
     obs = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { obs.unobserve(e.target); paintCover(e.target); } }), { root: list, rootMargin: '240px' });
     more = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && f === cur && !f.loading && f.next != null && !f.error) load(f, true); }, { root: list, rootMargin: '320px' });
     focusItems.length = 0;
+    if (revBtn) revBtn.hidden = !reversible(f);
+    for (const el of headEls) if (el && !el.hidden) focusItems.push({ el, kind: 'press', activate: () => el.click() });
+    headN = focusItems.length;      // the header buttons, in reading order, before the rows
     const kids = [];
     if (f.kind === 'search') searchBody(f, kids); else pageBody(f, kids);
     list.replaceChildren(...kids);
     list.scrollTop = keep;
     if (revBtn) { revBtn.hidden = !reversible(f); revBtn.classList.toggle('on', !!f.rev); }
     if (sheet) return;                                        // the action sheet owns the encoder until it closes (closeSheet restores)
-    focus.set(focusItems); focus.setIndex(keepIdx); ctx.syncInput?.();
+    focus.set(focusItems); focus.setIndex(keepIdx ?? headN); ctx.syncInput?.();
   }
 
   function pageBody(f, kids) {
@@ -356,7 +372,7 @@ export function createBrowse(ctx) {
       const mk = f.picker ? pickerRow : rowEl;
       if (f.view === 'tiles') tilesBody(f, kids);
       else if (!wait) f.items.forEach((it, i) => { const k = f.rev ? n - 1 - i : i; kids.push(mk(f.items[k], f, k)); });
-      else if (!f.loading) kids.push(note(t('LOADING...'), 'd'));
+      else if (!f.loading) kids.push(loadingNote());
     }
     const unavail = f.loaded && !f.items.length && !f.sections && (f.unavailable || []).length && !f.error;
     kids.push(...status(f, f.loaded && !f.items.length && !f.sections && f.view !== 'tiles' ? (unavail ? t('NOT AVAILABLE FOR THIS ACCOUNT') : t('NOTHING HERE')) : null, banner));
@@ -450,7 +466,7 @@ export function createBrowse(ctx) {
         if (r.mode === 'alone' && a === 'from_here') say(t('PLAYING THE TRACK ALONE'));
         if (act.go) { cur.idx = focus.index(); ctx.go('now'); }
       }
-    } catch (e) { say(errText(e)); }
+    } catch (e) { fail(e); }
   }
   function openSheet(item, f, index) {
     if (sheet) return;

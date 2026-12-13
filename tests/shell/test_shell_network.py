@@ -47,6 +47,12 @@ def to_net(pg):
     pg.wait_for_selector(".netscreen, .netoff")
 
 
+def details(pg):
+    if pg.query_selector(".netgrid") is None:
+        pg.click("[data-act=details]")
+        pg.wait_for_selector(".netgrid")
+
+
 def calls(pg):
     return pg.evaluate("window.amberMock.dev.netCalls.map(c => c.cmd)")
 
@@ -75,6 +81,9 @@ def test_menu_subtitle_shows_ssid_ethernet_or_offline(browser, server):
 def test_status_and_scan_list(page):
     to_net(page)
     page.wait_for_selector(row("Mock Home"))
+    assert page.inner_text(".netsum .line") == "CONNECTED · MOCK HOME · 192.168.1.50 · 82%"
+    assert page.query_selector(".netgrid") is None                                        # the full list is behind DETAILS
+    details(page)
     status = page.inner_text(".netgrid")
     for needle in ("CONNECTED", "MOCK HOME", "192.168.1.50/24", "192.168.1.1", "DHCP", "AA:BB:CC:DD:EE:01", "82%"):
         assert needle in status, needle
@@ -121,7 +130,7 @@ def test_connect_new_network_with_password(page):
     page.wait_for_function("window.amberMock.state.network.wifi.ssid === 'Neighbour'")
     last = page.evaluate("window.amberMock.dev.netCalls.filter(c => c.cmd === 'connect').pop()")
     assert last["ssid"] == "Neighbour" and last["psk"] == "neighbourpw"
-    page.wait_for_function("document.querySelector('.netgrid').textContent.includes('NEIGHBOUR')")
+    page.wait_for_function("document.querySelector('.netsum .line').textContent.includes('NEIGHBOUR')")
     assert "Neighbour" in page.evaluate("window.amberMock.state.network.known")
     assert page.errors == []
 
@@ -218,10 +227,12 @@ def test_ethernet_tab_connect_status_and_disconnect(page):
     to_net(page)
     page.click("[data-tab-net=eth]")
     page.wait_for_selector("[data-act=eth-connect]")
-    assert "DISCONNECTED" in page.inner_text(".netgrid")
+    assert "DISCONNECTED" in page.inner_text(".netsum .line")
     page.click("[data-act=eth-connect]")
     page.wait_for_function("window.amberMock.state.network.ethernet.connected === true")
     page.wait_for_selector("[data-act=eth-disconnect]")
+    assert "192.168.1.60" in page.inner_text(".netsum .line")
+    details(page)
     grid = page.inner_text(".netgrid")
     assert "192.168.1.60/24" in grid and "AA:BB:CC:DD:EE:02" in grid and "WIRED CONNECTION 1" in grid
     assert page.evaluate("window.amberMock.dev.netCalls.find(c => c.cmd === 'connect')") == {"cmd": "connect", "iface": "ethernet"}
@@ -273,7 +284,8 @@ def test_ipconfig_static_validates_confirms_and_applies(page):
     page.wait_for_function("window.amberMock.state.network.wifi.method === 'static'")
     c = page.evaluate("window.amberMock.dev.netCalls.find(c => c.cmd === 'ipconfig')")
     assert c == {"cmd": "ipconfig", "iface": "wifi", "method": "static", "address": "192.168.1.77", "prefix": 24, "gateway": "192.168.1.1", "dns": ["192.168.1.1", "9.9.9.9"]}
-    page.wait_for_function("document.querySelector('.netgrid').textContent.includes('192.168.1.77/24')")
+    page.wait_for_function("document.querySelector('.netsum .line').textContent.includes('192.168.1.77')")
+    details(page)
     assert "STATIC" in page.inner_text(".netgrid") and "9.9.9.9" in page.inner_text(".netgrid")
     assert page.errors == []
 
@@ -306,3 +318,22 @@ def test_static_ip_on_an_ethernet_without_link_or_dhcp(page):
     c = page.evaluate("window.amberMock.dev.netCalls.find(c => c.cmd === 'ipconfig')")
     assert c["iface"] == "ethernet" and c["address"] == "192.168.77.2" and c["prefix"] == 24
     assert page.errors == []
+
+
+def test_details_toggle_frees_room_for_the_wifi_list(page):
+    to_net(page)
+    page.wait_for_selector(row("Mock Home"))
+    top_closed = page.evaluate("() => document.querySelector('.netrow').getBoundingClientRect().top")
+    assert page.evaluate("() => document.querySelectorAll('.netrow')[1].getBoundingClientRect().bottom") <= 544          # two networks fully visible without scrolling (one before)
+    page.click("[data-act=details]")
+    page.wait_for_selector(".netgrid")
+    assert "on" in page.get_attribute("[data-act=details]", "class").split()
+    assert page.evaluate("() => document.querySelector('.netrow').getBoundingClientRect().top") > top_closed + 100
+    page.click("[data-act=details]")
+    page.wait_for_selector(".netgrid", state="detached")
+    h = page.evaluate("() => document.querySelector('[data-act=details]').getBoundingClientRect().height")
+    assert h >= 48
+    # an unconnected link still has a summary line
+    page.click("[data-tab-net=eth]")
+    page.wait_for_selector("[data-act=eth-connect]")
+    assert page.inner_text(".netsum .line").startswith("DISCONNECTED")

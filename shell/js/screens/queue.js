@@ -6,6 +6,7 @@ import { h, mmss } from '../dom.js';
 import { focus } from '../focus.js';
 import { ditherCover, coverStyle } from '../dither.js';
 import { authBanner, authState } from '../banner.js';
+import { subhead } from './dsp.js';
 import { t, tr, errText, N_ } from '../i18n.js';
 
 const LABELS = {
@@ -17,13 +18,14 @@ const covers = new Map();                                                   // "
 // Route 'que': a sub-screen of NOW (the NOW tab stays highlighted). BACK / encoder long-press return to where it was opened from.
 export function createQueue(ctx) {
   let root = null, list = null, head = null, items = null, sheet = null, obs = null;
-  let shownKey = null, fetching = {}, idx = 0;
+  let shownKey = null, fetching = {}, idx = 0, headN = 0, placed = false;
   const api = { build, update, sig: () => 'que', back, sheetOpen: () => !!sheet };
 
   const source = () => store.state?.now?.source || 'nas';
   const say = msg => ctx.note(msg);
+  const fail = e => (ctx.fail ? ctx.fail(e) : say(errText(e)));
 
-  const mode = (cmd, args) => ctx.cmd(cmd, args).catch(e => say(errText(e)));
+  const mode = (cmd, args) => ctx.cmd(cmd, args).catch(fail);
 
   function back() {
     if (sheet) return closeSheet();
@@ -45,7 +47,7 @@ export function createQueue(ctx) {
     head = h('div', { class: 'qhead' });
     list = h('div', { class: 'blist scroll qlist' });
     root = h('div', { class: 'br qscreen' }, head, list);
-    shownKey = null;
+    shownKey = null; placed = false;
     repaint(true);
     return root;
   }
@@ -98,23 +100,25 @@ export function createQueue(ctx) {
         h('div', { class: 'nm' }, h('span', { class: 'qtag' }, t('NOW')), cur?.name || (store.state?.now?.title ? store.state.now.title : t('NOTHING PLAYING'))),
         h('div', { class: 'sb d' }, cur?.subtitle || ' ')));
     const clear = caps.clear && q.upcoming?.length ? h('button', { class: 'btn big qclear', onclick: () => confirmClear() }, t('CLEAR')) : null;
-    const backBtn = h('button', { class: 'btn big qback', onclick: () => api.back() }, t('< BACK'));
     // MPD's play modes (NAS only: the payload carries `modes`): SHUFFLE on/off, REPEAT off > all > one
     const modes = [];
     if (q?.modes) {
       const rep = q.modes.repeat || 'off', nextRep = { off: 'all', all: 'one', one: 'off' }[rep];
       const sh = h('button', { class: 'btn big qmode' + (q.modes.random ? ' on' : ''), 'data-act': 'shuffle', onclick: () => mode('queue.shuffle', { source: src, on: !q.modes.random }) }, q.modes.random ? t('SHUFFLE ON') : t('SHUFFLE'));
       const rp = h('button', { class: 'btn big qmode' + (rep !== 'off' ? ' on' : ''), 'data-act': 'repeat', onclick: () => mode('queue.repeat', { source: src, mode: nextRep }) }, rep === 'off' ? t('REPEAT') : rep === 'all' ? t('REPEAT ALL') : t('REPEAT ONE'));
-      items.push({ el: sh, kind: 'press', activate: () => sh.click() }, { el: rp, kind: 'press', activate: () => rp.click() });
       modes.push(sh, rp);
     }
-    const lab = h('div', { class: 'qsrc' }, backBtn, h('span', { class: 'qlab' }, LABELS[src] ? t(LABELS[src]) : src.toUpperCase()), ...modes, clear);
+    const lab = subhead(ctx, items, LABELS[src] ? t(LABELS[src]) : src.toUpperCase(), () => api.back(), ...modes, clear);
+    for (const m of modes) items.push({ el: m, kind: 'press', activate: () => m.click() });
+    if (clear) items.push({ el: clear, kind: 'press', activate: confirmClear });
+    headN = items.length;
+    lab.classList.add('qsrc'); lab.querySelector('.bk').classList.add('qback'); lab.querySelector('.crumb').classList.add('qlab');
     head.replaceChildren(lab, now);
 
     // up next
     const kids = [];
     if (src === 'spotify') { const banner = authBanner(ctx, items); if (banner) kids.push(banner); }       // sign-in problems: JUMP and the fallback need the Web API
-    if (!q) kids.push(h('div', { class: 'bnote d' }, t('LOADING...')));
+    if (!q) kids.push(h('div', { class: 'bnote d ldg' }, t('LOADING...')));
     else if (!(caps.jump || caps.add || caps.remove) && !q.upcoming.length) kids.push(h('div', { class: 'bcenter qempty' }, h('div', {}, q.note ? tr(q.note) : t('NO QUEUE FOR THIS SOURCE'))));
     else if (!q.upcoming.length) {
       const go = () => browse(src);
@@ -128,11 +132,11 @@ export function createQueue(ctx) {
         for (const it of g.rows) kids.push(rowEl(it, q));
       }
     }
-    if (clear) items.push({ el: clear, kind: 'press', activate: confirmClear });
     list.replaceChildren(...kids);
     list.scrollTop = keepScroll;
     if (sheet) return;
-    focus.set(items); focus.setIndex(keepIdx); ctx.syncInput?.();
+    const firstData = !placed && !!q; if (firstData) placed = true;      // the cursor starts on the first row, not on BACK
+    focus.set(items); focus.setIndex(firstData ? headN : keepIdx); ctx.syncInput?.();
   }
 
   function rowEl(it, q) {
@@ -164,7 +168,7 @@ export function createQueue(ctx) {
     try {
       await ctx.cmd(act.cmd, { source: source(), ...act.args });
       if (act.go) ctx.go('now');
-    } catch (e) { say(errText(e)); }
+    } catch (e) { fail(e); }
   }
   function openSheet(it, q) {
     if (sheet) return;

@@ -267,7 +267,7 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
   "usb": {"available":true,"state":"idle","error":null,"device":null,"name":null,"level_db":null,
           "inputs":[{"id":"usb:08bb:2902@usb1/1-2","name":"USB Audio CODEC","state":"available","trim_db":0.0,"auto_switch":false}]},
   "update": {"status":"idle","current":"a44826f","current_date":"2026-12-09","available":null,"behind":0,
-             "last_checked":null,"error":null},
+             "last_checked":null,"error":null,"changelog":[]},
   "network": {"available":true,
               "wifi":{"present":true,"enabled":true,"state":"connected","connection":"Home","ssid":"Home","signal":82,"method":"dhcp",
                       "ip":"192.168.1.50","prefix":24,"gateway":"192.168.1.1","dns":["192.168.1.1"],"mac":"AA:BB:CC:DD:EE:01"},
@@ -680,7 +680,7 @@ The analog input of a USB capture card (a line-in dongle such as the Behringer U
 
 ## Network (SYS > NETWORK)
 
-`backend/network.py`: `NmcliBackend` drives NetworkManager through `nmcli -t` (terse output, `\:` escapes handled; `_run` is injectable so tests never run nmcli), `MockNetworkBackend` is the in-memory twin (tests, `--mock-hw`), `NetworkService` caches the `network` state (polled every 12 s and refreshed right after each command), serialises the commands and reports changes to the controller. `network.available` is false when `nmcli` is missing or NetworkManager is not running; the shell then says so. A saved profile is matched to a network by its connection name (nmcli names the profiles it creates after the SSID); `known` lists the saved Wi-Fi profiles. The polkit rule `52-amber-network.rules` (installed like 50/51) lets the login user use the NetworkManager actions `network-control`, `enable-disable-wifi`, `wifi.scan`, `settings.modify.system` and `settings.modify.own`; `network-manager` is in `deps/apt.txt`. `state` is nmcli's device state (`connected`, `disconnected`, `unavailable`, ...), `method` is `dhcp` or `static` (from the connection's `ipv4.method`). Shell: `screens/network.js`, one tab per interface (WI-FI / ETHERNET): status grid, CONNECT / DISCONNECT, IP CONFIG sheet (DHCP or static, checked in the shell and again in the backend, always confirmed); Wi-Fi also has on/off, SCAN and the list with signal bars / lock / CONNECTED / SAVED, an action sheet and a password sheet with the on-screen keyboard; the SYS menu row shows the SSID, `ETHERNET` or `OFFLINE`.
+`backend/network.py`: `NmcliBackend` drives NetworkManager through `nmcli -t` (terse output, `\:` escapes handled; `_run` is injectable so tests never run nmcli), `MockNetworkBackend` is the in-memory twin (tests, `--mock-hw`), `NetworkService` caches the `network` state (polled every 12 s and refreshed right after each command), serialises the commands and reports changes to the controller. `network.available` is false when `nmcli` is missing or NetworkManager is not running; the shell then says so. A saved profile is matched to a network by its connection name (nmcli names the profiles it creates after the SSID); `known` lists the saved Wi-Fi profiles. The polkit rule `52-amber-network.rules` (installed like 50/51) lets the login user use the NetworkManager actions `network-control`, `enable-disable-wifi`, `wifi.scan`, `settings.modify.system` and `settings.modify.own`; `network-manager` is in `deps/apt.txt`. `state` is nmcli's device state (`connected`, `disconnected`, `unavailable`, ...), `method` is `dhcp` or `static` (from the connection's `ipv4.method`). Shell: `screens/network.js`, one tab per interface (WI-FI / ETHERNET): one summary line (`CONNECTED · SSID · IP · 82%`) with a DETAILS toggle for the full status grid (closed by default, so the Wi-Fi list gets the room), CONNECT / DISCONNECT, IP CONFIG sheet (DHCP or static, checked in the shell and again in the backend, always confirmed); Wi-Fi also has on/off, SCAN and the list with signal bars / lock / CONNECTED / SAVED, an action sheet and a password sheet with the on-screen keyboard; the SYS menu row shows the SSID, `ETHERNET` or `OFFLINE`.
 
 ## Bluetooth A2DP sink (milestone B1, first half)
 
@@ -768,7 +768,7 @@ Public API (all methods are quiet and return False/None when BlueZ is absent; no
   `PHONE HAS NO PLAYER CONTROL`. The queue of `bluetooth` stays "NO QUEUE FOR THIS SOURCE".
 - **Shell**: `screens/bluetooth.js` (route `bt`, a sub-screen of SRC; SRC > BLUETOOTH selects the source and opens it): header with BACK and PAIR (shows `CANCEL m:ss` while the window is open,
   tap again cancels), a status line (`NOT AVAILABLE` / `PAIRING — VISIBLE AS AMBER 1:43` / `CONNECTED: <name>` / `NO PHONE CONNECTED`), one row per paired device (64 px; tap = connect or
-  disconnect, a FORGET button opens a confirm sheet). Encoder: rotate/push over BACK, PAIR, rows and FORGET; long-press closes the sheet, else back to SRC. NOW with source `bluetooth`:
+  disconnect, a FORGET button opens a confirm sheet; FORGET is dimmed until its row is focused and sits 24 px from the row; the connected row is filled amber with a black name). A phone that connects while the pairing window is open ends the window (the screen sends `bt.pair_cancel`; the backend only closes it on a new pairing). Encoder: rotate/push over BACK, PAIR, rows and FORGET; long-press closes the sheet, else back to SRC. NOW with source `bluetooth`:
   title/artist/album from AVRCP, a phone glyph instead of a cover (`dither.js` `showCover(..., 'phone')`), QUEUE hidden, the progress bar only when a duration is known, "CONNECTED: <name>"
   or "PAIR A PHONE: SRC > BLUETOOTH" while nothing is loaded. SRC > BLUETOOTH > EDIT (SRC / BLUETOOTH SETTINGS, `bluetoothSettings` in `screens/bluetooth.js`): enabled, pairing window, auto source (the device name is shown, not edited: the settings rows have no text entry).
   Mock: `?mock=1&source=bluetooth` (phone connected and playing), `&bt=none` (nothing connected), `&bt=off` (no adapter); calls land in `window.amberMock.dev.btCalls`.
@@ -842,9 +842,11 @@ after the built-ins, so the arrows go built-ins first). `state.dsp.user_presets`
 
 ### DSP screen
 
-Top row: preset arrows, SAVE AS, DELETE, bypass; left the five bands (64 px wide bars), right bass, treble, balance, headroom/clip with RESET
-and CROSSOVER / SUB. Focus order for the encoder is that order (preset, SAVE AS, DELETE, bypass, bands 1-5, bass, treble, balance, RESET,
-crossover). Every control is drawn from the live state and settings, so another client's change shows at once (a drag in progress defers
+Top: a strip of preset chips (every preset visible and one tap away, the active one filled, `CUSTOM*` filled while the bands were edited by
+hand; the encoder treats the strip as one control and steps through the presets), then a secondary row: the `[X] EQ ON` toggle (bypass) on the left,
+SAVE AS and DELETE on the right; below, the five bands (64 px wide bars, the value above each) and bass, treble, balance, headroom/clip with RESET
+and CROSSOVER / SUB (56 px rows). Focus order for the encoder is that order (preset strip, EQ ON, SAVE AS, DELETE, bands 1-5, bass, treble,
+balance, RESET, crossover). Every control is drawn from the live state and settings, so another client's change shows at once (a drag in progress defers
 the redraw until pointer-up). With bypass on the bands and shelves are dimmed ("BYPASS: EQ AND SHELVES OFF"; balance still applies); in stereo
 mode CROSSOVER / SUB is dimmed with `N/A: STEREO`; DELETE is dimmed for built-ins and `custom` (tapping says why).
 SAVE AS opens a sheet at the top of the screen (so the on-screen keyboard never covers it) with a name field, filled with the next free
@@ -861,7 +863,7 @@ reference, which cancels the analog path) with `camilla_gen.response_db`, the re
 
 ## Room correction (SYS > ROOM CORRECTION, milestone 5)
 
-One-button wizard: SETUP (mic, calibration file, level meter) -> MEASURE (a 6 s log sweep per channel at 3-5 mic positions, "move mic"
+One-button wizard (while a run is in progress the header has no BACK: the action row's CANCEL, or DISCARD / DONE later, is the one exit; CANCEL asks first once there are measurements; the encoder long-press asks too): SETUP (mic, optional calibration file, level meter, a time estimate) -> MEASURE (a 6 s log sweep per channel at 3-5 mic positions, "move mic"
 prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BYPASS, DISCARD, REDO; with no bands and no preamp it says NOTHING TO CORRECT and offers neither APPLY nor A/B) -> APPLIED (A/B, UNDO, DONE).
 
 * **Method.** Farina exponential sweep 20 Hz-20 kHz, deconvolved with the inverse filter; the impulse response is cropped, its magnitude
@@ -966,15 +968,15 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   uses the MPD queue. There is no mixed queue. The action sheet only offers what the source supports (`CAPS` in
   `shell/js/screens/browse.js`): Spotify has PLAY NOW, PLAY NEXT, ADD TO QUEUE, PLAY FROM HERE (tracks inside an album/playlist) and,
   for albums/playlists/artists, SHUFFLE. Remove and reorder do not exist for Spotify (no API) and are hidden; NAS sets `edit: true`.
-- **Shell.** `SRC > SPOTIFY` selects the source and opens `spotify:home`; the NAS row is greyed ("NAS NOT CONFIGURED") until a server is configured, then it opens the NAS browser (`nas:home`).
-  SRC rows: a `.srow` container (carries the row border, amber when active) holds the source button and, for NAS, SPOTIFY and BLUETOOTH, a 96x64 EDIT
+- **Shell.** `SRC > SPOTIFY` selects the source and opens `spotify:home`; the NAS row is greyed ("NAS NOT CONFIGURED") until a server is configured and a tap on it opens the ADD NAS wizard directly; once a server exists it opens the NAS browser (`nas:home`).
+  SRC rows (80 px with 8 px gaps, so all five fit the 470 px view; the list is a `.scroll` container for more): a `.srow` container (carries the row border, amber when active) holds the source button and, for NAS, SPOTIFY and BLUETOOTH, a 96x64 EDIT
   button at the right edge (every source has one, YOUTUBE's holds the mode and resolution). EDIT opens `ctx.go('src', id)`: SRC / SPOTIFY SETTINGS, SRC / BLUETOOTH SETTINGS or SRC / NAS SETTINGS
   (the server list and the ADD NAS flow, `screens/nas.js`); BACK, Backspace and encoder long-press return to the SRC list. Encoder focus order: row, its EDIT, next row. SYS has six rows
   (no SPOTIFY / BLUETOOTH). Header: BACK
   (64 px high), breadcrumb (`SPOTIFY › PLAYLISTS › CHILL`), SEARCH. Rows are 72 px: 56 px dithered cover (lazy, `IntersectionObserver`,
   `ditherCover` in `dither.js`), name, dim subtitle, chevron (browsable) or duration (track). Home shows 5 rows per section and a
   SEE ALL row; infinite scroll requests `next_offset` near the end. Album/playlist/artist pages start with a detail header (cover,
-  PLAY, SHUFFLE). Tap a browsable row = drill in; tap a track = action sheet; long-press (500 ms) any playable row = action sheet.
+  PLAY, SHUFFLE). Tap a browsable row = drill in; tap a track = action sheet; long-press (500 ms) any playable row = action sheet. Every playable row also has a visible 64x64 `+` button (`.plus`) that opens the same sheet; the duration is shown under the title ("subtitle · m:ss"). A list that is loading shows a `LOADING...` line with a spinner glyph (`.ldg`). Browse, queue, Bluetooth and every SRC / SYS / DSP sub-screen share one header, `subhead(ctx, items, title, back, ...right)` in `screens/dsp.js` (`.bhead.subhead`: 76 px bar, 124x64 BACK, 28 px crumb); user-command errors go through `ctx.fail`.
   Encoder (via `input.grab`): rotate = highlight (auto-scroll), push = open / open the sheet, long-press = close the sheet, else back one
   level, from the root home. Search: field (on-screen keyboard on focus), 400 ms debounce, SPOTIFY | NAS toggle (NAS greyed until a server is configured), groups
   TRACKS/ALBUMS/ARTISTS/PLAYLISTS (10 each) with MORE per group (`types:[t]`, offset paging), recent queries when the field is empty.
@@ -1074,8 +1076,14 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   (`clear` when nothing plays). The payload also carries `modes: {random, repeat: off|all|one}` and the queue screen shows SHUFFLE / REPEAT buttons when it is present.
   The controller broadcasts the NAS queue when MPD's playlist version, current song or play modes change while the source is `nas` (`MpdService.queue_sig`,
   also for changes made from another MPD client).
+- **NOW screen** (`shell/js/screens/now.js`): hero text for 2-3 m (title 72 px, the only line that scrolls; artist 44, album 30, volume 40, all ellipsized) and a 32 px
+  progress bar at the bottom of the info column. Volume - / + step at once and repeat while held (280 ms, down to 70 ms, 2 steps after 1.5 s, one command in flight);
+  the volume value is a bar: tap or drag sets `volume.set` (last value wins). Tap or drag on the progress bar sends `transport.seek` on release, only for Spotify and
+  YouTube with a duration (other sources: read-only bar; backend refuses Bluetooth/NAS). The YouTube/USB error takes the album's place. Shuffle/repeat state
+  (from the queue payload `modes`, NAS only) shows after the source label. Empty NOW (no title): bar and transport hidden, CHOOSE A SOURCE goes to SRC, volume and MUTE stay.
+  Command errors go through `ctx.fail`. The visible buttons are the focus items (encoder).
 - **Shell** (`shell/js/screens/queue.js`, route `que`): a sub-screen of NOW (S5; it was a fifth tab in S4). NOW's bottom control band (anchored to the bottom edge)
-  holds prev / play / next (88 x 64), QUEUE (152 x 64) and volume - / value / + (72 x 64); the queue opens from there (`ctx.openQueue()`), (the browser's PLAYING NEXT / ADDED TO QUEUE only show a top-bar note), with the NOW tab lit either way. The tab bar is back to four 128 px tabs (NOW SRC DSP SYS). Layout: a 72 px row (64 px BACK,
+  holds prev / play / next, QUEUE (SHOW VIDEO beside it while a YouTube video is hidden), MUTE (`volume.mute`) and volume - / bar / + (all >= 64 x 64); the queue opens from there (`ctx.openQueue()`), (the browser's PLAYING NEXT / ADDED TO QUEUE only show a top-bar note), with the NOW tab lit either way. The tab bar is back to four 128 px tabs (NOW SRC DSP SYS). Layout: a 72 px row (64 px BACK,
   source label `SPOTIFY QUEUE · SHARED WITH YOUR PHONE`, CLEAR when supported), the current track strip (88 px: 64 px cover, NOW tag, title, artist), then the
   browse's 72 px rows with 36 px group headers; a Spotify account banner (with SIGN IN) tops the list when the account needs attention.
   Tap = action sheet built from `capabilities` and `jumpable` (JUMP HERE; MOVE UP/DOWN, REMOVE for editable queues; a CLEAR confirmation sheet when
@@ -1097,9 +1105,10 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
 ## Updates (SYS > UPDATE)
 
 `src/amber/backend/updates.py` (`UpdateService`, `MockUpdates` under `--mock-hw`; `ctrl.updates`, its task started by `Controller.start`).
-State `update` = `{status, current, current_date, available, behind, last_checked, error}`; `status` is `idle` (never checked) `| checking | up_to_date |
+State `update` = `{status, current, current_date, available, behind, last_checked, error, changelog}` (`changelog`: up to 5 commit subjects of `HEAD..@{u}` while `behind` > 0, shown as one `NEW: ...` line on the screen); `status` is `idle` (never checked) `| checking | up_to_date |
 available | applying | failed`. `current` is the short sha of HEAD (`current_date` its commit date), `available` the short sha of the upstream when `behind` > 0,
 `last_checked` epoch s of the last successful check, `error` the reason of a `failed` (offline, no upstream, unit failure with the hint `journalctl -u amber-update.service`).
+- **Start**: `run()` does `resume()` and then `startup()`: `current` / `current_date` are read from git, and one check runs when the last check is unknown or older than a day (always the case after a backend start). It is quiet: offline or no upstream leaves `status` `idle` with no error (retried every 5 min by the auto loop until it succeeds), so the screen shows the version without a CHECK. A running or failed unit is never overridden.
 - **Check**: `git fetch` (60 s timeout), then `rev-list --count HEAD..@{u}`. Offline, not a git checkout or no upstream branch is `failed` with a text, never an exception.
 - **Apply**: `systemctl start --no-block amber-update.service`. The unit (`system/etc/systemd/system/amber-update.service`, oneshot, `User=<login user>`,
   `WorkingDirectory=<clone>`) runs `git pull --ff-only && ./install.sh --yes --no-reboot-prompt`, i.e. exactly the manual update; the installer uses sudo for its system

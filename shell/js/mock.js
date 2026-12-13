@@ -284,7 +284,7 @@ export function createMock(store) {
       devices: [{ addr: 'AA:BB:CC:00:11:22', name: 'Mock Phone', paired: true, connected: false, trusted: true }, { addr: 'AA:BB:CC:33:44:55', name: 'Kitchen Tablet With A Rather Long Name', paired: true, connected: false, trusted: true }] },
     nas: { servers: [], scanning: false, discovering: false, discovered: [] }, youtube: { available: true, running: false, video: false, video_hidden: false },
     usb: { available: false, state: 'idle', error: null, device: null, name: null, level_db: null, inputs: [] },
-    update: { status: 'idle', current: 'a44826f', current_date: '2026-12-09', available: null, behind: 0, last_checked: null, error: null },
+    update: { status: 'idle', current: 'a44826f', current_date: '2026-12-09', available: null, behind: 0, last_checked: null, error: null, changelog: [] },
     // ?net=off: no NetworkManager, ?net=eth: Ethernet only, ?net=none: nothing connected
     network: null,
     roomcorr: null,
@@ -383,7 +383,7 @@ export function createMock(store) {
     return { source: 'spotify', current: cur, previous: [], upcoming: up, capabilities: CAPS.spotify, context: { uri: q.contextUri, name: q.contextName } };
   }
   const pushQueue = src => store.setQueue(queuePayload(src));
-  const dev = { usbCalls: [], favs: favLoad(), favCalls: [], netCalls: [], unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [], rcCalls: [], wakes: 0 };
+  const dev = { usbCalls: [], seekCalls: [], volCalls: [], favs: favLoad(), favCalls: [], netCalls: [], unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [], rcCalls: [], wakes: 0 };
   let btTimer = 0;
   const NETS = { 'Mock Home': [82, 'WPA2', 'mockpassword'], 'Neighbour': [45, 'WPA2', 'neighbourpw'], 'Cafe Guest': [30, '', ''], 'Far Away': [12, 'WPA1 WPA2', 'farawaypw'] };
   const netIp = { wifi: { method: 'dhcp', ip: '192.168.1.50', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] }, ethernet: { method: 'dhcp', ip: '192.168.1.60', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] } };
@@ -605,9 +605,10 @@ export function createMock(store) {
     'nas.rescan': a => { dev.nasCalls.push({ cmd: 'rescan', ...a }); return { started: a.id ? 1 : st.nas.servers.length }; },
     'spotify.login': () => { st.spotify = { ...st.spotify, ...spotifyState(true), engine: st.spotify.engine }; dev.logins = (dev.logins || 0) + 1; push(); },
     'spotify.logout': () => { st.spotify = { ...st.spotify, ...spotifyState(false), engine: st.spotify.engine }; push(); },
-    'volume.set': a => { st.volume.db = Math.max(st.volume.min_db, Math.min(st.volume.max_db, a.db)); vol(); push(); },
-    'volume.step': a => { handlers['volume.set']({ db: st.volume.db + a.steps }); },
+    'volume.set': a => { dev.volCalls.push({ cmd: 'set', db: a.db }); st.volume.db = Math.max(st.volume.min_db, Math.min(st.volume.max_db, a.db)); vol(); push(); },
+    'volume.step': a => { dev.volCalls.push({ cmd: 'step', steps: a.steps }); handlers['volume.set']({ db: st.volume.db + a.steps }); },
     'volume.mute': a => { st.volume.muted = !!a.on; vol(); push(); },
+    'transport.seek': a => { if (!['spotify', 'youtube'].includes(st.now.source)) throw new Error('seek is only available for Spotify'); dev.seekCalls.push(a.position); st.now.position = a.position; sync(true); },
     'transport.toggle': () => { st.now.position = pos(); st.now.playing = !st.now.playing; if (st.now.source === 'bluetooth') st.bluetooth.playing = st.now.playing; sync(true); },
     'transport.play': () => { st.now.playing = true; sync(); }, 'transport.pause': () => { st.now.playing = false; sync(); },
     'transport.next': () => { if (st.now.source === 'bluetooth') return; loadTrack(ti + 1); st.now.playing = true; sync(true); },
@@ -722,7 +723,7 @@ export function createMock(store) {
       await new Promise(r => setTimeout(r, 300));
       const mode = new URLSearchParams(location.search).get('update');
       if (mode === 'offline') { st.update.status = 'failed'; st.update.error = 'cannot reach the update server (offline?)'; }
-      else { Object.assign(st.update, mode === 'available' ? { status: 'available', behind: 2, available: 'b123456' } : { status: 'up_to_date', behind: 0, available: null }, { last_checked: nowS(), error: null }); }
+      else { Object.assign(st.update, mode === 'available' ? { status: 'available', behind: 2, available: 'b123456', changelog: ['Fix the NAS add flow', 'Bigger NOW text'] } : { status: 'up_to_date', behind: 0, available: null, changelog: [] }, { last_checked: nowS(), error: null }); }
       push(); return { current: st.update.current, available: st.update.available, behind: st.update.behind, checked_at: st.update.last_checked };
     },
     'update.apply': () => {
