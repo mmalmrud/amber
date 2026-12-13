@@ -7,7 +7,7 @@
 .now .top{display:flex;gap:24px;flex:1;min-height:0}
 .cover{width:280px;height:280px;flex:none;border:2px solid var(--a);position:relative;background:#000}
 .cover canvas{display:block;width:276px;height:276px;image-rendering:pixelated}
-.info{flex:1;min-width:0;display:flex;flex-direction:column;height:280px}
+.info{flex:1;min-width:0;display:flex;flex-direction:column;min-height:280px}      /* grows into the band above the transport row */
 .info .lbl{font-size:24px;color:var(--d);white-space:nowrap}
 .glyph{display:inline-block}
 .glyph.pulse{animation:pulse 2.4s ease-in-out infinite alternate}
@@ -18,24 +18,35 @@
 .mq.go>span{animation:mq var(--dur,10s) ease-in-out infinite}
 .mq.clip{text-overflow:ellipsis}
 @keyframes mq{0%,14%{transform:translateX(0)}50%,64%{transform:translateX(var(--dx))}100%{transform:translateX(0)}}
-.title{font-size:52px;line-height:1.05;margin-top:8px;min-height:55px}
-.artist{font-size:34px;margin-top:4px}
-.album{font-size:26px;color:var(--d);margin-top:4px}
-.errline{font-size:26px;margin-top:8px;border:2px solid var(--a);padding:0 10px;align-self:flex-start;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.title{font-size:72px;line-height:1.05;margin-top:4px;min-height:76px}               /* readable from 2-3 m; only the title scrolls */
+.artist,.album,.errline{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.artist{font-size:44px;line-height:48px;margin-top:2px}
+.album{font-size:30px;line-height:34px;color:var(--d);margin-top:2px}
+.errline{font-size:30px;line-height:30px;margin-top:4px;border:2px solid var(--a);padding:0 10px;align-self:flex-start;max-width:100%}      /* takes the album's place */
+.album[hidden]{display:none}
+.info .modes{color:var(--d)}
 .errline[hidden]{display:none}
 .cursor{display:inline-block;width:.45em;height:.8em;background:var(--a);margin-left:3px;vertical-align:-.05em;animation:blink 1s steps(1) infinite}
 .cursor.off{display:none}
 .spacer{flex:1}
-.pg{height:24px;border:2px solid var(--b);position:relative}
+.pg{height:32px;border:2px solid var(--b);position:relative;touch-action:none;cursor:pointer}
+.pg.ro{cursor:default}
 .pg i{position:absolute;inset:0;background:repeating-linear-gradient(90deg,var(--a) 0 8px,transparent 8px 10px);clip-path:inset(0 100% 0 0)}
 .times{margin-top:6px;color:var(--d);font-size:26px;display:flex;justify-content:space-between}
 .transport{display:flex;gap:12px;align-items:center;flex:none;margin:14px 0 8px}      /* anchored to the bottom edge of the view */
 .transport .sp{flex:1;min-width:0}
-.transport .tb{min-width:88px;padding:0}                                              /* prev / play / next: 88 x 64 */
-.transport .qbtn{min-width:152px}
-.now .vidbtn{min-height:64px;min-width:64px;align-self:flex-start;margin-top:8px}
-.transport .vb{min-width:72px}
-.volbox{min-width:104px;text-align:center;font-size:28px;white-space:nowrap}
+.transport .tb{min-width:72px;padding:0}                                              /* prev / play / next: 72+ x 64 */
+.transport .qbtn{min-width:112px;padding:0 8px}
+.transport .vidbtn{flex:none;min-width:64px;padding:0 10px;font-size:28px;white-space:nowrap}
+.transport .mutebtn{min-width:88px;padding:0 8px}
+.transport .vb{min-width:64px;touch-action:manipulation}
+.volbox{position:relative;width:176px;min-width:120px;height:64px;flex:0 1 176px;border:2px solid var(--b);display:flex;align-items:center;justify-content:center;font-size:40px;white-space:nowrap;touch-action:none;cursor:pointer;overflow:hidden}
+.volbox i{position:absolute;inset:0;background:repeating-linear-gradient(90deg,var(--b) 0 8px,transparent 8px 10px);clip-path:inset(0 100% 0 0)}
+.volbox span{position:relative}
+.now .choose{display:none;min-height:64px;align-self:flex-start;margin-bottom:12px}
+/* empty NOW (NOTHING PLAYING): no progress bar, no dead transport; CHOOSE A SOURCE goes to SRC (the volume stays) */
+.now.empty .choose{display:block}
+.now.empty .pg,.now.empty .times,.now.empty .transport .tb:not(.vb):not(.mutebtn),.now.empty .transport .qbtn{visibility:hidden}
 
 /* SRC */
 .src{overflow-y:auto;touch-action:pan-y}                                                                  /* five 80 px rows + 8 px gaps = 432 px fit the 470 px view; more rows scroll by touch */
@@ -196,7 +207,7 @@
 /* NOW, Bluetooth source: no cover art over AVRCP, a placeholder in the dithered style */
 .cover.btcover canvas{opacity:.9}
 .now.bt .qbtn{visibility:hidden}
-.now.usb .tb:not(.vb){visibility:hidden}                 /* a USB input has no transport and no queue (the volume stays) */
+.now.usb .tb:not(.vb):not(.mutebtn){visibility:hidden}                 /* a USB input has no transport and no queue (the volume stays) */
 .now.bt.nodur .times,.now.bt.nodur .pg{visibility:hidden}
 
 /* SYS > OUTPUTS: device list, output rows with EDIT (as in SRC), editor and add flow; view 960x470, 64 px targets */
