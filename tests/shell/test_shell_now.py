@@ -106,10 +106,13 @@ def test_volume_hold_repeats_and_accelerates(open_now):
     b = box(pg, "[aria-label='volume up']")
     pg.mouse.move(b["x"] + 30, b["y"] + 30)
     pg.mouse.down()
-    pg.wait_for_timeout(1000)
+    # wait on the commands, not on a clock: held long enough, the repeats come and the step doubles
+    pg.wait_for_function("window.amberMock.dev.volCalls.filter(c => c.cmd === 'step' && Math.abs(c.steps) === 2).length >= 1", timeout=15000)
     pg.mouse.up()
-    n = pg.evaluate("window.amberMock.dev.volCalls.filter(c => c.cmd === 'step').length")
-    assert n >= 4, n                                                         # 1 at once, then a repeat every <= 280 ms
+    steps = pg.evaluate("window.amberMock.dev.volCalls.filter(c => c.cmd === 'step').map(c => c.steps)")
+    n = len(steps)
+    assert n >= 5, n                                                         # 1 at once, the first repeat after 450 ms, then every <= 280 ms
+    assert 2 in [abs(x) for x in steps]                                      # after 1.5 s the step doubles
     pg.wait_for_timeout(500)
     assert pg.evaluate("window.amberMock.dev.volCalls.filter(c => c.cmd === 'step').length") == n         # released: it stops
     # a plain tap steps once (the pointer press, not a second step from the click)

@@ -117,14 +117,14 @@ def test_now_control_band_is_anchored_and_every_button_is_a_touch_target(page):
     shot(page, "now")
     bottom = box(band)["y"] + box(band)["height"]
     assert bottom == 520                                                    # view bottom (544) - 16 padding - 8 margin, whatever the content
-    btns = [box(b) for b in page.locator(".transport button").all()]
-    assert len(btns) == 6 and page.locator(".transport .qbtn").inner_text() == "QUEUE"
+    btns = [bb for bb in (box(b) for b in page.locator(".transport button").all()) if bb]      # SHOW VIDEO is hidden here
+    assert len(btns) == 7 and page.locator(".transport .qbtn").inner_text() == "QUEUE"
     assert all(b["width"] >= 64 and b["height"] >= 64 for b in btns)
     assert all(b["y"] + b["height"] <= 544 and b["x"] >= 24 and b["x"] + b["width"] <= 936 for b in btns)
     xs = sorted(btns, key=lambda b: b["x"])
     assert all(b["x"] >= a["x"] + a["width"] + 8 for a, b in zip(xs, xs[1:]))          # no overlaps, gaps of at least 8 px
     vol = box(page.locator(".volbox"))
-    assert xs[4]["x"] + xs[4]["width"] <= vol["x"] and vol["x"] + vol["width"] <= xs[5]["x"]    # "-" value "+" in that order
+    assert xs[5]["x"] + xs[5]["width"] <= vol["x"] and vol["x"] + vol["width"] <= xs[6]["x"]    # "-" bar "+" in that order (MUTE before them)
     page.evaluate("() => { const m = window.amberMock; m.loadTrack(1); }")     # a very long title does not move the band
     page.wait_for_timeout(300)
     assert box(page.locator(".transport"))["y"] + box(page.locator(".transport"))["height"] == bottom
