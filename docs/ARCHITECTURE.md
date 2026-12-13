@@ -434,6 +434,32 @@ Plain HTML/CSS/ES modules, no build step, no CDN (the Pi may be offline): fonts 
 `shell/fonts/`. 960x544 fixed canvas. `?mock=1` runs against an in-page fake backend so the UI
 can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
 
+### Chrome: knob model, offline banner, errors, theme (UI review fixes)
+- **Encoder (`input.js`, `focus.js`).** The shell always holds the encoder (`input.grab` on after the first render), so it does the volume itself. Two modes.
+  **VOL** (default, cursor hidden): turn = `volume.step` on every screen; push = play/pause on NOW, and on any other screen with focus items it enters **NAV**;
+  long-press = home as before (on NOW, where home is a no-op, a long-press enters NAV instead). **NAV**: turn moves the cursor, push activates (`press`) or enters
+  edit (`edit`: slider, `< >` row, segmented row: turn edits, push confirms). NAV ends after 4 s without a turn or push (`NAV_MS`, which also cancels an edit),
+  on any touch, and never while a sheet or confirm page is open or a wizard asks (`view.navSticky()`, the room-correction wizard does): sheets, confirms and
+  wizards stay fully usable with the knob. A top-bar chip shows `NAV` (filled) while navigating and `VOL` for 1.5 s when it ends. The keyboard fallback keeps
+  Up/Down as cursor keys (the first press enters NAV) and Left/Right as encoder turns; without focus items Up/Down are volume.
+- **Tabs in the ring (F05).** The ring is `[tabs item, ...items]`; the tabs item lives in `focus.js` outside `items`, so screens' `focus.index()` / `setIndex()`
+  are unchanged. Turn up from the first item to reach it; its `.tab.active` gets the cursor, push enters edit and the turn cycles the four tabs (the NAV state
+  and the tabs edit survive the screen change, `focus.reset()`). NOW registers its own items (QUEUE, transport ...) for NAV.
+- **Focus marker (F19).** `.focus::before` draws a ">" at the left edge; the amber fill stays reserved for state (active / editing).
+- **Offline (F11).** While the websocket is down `#nolink` (a 40 px `NO LINK TO AMBER · RETRYING` banner at the top of the content area) shows, the view is dimmed
+  to 30 % and `pointer-events:none`; the old `#st-link` chip is gone. `ctx.fail(e)` (main.js) is the shared handler of a failed user command: an `ERR <message>`
+  note in the top bar for 6 s (notices last 3.5 s), silent while the link is down. Screens use `.catch(e => (ctx.fail || (() => {}))(e))`; the silent
+  `.catch(() => {})` stays only for housekeeping commands (`display.wake`, `input.grab`, `shell.ready`).
+- **Theme.** `--b` (borders, inactive tabs, outlines) is `#805500` (3.2:1 on black); `--hair` (`#3D2900`) is for divider lines only (base.css lists the dividers).
+  `::selection` is amber on black. The glow (`text-shadow` on `#app`) is switched off for text under 26 px (list in base.css; tests/shell/test_shell_chrome.py walks
+  the screens and fails on a small text with a shadow). `display.high_contrast` (SYS > DISPLAY & IDLE, `apply: live`): `html[data-contrast=high]`, glow and
+  scanlines off (`fx.js` zeroes `--glow-a` / `--scan-a`), `--b` `#B87800`, `--hair` `#805500`, `--d` `#E09600`.
+- **Settings layout (F15, F34, F35).** `settingRow()` (controls.js) picks the control: bool = toggle row, string = text sheet, enum of up to 4 values = segmented
+  buttons in the row (`.row.sr`, 56 px segments, 8 px gaps, 64 px row), anything else `< value >` with 72x56 arrows. Rows are 56 px. SYS > AUDIO / DISPLAY are one
+  column with group headings; a schema `note` (new optional field next to `label`, translated like it) is the explanation shown under the row, labels stay short.
+  The SYS menu rows show their value (`LANGUAGE · ENGLISH`, `48 KHZ · 24 BIT`); POWER DOWN is a small outlined button top right (last in the ring; it still confirms).
+  Tab widths are flexible (`min-width:128px`), the highlight follows the active tab's box (`placeHl()` in main.js), so `SPELAS NU` is not cramped.
+
 ### SYS > OUTPUTS (`shell/js/screens/outputs.js`)
 
 SYS has an OUTPUTS row (subtitle `3 DEVICES · 1 EXTRA`) that opens `SYS / OUTPUTS`. Routes under tab `sys`: `outputs` (device list), `dev:<device id>` (device page),
@@ -552,7 +578,7 @@ Watched-reboot checklist (white flash and boot):
   rise limit apply), applied through `set_volume`, and Soloist is set back to 100; events with v == 100 are ignored (no loop). A Soloist
   found below 100 % at first connect is reset to 100 without touching the DSP.
 - **Shell**: SRC > SPOTIFY selects the source and opens the browser; NOW shows "CAST TO <name> FROM THE SPOTIFY APP" while nothing is loaded
-  (or "SPOTIFY ENGINE OFFLINE" / "PAIR: CHOOSE '<NAME>' IN A SPOTIFY APP ONCE", S5). Covers are loaded straight from Spotify's CDN with `crossOrigin=anonymous`.
+  (or "SPOTIFY ENGINE NOT RUNNING" / "PAIR: CHOOSE '<NAME>' IN A SPOTIFY APP ONCE", S5). Covers are loaded straight from Spotify's CDN with `crossOrigin=anonymous`.
 
 ## YouTube (yt-dlp + mpv)
 
@@ -970,9 +996,9 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   uses the MPD queue. There is no mixed queue. The action sheet only offers what the source supports (`CAPS` in
   `shell/js/screens/browse.js`): Spotify has PLAY NOW, PLAY NEXT, ADD TO QUEUE, PLAY FROM HERE (tracks inside an album/playlist) and,
   for albums/playlists/artists, SHUFFLE. Remove and reorder do not exist for Spotify (no API) and are hidden; NAS sets `edit: true`.
-- **SRC screen (F18, F29).** A header row with a SEARCH button (opens a fresh search on the active source if it can search, else the first ready of SPOTIFY, NAS, YOUTUBE; `browse.openSearch`) sits above the rows; the F28 strip mounts between them. Every row carries a one-word live status (`sourceStatus` in `screens/src.js`): PLAYING, READY, NOT CONNECTED, NOT SET UP, UNAVAILABLE. The button at the row's right edge is SETTINGS (150x64, was EDIT; it opens the same sub-screens). Opening SPOTIFY, NAS or YOUTUBE only browses: the source switches when playback starts (`browse.play` selects it in the backend); BLUETOOTH still selects on tap. Search: recent queries are chips (`.schips .schip`), an empty result is a `.nores` block (what was searched and a hint), and an unconfigured source's toggle is dashed at the dim text colour.
+- **SRC screen (F18, F29).** A header line (64 px: a SEARCH button, with the F28 strip beside it inside `.shead`) above five 72 px rows (6 px gaps) fits the view without scrolling. The SEARCH button (opens a fresh search on the active source if it can search, else the first ready of SPOTIFY, NAS, YOUTUBE; `browse.openSearch`) sits above the rows. Every row carries a one-word live status (`sourceStatus` in `screens/src.js`): PLAYING, READY, NOT CONNECTED, NOT SET UP, UNAVAILABLE (not OFFLINE: the Swedish OFFLINE means no network, while these are missing engines or tools; the Spotify hint line under the name reads SPOTIFY ENGINE NOT RUNNING). The button at the row's right edge is SETTINGS (150x64, was EDIT; it opens the same sub-screens). Opening SPOTIFY, NAS or YOUTUBE only browses: the source switches when playback starts (`browse.play` selects it in the backend); BLUETOOTH still selects on tap. Search: recent queries are chips (`.schips .schip`), an empty result is a `.nores` block (what was searched and a hint), and an unconfigured source's toggle is dashed at the dim text colour.
 - **Shell.** `SRC > SPOTIFY` opens `spotify:home` (it no longer selects the source); the NAS row is greyed ("NAS NOT CONFIGURED") until a server is configured and a tap on it opens the ADD NAS wizard directly; once a server exists it opens the NAS browser (`nas:home`).
-  SRC rows (80 px with 8 px gaps, so all five fit the 470 px view; the list is a `.scroll` container for more): a `.srow` container (carries the row border, amber when active) holds the source button and, for NAS, SPOTIFY and BLUETOOTH, a 96x64 EDIT
+  SRC rows (72 px with 6 px gaps, so a header line and all five fit the 470 px view; the list is a `.scroll` container for more): a `.srow` container (carries the row border, amber when active) holds the source button and, for NAS, SPOTIFY and BLUETOOTH, a 96x64 EDIT
   button at the right edge (every source has one, YOUTUBE's holds the mode and resolution). EDIT opens `ctx.go('src', id)`: SRC / SPOTIFY SETTINGS, SRC / BLUETOOTH SETTINGS or SRC / NAS SETTINGS
   (the server list and the ADD NAS flow, `screens/nas.js`); BACK, Backspace and encoder long-press return to the SRC list. Encoder focus order: row, its EDIT, next row. SYS has six rows
   (no SPOTIFY / BLUETOOTH). Header: BACK
@@ -1095,7 +1121,7 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   **No toasts.** `ctx.note(text)` puts a short global message in the top bar's status area (`#note`, 3.5 s, replaces the status items meanwhile); the backend's
   `notice` event does the same (device connected/disconnected, DSP config rejected, phone has no player...). Errors of one screen go inline in its layout (NOW:
   `STREAM STALLED` / a refused command in `.errline` under the title; the text-edit sheet's message line). Pure confirmations (SAVED, ADDED, REMOVED...) are gone: the
-  changed screen is the confirmation. **Top bar** (`#status`, right of the tabs): `NO LINK`,
+  changed screen is the confirmation. **Top bar** (`#status`, right of the tabs): `NAV` / `VOL` (knob mode, see Chrome above; no link is the `#nolink` banner),
   `CLIP`, `DSP OFFLINE`, `MUTE`, a Soloist chip (`ENGINE 9D` / `ENGINE EXPIRED` / `ENGINE CHECK FAILED`, while the condition holds), then network (`WIFI 72%`, `ETH`, `OFFLINE`
   from `state.network`), `BT <DEVICE>` (the connected Bluetooth device; ellipsis when long) and `[>]` / `[||]` (play state of `now`, hidden without a source). The output
   label and the volume dB are no longer in the bar; volume shows in the overlay (encoder / `volume` event) and on NOW. Queue payloads carry `rev` (taken when the backend started computing them); `store.setQueue`

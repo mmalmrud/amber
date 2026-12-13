@@ -43,7 +43,7 @@ def test_tabs_and_no_console_errors(page):
         assert needle in page.inner_text("#view")
     page.click("[data-tab=sys]")
     page.get_by_text("DISPLAY & IDLE").click()
-    page.get_by_text("GLOW").locator("..").get_by_text(">").click()
+    page.locator("[data-key='display.glow'] [data-val=high]").click()
     page.wait_for_timeout(200)
     assert page.evaluate("getComputedStyle(document.getElementById('app')).getPropertyValue('--glow-a')").strip() == "0.7"
     assert page.errors == []
@@ -65,8 +65,8 @@ def test_headphones_screen_and_poweroff_wake_swallow(page):
 
 
 def test_infinite_animations_and_glow_stop_when_display_is_not_fully_on(page):
-    anim = "getComputedStyle(document.querySelector('#st-link')).animationName"
-    page.evaluate("document.getElementById('st-link').hidden = false")
+    anim = "getComputedStyle(document.querySelector('#st-dsp')).animationName"
+    page.evaluate("document.getElementById('st-dsp').hidden = false")
     assert page.evaluate(anim) == "blink"
     glow = "getComputedStyle(document.getElementById('app')).textShadow"
     assert page.evaluate(glow) != "none"

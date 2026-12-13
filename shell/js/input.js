@@ -16,7 +16,7 @@ export function setupInput(ctx) {
   }, true);
   for (const t of ['pointerup', 'click', 'pointermove', 'mousedown', 'mouseup', 'touchstart'])
     addEventListener(t, e => { if (swallow) { e.stopPropagation(); e.preventDefault(); if (t === 'click' || t === 'pointerup') swallow = false; } }, true);
-  addEventListener('pointerdown', () => focus.hide());
+  addEventListener('pointerdown', () => focus.hide());       // a touch ends NAV
 
   // Every interaction restarts the backend's dim/sleep timers (it only sees commands): at most one message a second.
   let pressed = false;
@@ -33,17 +33,29 @@ export function setupInput(ctx) {
   addEventListener('pointermove', () => { if (pressed) activity(); }, true);       // a drag
   addEventListener('scroll', () => { if (pressed) activity(); }, true);            // not content scrolling by itself
 
+  // Knob model (docs/ARCHITECTURE.md "Encoder"): VOL = turn is volume, push is play/pause on NOW and enters NAV on any other screen with a list;
+  // NAV (focus.nav()) = turn moves the cursor, push activates. On NOW itself a long-press (home would be a no-op there) enters NAV.
+  const onNow = () => ctx.route.tab === 'now' && !ctx.route.sub;
+  const volume = d => ctx.cmd('volume.step', { steps: Math.sign(d) * Math.abs(Math.round(d)) }).catch(e => ctx.fail?.(e));
   const onDelta = d => {
     if (!Math.round(d)) return;
-    if (grabbed && focus.has()) { for (let i = 0; i < Math.abs(d); i++) focus.delta(Math.sign(d)); }
-    else ctx.cmd('volume.step', { steps: Math.sign(d) * Math.abs(Math.round(d)) }).catch(() => {});
+    if (focus.nav()) { for (let i = 0; i < Math.abs(d); i++) focus.delta(Math.sign(d)); }
+    else volume(d);
   };
-  const onPush = () => { if (grabbed && focus.has()) focus.push(); else ctx.cmd('transport.toggle').catch(() => {}); };
+  const onPush = () => {
+    if (focus.nav()) focus.push();
+    else if (focus.has() && !onNow()) focus.enterNav();
+    else ctx.cmd('transport.toggle').catch(e => ctx.fail?.(e));
+  };
+  const onLong = () => {
+    if (onNow() && !focus.nav()) focus.enterNav();
+    else { if (focus.nav() && onNow()) focus.exitNav(); ctx.longpress(); }
+  };
 
   store.onEvent((name, data) => {
     if (name === 'encoder') onDelta(data.delta);
     else if (name === 'encoder_push') onPush();
-    else if (name === 'encoder_long') ctx.longpress();
+    else if (name === 'encoder_long') onLong();
     else if (name === 'home') ctx.home();
   });
 
@@ -52,8 +64,10 @@ export function setupInput(ctx) {
     const k = e.key;
     if (k === 'ArrowRight') onDelta(1);
     else if (k === 'ArrowLeft') onDelta(-1);
-    else if (k === 'ArrowDown') onDelta(grabbed ? 1 : -1);
-    else if (k === 'ArrowUp') onDelta(grabbed ? -1 : 1);
+    else if (k === 'ArrowDown' || k === 'ArrowUp') {          // keyboard fallback: up/down move the cursor (the first press enters NAV), without a list they are volume
+      const d = k === 'ArrowDown' ? 1 : -1;
+      if (focus.nav()) focus.delta(d); else if (focus.has()) focus.enterNav(); else volume(-d);
+    }
     else if (k === 'Enter') onPush();
     else if (k === 'Escape') ctx.home();
     else if (k === 'Backspace') ctx.back();
@@ -62,10 +76,9 @@ export function setupInput(ctx) {
   });
 
   return {
-    sync() {                         // grab the encoder whenever the screen has focusable items
-      const want = focus.has();
-      if (want !== grabbed) { grabbed = want; ctx.cmd('input.grab', { on: want }).catch(() => {}); }
+    sync() {                         // the shell always holds the encoder: it has the tabs to reach, and does the volume itself
+      if (!grabbed) ctx.cmd('input.grab', { on: true }).then(() => { grabbed = true; }, () => {});       // retried by the next render / on reconnect
     },
-    resend() { if (grabbed) ctx.cmd('input.grab', { on: true }).catch(() => {}); },
+    resend() { ctx.cmd('input.grab', { on: true }).then(() => { grabbed = true; }, () => {}); },
   };
 }

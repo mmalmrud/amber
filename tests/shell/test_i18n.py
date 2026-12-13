@@ -35,7 +35,7 @@ def pairs():
 
 KEY = re.compile(r"""(?<![\w.$])(?:t|tr|N_)\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")""")
 # texts that are looked up with a variable (t(st), t(sub0) ...): listed here so the table cannot lose them
-DYNAMIC = ["NOW", "SRC", "DSP", "SYS", "NO LINK", "CLIP", "DSP OFFLINE", "MUTE", "KBD", "on-screen keyboard", "ERR",
+DYNAMIC = ["NOW", "SRC", "DSP", "SYS", "NO LINK TO AMBER · RETRYING", "NAV", "VOL", "CLIP", "DSP OFFLINE", "MUTE", "KBD", "on-screen keyboard", "ERR",
            "NOT CONNECTED", "ACTIVE", "OFF", "CONNECTED", "DISCONNECTED", "CONNECTING", "UNAVAILABLE", "UNMANAGED", "NO CABLE", "OFFLINE", "NOT PAIRED",
            "RUNNING", "STARTING", "STOPPED", "ERROR", "MAINS", "SUB", "HEADPHONES", "VU", "SPOTIFY", "YOUTUBE", "BLUETOOTH", "NAS", "STATIC", "DHCP",
            "AVAILABLE", "PLAYING", "IN USE BY ROOM CORRECTION", "VIDEO", "AUDIO", "ANOTHER DEVICE", "RECENT", "PLAYLISTS", "SAVED ALBUMS", "SEARCH"]
@@ -58,6 +58,8 @@ def schema_keys() -> set:
             continue
         if v.get("label"):
             out.add(v["label"])
+        if v.get("note"):
+            out.add(v["note"])
         out.update((v.get("value_labels") or {}).values())
         if v.get("type") == "enum" and not v.get("value_labels"):
             out.update(x.replace("_", " ").upper() for x in v["values"] if isinstance(x, str))
@@ -150,15 +152,13 @@ def tab(pg, name):
 
 
 def set_language(pg, value):
-    """Through the panel itself: SYS > DISPLAY & IDLE > the language row (its < / > arrows step the enum)."""
+    """Through the panel itself: SYS > DISPLAY & IDLE > the language row (its ENGLISH | SVENSKA segments)."""
     pg.evaluate("document.querySelector('[data-tab=sys]').click()")
     settle(pg, 350)
     pg.locator(".sysmenu .row").nth(4).click()
     settle(pg, 350)
     row = pg.locator("[data-key='display.language']")
-    cur = row.locator(".v").inner_text()
-    if (cur == "SVENSKA") != (value == "sv"):
-        row.locator(".arr").nth(1 if value == "sv" else 0).click()
+    row.locator(f"[data-val={value}]").click()                # segmented ENGLISH | SVENSKA
     settle(pg)
 
 
@@ -182,7 +182,7 @@ def leftovers(text):
 def test_language_switches_live_and_back(page):
     assert page.inner_text("[data-tab=now]") == "NOW"
     set_language(page, "sv")
-    assert [page.inner_text(f"[data-tab={t}]") for t in ("now", "src", "dsp", "sys")] == ["SPELAS NU", "KÄLLA", "LJUD", "SYSTEM"]
+    assert [page.inner_text(f"[data-tab={t}]") for t in ("now", "src", "dsp", "sys")] == ["SPELAS NU", "KÄLLA", "TON", "SYSTEM"]
     assert "SKÄRM & VILA" in page.inner_text("#view")           # the page we are on was re-rendered in place
     assert page.evaluate("document.documentElement.lang") == "sv" and page.evaluate("localStorage.getItem('amber.lang')") == "sv"
     set_language(page, "en")

@@ -30,7 +30,7 @@ def box(pg, sel):
 def test_bar_hidden_when_list_does_not_overflow(page):
     page.click("[data-tab=src]")
     page.wait_for_timeout(300)
-    assert page.evaluate("document.querySelectorAll('.sbar:not([hidden])').length") == 1      # SRC now overflows (SEARCH header + five rows): its bar shows
+    assert page.evaluate("document.querySelectorAll('.sbar:not([hidden])').length") == 0
     enter_spotify(page)
     page.get_by_text("SEE ALL PLAYLISTS").click()
     page.wait_for_selector(".tile")

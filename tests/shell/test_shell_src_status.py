@@ -116,3 +116,24 @@ def test_unconfigured_toggle_is_readable(browser, server):
       return getComputedStyle(d).color !== getComputedStyle(d).borderTopColor; }""")
     assert same
     pg.close()
+
+
+def test_header_line_and_five_rows_fit_without_scrolling(browser, server):
+    pg = open_src(browser, server)
+    r = pg.evaluate("""() => { const s = document.querySelector('.src'); const last = [...document.querySelectorAll('.srow')].at(-1).getBoundingClientRect();
+      return [s.scrollHeight <= s.clientHeight + 1, last.bottom, document.querySelector('.shead').getBoundingClientRect().height]; }""")
+    assert r[0] and r[1] <= 544 and r[2] == 64
+    pg.close()
+
+
+def test_swedish_rows_have_no_english_leftovers(browser, server):
+    pg = open_src(browser, server)
+    pg.evaluate("window.amberMock.handlers['settings.set']({key:'display.language',value:'sv'})")
+    pg.wait_for_timeout(500)
+    assert pg.locator(".srow", has_text="SPOTIFY").locator(".row").inner_text().split() == ["SPOTIFY", "REDO"]
+    text = pg.locator(".src").inner_text()
+    import re
+    english = re.findall(r"\b(READY|PLAYING|NOT|CONNECTED|SINK|SERVERS?|EDIT|SETTINGS|UNAVAILABLE|INPUTS?|CAPTURE|CARDS|SEARCH|COLOR|LIBRARY|SET UP)\b", text)
+    assert not english, (english, text)
+    assert all(b.inner_text() == "INSTÄLLNINGAR" for b in pg.locator(".srow .edit").all())
+    pg.close()
