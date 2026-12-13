@@ -134,3 +134,25 @@ def test_dim_mode_keeps_amber_hues(page, contrast):
       return out; }""", base64.b64encode(png).decode())
     assert px
     assert all(24 <= hue(p) <= 37 for p in px[:40]), px[:5]
+
+
+def test_focused_list_row_wanders_and_others_keep_ellipsis(page):
+    tab(page, "src")
+    page.get_by_text("SPOTIFY").first.click()
+    page.wait_for_selector(".brow")
+    page.wait_for_timeout(350)
+    page.evaluate("""() => { for (const n of document.querySelectorAll('.brow .nm')) n.textContent = 'A very long title that cannot possibly fit in the row of the list at all, really, ' + n.textContent; }""")
+    rows = page.locator(".brow")
+    rows.nth(1).dispatch_event("pointerdown")
+    rows.nth(1).dispatch_event("pointerup")
+    page.wait_for_timeout(200)
+    assert rows.nth(1).locator(".nm.mq.go").count() == 1
+    assert page.evaluate("document.getAnimations().filter(a => a.animationName === 'mq').length") == 1
+    rows.nth(2).dispatch_event("pointerdown")
+    page.wait_for_timeout(200)
+    assert rows.nth(1).locator(".nm.mq").count() == 0 and rows.nth(2).locator(".nm.mq.go").count() == 1
+    assert page.evaluate("document.getAnimations().filter(a => a.animationName === 'mq').length") == 1
+    # dimmed: nothing wanders
+    page.evaluate("document.body.dataset.power = 'dim'")
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.getAnimations().filter(a => a.animationName === 'mq').length") == 0

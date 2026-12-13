@@ -18,3 +18,5 @@ html[data-motion=reduced] #tabhl{transition:none}
    and the glow (one inherited text-shadow on #app) is dropped when it is off or the display is not fully on. */
 body:not([data-power=on]) *:not(#screen){animation:none!important}
 html[data-glow=off] #app,body:not([data-power=on]) #app{text-shadow:none}
+.mq.go{text-overflow:clip}
+body:not([data-power=on]) .mq.go,html[data-motion=reduced] .mq.go,html[data-motion=off] .mq.go{text-overflow:ellipsis}
