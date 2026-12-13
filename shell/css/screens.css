@@ -38,8 +38,9 @@
 .volbox{min-width:104px;text-align:center;font-size:28px;white-space:nowrap}
 
 /* SRC */
-.src .srow{display:flex;align-items:center;height:96px;border:2px solid var(--b);margin-bottom:12px}     /* the row border; .on (the active source) fills it amber */
-.src .row{flex:1;min-width:0;height:92px;width:auto;border:0;background:transparent;color:inherit;font-size:36px;padding:0 24px}
+.src{overflow-y:auto;touch-action:pan-y}                                                                  /* five 80 px rows + 8 px gaps = 432 px fit the 470 px view; more rows scroll by touch */
+.src .srow{display:flex;align-items:center;flex:none;height:80px;border:2px solid var(--b)}     /* the row border; .on (the active source) fills it amber */
+.src .row{flex:1;min-width:0;height:76px;width:auto;border:0;background:transparent;color:inherit;font-size:36px;padding:0 24px}
 .src .row.d{color:var(--d)}
 .src .row.focus{box-shadow:inset 0 0 0 2px var(--a)}
 .src .srow.on .row.focus{box-shadow:inset 0 0 0 2px #000}
@@ -104,7 +105,11 @@
 #view>.br{padding:0}
 .br{display:flex;flex-direction:column}
 .bhead{height:76px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;border-bottom:2px solid var(--b)}
-.bhead .bk{width:124px;min-width:124px;height:64px;font-size:30px;padding:0}
+.bhead .bk{width:124px;min-width:124px;height:64px;font-size:30px;padding:0;flex:none}
+/* the shared sub-screen header (subhead() in screens/dsp.js): on the padded settings screens it bleeds to the view edge so BACK sits at the same spot as in browse */
+.bhead.subhead{margin:-16px -24px 8px;gap:12px}
+.br .bhead.subhead{margin:0}
+.bhead.subhead .crumb.title{padding:6px 0 0;font-size:28px;color:var(--d)}
 .bhead .btn.big{height:64px}
 .crumb{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:28px;color:var(--d)}
 .sfield{flex:1;min-width:0;height:64px;background:#000;color:var(--a);border:2px solid var(--b);font:inherit;font-size:32px;padding:0 14px;outline:none;text-shadow:inherit;border-radius:0;user-select:text;-webkit-user-select:text}
@@ -122,6 +127,9 @@
 .brow .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:30px;line-height:30px}
 .brow .sb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:22px;line-height:24px;margin-top:3px}
 .brow .rt{flex:none;min-width:48px;text-align:right;font-size:26px}
+.brow .plus{flex:none;width:64px;min-width:64px;height:64px;padding:0;font-size:44px;line-height:52px;margin-right:-8px}      /* the visible way to the action sheet */
+.ldg::after{content:'|';margin-left:12px;animation:spin .8s steps(1) infinite}
+@keyframes spin{0%{content:'|'}25%{content:'/'}50%{content:'-'}75%{content:'\\'}}
 .brow.dim{opacity:.4}
 .brow.util{height:56px;padding-left:16px;justify-content:space-between}
 .brow.util .nm{flex:1;min-width:0}
@@ -156,7 +164,6 @@
 .qcur .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:32px;line-height:34px}
 .qcur .sb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:24px;line-height:26px;margin-top:4px}
 .qtag{display:inline-block;background:var(--a);color:#000;text-shadow:none;font-size:20px;line-height:22px;padding:0 6px;margin-right:10px;vertical-align:4px}
-.qsrc{height:72px;display:flex;align-items:center;gap:12px;padding:0 12px;font-size:20px;letter-spacing:1px;color:var(--d);border-bottom:2px solid var(--b)}
 .qsrc .qclear{height:64px;min-width:112px;font-size:26px;position:relative;z-index:2;flex:none}
 .qlist{flex:1;min-height:0}
 .bsec{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -174,13 +181,16 @@
 /* BLUETOOTH screen (SRC > BLUETOOTH): header 76 px, status line, 72 px device rows with a 64 px FORGET button */
 .bhead .btpair{width:300px;min-width:300px;padding:0}
 .btstatus{height:56px;line-height:56px;padding:0 16px;font-size:30px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:2px solid var(--b)}
-.btrow{display:flex;gap:10px;align-items:center;height:80px;padding:8px 12px;border-bottom:1px solid var(--b)}
+.btrow{display:flex;gap:24px;align-items:center;height:80px;padding:8px 12px;border-bottom:1px solid var(--b)}
 .btmain{flex:1;min-width:0;height:64px;display:flex;align-items:center;gap:14px;padding:0 16px;font-size:30px;text-align:left}
 .btmain .mk{flex:none}
 .btmain .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .btmain .rt{flex:none;font-size:22px}
-.btrow.on .btmain{border-color:var(--a)}
-.btforget{width:152px;min-width:152px;padding:0;font-size:28px}
+.btrow.conn .btmain{border-color:var(--a);background:var(--a);color:#000;text-shadow:none}                /* the connected phone: amber fill, black name */
+.btrow.conn .btmain .rt{color:#000}
+.btrow.conn .btmain.focus{box-shadow:inset 0 0 0 3px #000}
+.btforget{width:152px;min-width:152px;padding:0;font-size:28px;opacity:.5}                              /* dimmed until its row is focused (or pressed) */
+.btrow:has(.focus) .btforget,.btforget:active{opacity:1}
 .btscreen .bcenter{height:260px;padding:0 40px}
 .btscreen .bcenter .d{font-size:24px}
 /* NOW, Bluetooth source: no cover art over AVRCP, a placeholder in the dithered style */

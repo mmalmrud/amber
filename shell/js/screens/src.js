@@ -36,7 +36,7 @@ export function createSrc(ctx, route) {
       if (isNas()) return nasScreen.build(items);
       if (SETTINGS[route.sub]) return SETTINGS[route.sub](ctx, items);
       const cur = store.state?.now.source, hint = spotifyHint(store.state);
-      return h('div', { class: 'src stack' }, SOURCES.map(([id, name, sub0]) => {
+      return h('div', { class: 'src stack scroll' }, SOURCES.map(([id, name, sub0]) => {
         const nas = id === 'nas', nasOff = nas && !nasServers(store.state).length;      // NAS: enabled once a server is configured (EDIT adds one)
         const usb = id === 'usb', usbOff = usb && !usbInputs(store.state).length;        // USB: greyed while no capture card is connected
         const bt = store.state?.bluetooth;
@@ -45,7 +45,7 @@ export function createSrc(ctx, route) {
           if (nasOff) return ctx.note(t('NAS NOT CONFIGURED · TAP EDIT TO ADD A SERVER'));
           if (usbOff) return ctx.note(NO_INPUTS);
           if (usb) return ctx.go('src', 'usb');                       // USB: pick the input in the list (it selects the source when played)
-          ctx.cmd('source.select', { source: id }).catch(() => {});
+          ctx.cmd('source.select', { source: id }).catch(e => (ctx.fail || (() => {}))(e));
           if (id === 'spotify') ctx.browse.openRoot('spotify');       // SPOTIFY: select the source and browse the library
           if (id === 'nas') ctx.browse.openRoot('nas');               // NAS: select the source and browse the servers
           if (id === 'youtube') ctx.browse.openRoot('youtube');       // YOUTUBE: select the source and open the search
