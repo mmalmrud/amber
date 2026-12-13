@@ -67,14 +67,14 @@ def test_edit_opens_settings_and_back_returns(page):
     assert page.errors == []
 
 
-def test_nas_edit_lists_servers_and_the_unconfigured_row_only_notes(page):
+def test_nas_edit_lists_servers_and_the_unconfigured_row_opens_the_wizard(page):
     srow(page, "NAS").locator(".edit").click()
     text = page.inner_text("#view")
     assert "NO NAS SERVERS YET" in text and "+ ADD NAS" in text
     page.click(".subhead .btn")
-    srow(page, "NAS").locator(".row").click()                              # not configured: the row only notes it
-    assert "NAS NOT CONFIGURED" in page.inner_text("#note")
-    assert page.locator(".srow").count() == 5
+    srow(page, "NAS").locator(".row").click()                              # not configured: the row opens the ADD NAS wizard
+    page.wait_for_selector(".subhead")
+    assert "SRC / NAS" in page.inner_text(".subhead .title") and page.locator(".srow").count() == 0
 
 
 def test_edit_keeps_the_active_source(page):
