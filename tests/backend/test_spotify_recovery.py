@@ -81,6 +81,19 @@ async def test_restart_failure_does_not_kill_recovery():
     assert c.restarts == 2
 
 
+async def test_auth_state_during_restart_still_schedules_next_attempt():
+    c = Rig(delays=(0.01, 0.01))
+
+    async def restart():
+        c.restarts += 1
+        if c.restarts == 1:
+            await c.handle({"type": "auth_state", "logged_in": False})      # Soloist is back before systemctl returned
+    c.restart = restart
+    await c.handle({"type": "auth_state", "logged_in": False})
+    await settle(0.15)
+    assert c.restarts >= 2
+
+
 async def test_saved_session_detection(tmp_path):
     assert not saved_session_exists(tmp_path / "missing")
     (tmp_path / "credentials").mkdir()
@@ -88,6 +101,11 @@ async def test_saved_session_detection(tmp_path):
     assert not saved_session_exists(tmp_path)                            # only the API key: not paired yet
     (tmp_path / "credentials" / "session").write_text("s")
     assert saved_session_exists(tmp_path)
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "creds_only_api").mkdir()
+    (other / "cache").write_text("x")
+    assert not saved_session_exists(other)                               # files outside credentials/ are not a session
 
 
 # ---- state wording

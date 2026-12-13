@@ -36,17 +36,14 @@ QUEUE_BROADCAST_CAP = 10      # Soloist's own queue_changed broadcasts carry at 
 
 
 def saved_session_exists(store: Path | None = None) -> bool:
-    """True when Soloist's store holds more than the API key: a saved login (credentials/ or a cached session). The real
-    "not paired yet" case has only credentials/api_key."""
-    store = store or STORE_DIR
+    """True when Soloist's credentials/ directory holds more than the API key: a saved login. The real "not paired yet" case has
+    only credentials/api_key. (Only credentials/ counts, so cache or state files written before pairing do not look like a session.
+    The exact file Soloist writes on login is unverified: confirm with `find ~/.local/share/soloist` on a paired Pi.)"""
+    creds = (store or STORE_DIR) / "credentials"
     try:
-        for root, _dirs, files in os.walk(store):
-            for f in files:
-                if not (Path(root).name == "credentials" and f == "api_key"):
-                    return True
+        return any(f.is_file() and f.name != "api_key" for f in creds.iterdir())
     except OSError:
-        pass
-    return False
+        return False
 
 
 async def restart_soloist() -> bool:
@@ -171,6 +168,7 @@ class SoloistClient:
         self.session_exists, self.restart, self.recover_delays = session_exists, restart, recover_delays
         self.recover_step = 0                # how many recovery restarts since the last good login (picks the next delay)
         self._recover_task: asyncio.Task | None = None
+        self._restarting = self._failed_during_restart = False
         self._recovering = False             # set at the first failed login with a saved session, cleared by a good login
         self._expect_full = False
         self.connected = False
@@ -354,6 +352,7 @@ class SoloistClient:
 
     def _schedule_recover(self) -> None:
         if self._recover_task is not None:
+            self._failed_during_restart = self._restarting
             return
         i = min(self.recover_step, len(self.recover_delays) - 1)
         delay = self.recover_delays[i]
@@ -364,14 +363,20 @@ class SoloistClient:
         try:
             await asyncio.sleep(delay)
             self.recover_step += 1
+            self._restarting, self._failed_during_restart = True, False
             await self.restart()
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("recovery restart failed")
         finally:
+            self._restarting = False
             if self._recover_task is asyncio.current_task():
-                self._recover_task = None     # the next auth_state (after the restart) decides: logged in, or schedule the next delay
+                self._recover_task = None
+                # an auth_state that arrived while restart() was still running was ignored (a task was pending): decide now
+                if self._failed_during_restart and self._recovering and not self.logged_in:
+                    self._schedule_recover()
+                self._failed_during_restart = False
 
     async def _on_error(self, msg: dict) -> None:
         log.info("Soloist error: %s", msg.get("message"))
