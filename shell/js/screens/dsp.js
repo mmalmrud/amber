@@ -6,10 +6,14 @@ import { settingRow, segmented, bandSlider, setValue } from '../controls.js';
 import { t, tr, errText } from '../i18n.js';
 
 const hz = f => (f >= 1000 ? +(f / 1000).toFixed(1) + 'K' : String(f));
-export function subhead(ctx, items, title, back) {
-  const btn = h('button', { class: 'btn', onclick: back || ctx.back }, t('< BACK'));
-  items.push({ el: btn, kind: 'press', activate: back || ctx.back });
-  return h('div', { class: 'subhead' }, btn, h('span', { class: 'title' }, title));
+// The one sub-screen header (browse, queue, Bluetooth and every SRC / SYS / DSP settings screen): a 76 px bar with the 124 x 64 BACK
+// button at the left edge and the crumb after it; `right` are further header elements (buttons) placed after the crumb.
+// Pass a throw-away array as `items` when the screen registers its focus items itself (browse, queue).
+export function subhead(ctx, items, title, back, ...right) {
+  const go = back || ctx.back;
+  const btn = h('button', { class: 'btn big bk', onclick: go }, t('< BACK'));
+  items.push({ el: btn, kind: 'press', activate: go });
+  return h('div', { class: 'bhead subhead' }, btn, h('span', { class: 'crumb title' }, title), ...right.filter(Boolean));
 }
 
 // Five parametric bands: dsp.bands = [{freq, gain_db, q}, ...]; the slider edits gain_db only.

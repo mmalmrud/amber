@@ -21,9 +21,9 @@ export function btStatus(s) {
 }
 
 export function createBluetooth(ctx) {
-  let root = null, items = null, sheet = null, statusEl = null, pairBtn = null, timer = 0;
+  let root = null, items = null, sheet = null, statusEl = null, pairBtn = null, timer = 0, seen = null;
   const api = { build, update, sig, back, sheetOpen: () => !!sheet };
-  const fail = e => ctx.note(errText(e));
+  const fail = e => (ctx.fail ? ctx.fail(e) : ctx.note(errText(e)));
 
   // everything that changes the layout; the countdown is not in it
   function sig() {
@@ -46,11 +46,10 @@ export function createBluetooth(ctx) {
   function build(its) {
     items = its; sheet = null;
     const s = store.state, b = s.bluetooth || { available: false, pairing: {}, devices: [] };
-    const backBtn = h('button', { class: 'btn big bk', onclick: () => api.back() }, t('< BACK'));
     pairBtn = h('button', { class: 'btn big btpair', onclick: togglePair }, '');
     statusEl = h('div', { class: 'btstatus' });
-    items.push({ el: backBtn, kind: 'press', activate: () => api.back() }, { el: pairBtn, kind: 'press', activate: togglePair });
-    const head = h('div', { class: 'bhead' }, backBtn, h('span', { class: 'crumb' }, t('SOURCE › BLUETOOTH')), pairBtn);
+    const head = subhead(ctx, items, t('SOURCE › BLUETOOTH'), () => api.back(), pairBtn);
+    items.push({ el: pairBtn, kind: 'press', activate: togglePair });
 
     const rows = b.devices.map(d => {
       const go = () => ctx.cmd(d.connected ? 'bt.disconnect' : 'bt.connect', { addr: d.addr }).catch(fail);
@@ -61,7 +60,7 @@ export function createBluetooth(ctx) {
       const forget = () => confirmForget(d);
       const fb = h('button', { class: 'btn big btforget', 'data-addr': d.addr, onclick: forget }, t('FORGET'));
       items.push({ el: main, kind: 'press', activate: go }, { el: fb, kind: 'press', activate: forget });
-      return h('div', { class: 'btrow' + (d.connected ? ' on' : '') }, main, fb);
+      return h('div', { class: 'btrow' + (d.connected ? ' conn' : '') }, main, fb);
     });
     const body = rows.length ? rows : [h('div', { class: 'bcenter' }, h('div', {}, t('NO PAIRED PHONES')), h('div', { class: 'd' }, t("TAP PAIR, THEN CHOOSE {name} IN THE PHONE'S BLUETOOTH SETTINGS", { name: btName() })))];
     root = h('div', { class: 'br btscreen' }, head, statusEl, h('div', { class: 'blist scroll' }, ...body));
@@ -77,6 +76,10 @@ export function createBluetooth(ctx) {
       pairBtn.textContent = active ? t('CANCEL {time}', { time: mmss(btLeft(s)) }) : t('PAIR');
       pairBtn.classList.toggle('on', active);
     }
+    // a phone that connects while the window is open ends it (the backend only closes it when a new pairing succeeds)
+    const conn = new Set((b?.devices || []).filter(d => d.connected).map(d => d.addr));
+    if (active && seen && [...conn].some(a => !seen.has(a))) ctx.cmd('bt.pair_cancel').catch(fail);
+    seen = conn;
     clearTimeout(timer); timer = 0;
     if (active && root?.isConnected) timer = setTimeout(update, 1000);
   }
