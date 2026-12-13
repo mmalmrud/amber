@@ -159,6 +159,8 @@ for numbers, `label` for display. `data/settings.json` = `{"schema_version": N, 
 
 ### WebSocket protocol
 
+Each incoming `cmd` runs as its own task (`app._run_message`), so one command that hangs never blocks later commands on the same connection; the tasks are cancelled when the socket closes, a reply to a closed socket is dropped, and a command still running after 10 s is logged as a warning. Commands may therefore overlap: `volume.step` deltas add up in any order, the others are independent or absolute. Every MPD await (`call`, `poll`, `command`) has a timeout and drops the connection on expiry.
+
 Server -> client:
 - `{"type":"state","data":{...}}` full snapshot, sent on connect and whenever anything changes
   (throttled to <= 10/s; position is interpolated client-side from `position` + `updated_at`).
