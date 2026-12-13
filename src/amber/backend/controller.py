@@ -116,6 +116,7 @@ class Controller:
                  engine_probe: Callable[[], dict] | None = None, reboot: Callable[[], Any] | None = None,
                  restart: Callable[[], Any] | None = None, youtube: Any = None):
         self.camilla, self.mpd = camilla, mpd
+        self._volume_lock = asyncio.Lock()
         self.spotify_web = spotify_web or SpotifyWeb()      # Web API sign-in + browse data (not playback)
         self.spotify_web.on_change = self._spotify_account_changed
         self.spotify_web.on_transfer = self._on_spotify_transfer
@@ -806,6 +807,10 @@ class Controller:
         self.changed()
 
     async def set_volume(self, db: float, *, step: bool = False) -> float:
+        async with self._volume_lock:          # overlapping commands must not write the DSP out of order
+            return await self._set_volume(db, step=step)
+
+    async def _set_volume(self, db: float, *, step: bool) -> float:
         v = self.volume
         new = v.step(db) if step else v.set_db(db)
         if v.muted:
@@ -1625,8 +1630,9 @@ class Controller:
             await self.activity()
             return {"db": await self.set_volume(float(a["db"] if cmd == "volume.set" else a["steps"]), step=cmd == "volume.step")}
         if cmd == "volume.mute":
-            self.volume.set_muted(bool(a["on"]))
-            await self.camilla.set_main_mute(self.volume.muted or self.idle.standby)
+            async with self._volume_lock:
+                self.volume.set_muted(bool(a["on"]))
+                await self.camilla.set_main_mute(self.volume.muted or self.idle.standby)
             self.event("volume", {"db": self.volume.db, "muted": self.volume.muted, "output": self.volume.output})
             self.changed()
             return None

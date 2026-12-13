@@ -155,7 +155,7 @@ SLOW_CMD_S = 10.0
 
 async def _run_message(ctrl: Controller, client: Client, text: str) -> None:
     """Run one incoming message as its own task: warn when it takes over SLOW_CMD_S, survive a closed socket.
-    Commands may overlap; volume.step deltas add up in any order and the rest are independent or absolute."""
+    Commands may overlap; volume writes are serialized in the controller, the rest are independent or absolute."""
     work = asyncio.ensure_future(_handle_message(ctrl, client, text))
     try:
         while True:
@@ -163,7 +163,8 @@ async def _run_message(ctrl: Controller, client: Client, text: str) -> None:
             if done:
                 break
             log.warning("command still running after %.0f s: %s", SLOW_CMD_S, text[:200])
-        work.result()
+        if not work.cancelled():
+            work.result()
     except asyncio.CancelledError:
         work.cancel()
         raise

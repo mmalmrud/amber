@@ -71,3 +71,24 @@ async def test_mpd_command_times_out(monkeypatch, name):
     m._c, m.connected = fake, True
     await asyncio.wait_for(m.command(name), 1.0)
     assert not m.connected and fake.disconnected
+
+
+async def test_overlapping_volume_steps_end_at_state_value(shell):
+    ctrl, client = await make_client()
+    cam = ctrl.camilla
+    orig = cam.set_main_volume
+
+    async def slow(db):                       # the first write is slower: unserialized it would land last
+        await asyncio.sleep(0.15 if not getattr(slow, "n", 0) else 0.0)
+        slow.n = 1
+        await orig(db)
+    cam.set_main_volume = slow
+    try:
+        c = Conn(await client.ws_connect("/ws"))
+        await c.ws.send_json({"type": "cmd", "id": 1, "cmd": "volume.step", "args": {"steps": 1}})
+        await c.ws.send_json({"type": "cmd", "id": 2, "cmd": "volume.step", "args": {"steps": 1}})
+        await c.wait(lambda m: m["type"] == "reply" and m["id"] == 1)
+        await c.wait(lambda m: m["type"] == "reply" and m["id"] == 2)
+        assert cam.main_db == ctrl.volume.db
+    finally:
+        await client.close()
