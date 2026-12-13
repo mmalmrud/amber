@@ -109,7 +109,7 @@ def test_recent_tiles_follow_what_played(page):
     mock(page, "m.state.now.source = 'youtube'; m.state.now.title = 'SECOND ONE'; m.push();")
     page.wait_for_timeout(300)
     to_src(page)
-    tiles = page.locator(".strip .tile")
+    tiles = page.locator(".strip .stile")
     assert tiles.count() == 3                               # the chip and the two last tracks
     assert "SECOND ONE" in tiles.nth(1).inner_text() and "FIRST ONE" in tiles.nth(2).inner_text()
     for i in range(3):

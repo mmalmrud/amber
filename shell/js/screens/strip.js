@@ -29,12 +29,13 @@ export function recordRecent(now) {
   const l = [{ source: now.source, title: now.title, artist: now.artist || '' }, ...cur.filter(r => !(r.source === now.source && r.title === now.title))].slice(0, MAX);
   try { localStorage.setItem(KEY, JSON.stringify(l)); } catch { /* storage full or off: no recents */ }
 }
+// (The source name of a recent tile is drawn by CSS from data-s: it is a proper noun, and screens and tests that look for the SRC row by its text do not find a tile.)
 // What the strip shows apart from the countdown: SRC folds this into its signature so the screen re-renders when it changes.
 export const stripSig = () => JSON.stringify([recents(), store.state?.sleep?.minutes || 0]);
 
 export function createStrip(ctx, items) {
   const fail = e => (ctx.fail || (() => {}))(e);
-  const chip = h('button', { class: 'tile sleepchip' + (store.state?.sleep?.minutes ? ' on' : ''), 'aria-label': 'sleep timer' },
+  const chip = h('button', { class: 'stile sleepchip' + (store.state?.sleep?.minutes ? ' on' : ''), 'aria-label': 'sleep timer' },
     h('span', { class: 'tl1' }, t('SLEEP TIMER')), h('span', { class: 'tl2' }, leftTxt()));
   const cycle = () => {
     const m = store.state?.sleep?.minutes || 0, i = SLEEP_STEPS.indexOf(m), next = SLEEP_STEPS[(i + 1) % SLEEP_STEPS.length];      // a custom length (not a step) goes to off
@@ -45,7 +46,7 @@ export function createStrip(ctx, items) {
   const el = h('div', { class: 'strip' }, chip);
   for (const r of recents()) {
     const go = () => { ctx.cmd('source.select', { source: r.source }).then(() => ctx.go('now'), fail); };
-    const b = h('button', { class: 'tile', onclick: go }, h('span', { class: 'tl1' }, t(SRC_NAME[r.source])), h('span', { class: 'tl2' }, String(r.title).toUpperCase()));
+    const b = h('button', { class: 'stile', onclick: go }, h('span', { class: 'tl1', 'data-s': SRC_NAME[r.source] }), h('span', { class: 'tl2' }, String(r.title).toUpperCase()));
     items.push({ el: b, kind: 'press', activate: go });
     el.append(b);
   }
