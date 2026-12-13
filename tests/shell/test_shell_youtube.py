@@ -126,7 +126,7 @@ def test_show_video_button_only_while_the_video_is_hidden(page):
     page.evaluate("() => { window.amberMock.state.youtube.video_hidden = true; window.amberMock.push(); }")
     page.wait_for_selector(".vidbtn", state="visible")
     box, tr = page.locator(".vidbtn").bounding_box(), page.locator(".transport").bounding_box()
-    assert box["height"] >= 64 and box["y"] + box["height"] <= tr["y"] and box["x"] + box["width"] <= 960      # inside the screen, clear of the transport band
+    assert box["height"] >= 64 and box["y"] >= tr["y"] and box["y"] + box["height"] <= tr["y"] + tr["height"] and box["x"] + box["width"] <= 960      # inside the transport row
     page.click(".vidbtn")
     page.wait_for_selector(".vidbtn", state="hidden")
     assert page.evaluate("window.amberMock.state.youtube.video_hidden") is False

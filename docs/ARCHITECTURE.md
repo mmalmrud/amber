@@ -1074,8 +1074,14 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   (`clear` when nothing plays). The payload also carries `modes: {random, repeat: off|all|one}` and the queue screen shows SHUFFLE / REPEAT buttons when it is present.
   The controller broadcasts the NAS queue when MPD's playlist version, current song or play modes change while the source is `nas` (`MpdService.queue_sig`,
   also for changes made from another MPD client).
+- **NOW screen** (`shell/js/screens/now.js`): hero text for 2-3 m (title 72 px, the only line that scrolls; artist 44, album 30, volume 40, all ellipsized) and a 32 px
+  progress bar at the bottom of the info column. Volume - / + step at once and repeat while held (280 ms, down to 70 ms, 2 steps after 1.5 s, one command in flight);
+  the volume value is a bar: tap or drag sets `volume.set` (last value wins). Tap or drag on the progress bar sends `transport.seek` on release, only for Spotify and
+  YouTube with a duration (other sources: read-only bar; backend refuses Bluetooth/NAS). The YouTube/USB error takes the album's place. Shuffle/repeat state
+  (from the queue payload `modes`, NAS only) shows after the source label. Empty NOW (no title): bar and transport hidden, CHOOSE A SOURCE goes to SRC, volume and MUTE stay.
+  Command errors go through `ctx.fail`. The visible buttons are the focus items (encoder).
 - **Shell** (`shell/js/screens/queue.js`, route `que`): a sub-screen of NOW (S5; it was a fifth tab in S4). NOW's bottom control band (anchored to the bottom edge)
-  holds prev / play / next (88 x 64), QUEUE (152 x 64) and volume - / value / + (72 x 64); the queue opens from there (`ctx.openQueue()`), (the browser's PLAYING NEXT / ADDED TO QUEUE only show a top-bar note), with the NOW tab lit either way. The tab bar is back to four 128 px tabs (NOW SRC DSP SYS). Layout: a 72 px row (64 px BACK,
+  holds prev / play / next, QUEUE (SHOW VIDEO beside it while a YouTube video is hidden), MUTE (`volume.mute`) and volume - / bar / + (all >= 64 x 64); the queue opens from there (`ctx.openQueue()`), (the browser's PLAYING NEXT / ADDED TO QUEUE only show a top-bar note), with the NOW tab lit either way. The tab bar is back to four 128 px tabs (NOW SRC DSP SYS). Layout: a 72 px row (64 px BACK,
   source label `SPOTIFY QUEUE · SHARED WITH YOUR PHONE`, CLEAR when supported), the current track strip (88 px: 64 px cover, NOW tag, title, artist), then the
   browse's 72 px rows with 36 px group headers; a Spotify account banner (with SIGN IN) tops the list when the account needs attention.
   Tap = action sheet built from `capabilities` and `jumpable` (JUMP HERE; MOVE UP/DOWN, REMOVE for editable queues; a CLEAR confirmation sheet when
