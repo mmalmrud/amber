@@ -37,7 +37,7 @@ export function createSystem(ctx, route) {
     setMeter('ram', s.mem ? used(s.mem.used, s.mem.total) : '—', s.mem ? pct(s.mem.used, s.mem.total) : null);
     const box = root.querySelector('[data-role="storage"]'), key = (s.storage || []).map(d => d.name).join();
     if (box.dataset.key !== key) {
-      box.dataset.key = key; box.replaceChildren(...(s.storage || []).map(d => meter('st-' + d.name, d.name === 'data' ? t('DATA') : t('SYSTEM'))));
+      box.dataset.key = key; box.replaceChildren(...(s.storage || []).map(d => meter('st-' + d.name, d.name === 'data' ? t('DATA') : t('ROOT'))));
     }
     for (const d of s.storage || []) setMeter('st-' + d.name, used(d.used, d.total), pct(d.used, d.total));
     root.querySelector('[data-role="uptime"]').textContent = s.uptime != null ? fmtUptime(s.uptime) : '—';

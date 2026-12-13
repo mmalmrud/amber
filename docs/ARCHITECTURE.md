@@ -464,7 +464,7 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
 
 ### SYS > SYSTEM INFO (`shell/js/screens/system.js`)
 A very simple resource monitor (menu row `SYSTEM INFO`, Swedish `ENHET`: `SYSTEM` is already the Swedish name of the SYS tab). Meters (label, value, a bar) for CPU (with the
-temperature when the board has one), RAM and storage (`SYSTEM` = root filesystem; `DATA` as a second meter only when the data dir is on its own filesystem), plus UPTIME and
+temperature when the board has one), RAM and storage (`ROOT` = root filesystem (the bar is used/total, not df's used/(used+avail)); `DATA` as a second meter only when the data dir is on its own filesystem), plus UPTIME and
 VERSION. The page polls `system.stats` every 2 s while it is open and writes into the existing elements (the knob focus never moves); `leave()` (BACK, other tab, confirm page) stops
 the timer. REBOOT and POWER DOWN are the last two buttons (ring order: BACK, REBOOT, POWER DOWN). Their confirm pages (`system:reboot`, `poweroff`) return to this page; the
 REBOOT page is `rebootConfirm()` from update.js, shared with SYS > UPDATE. Mock: `?stats=data` (second filesystem), `?stats=notemp`, `dev.stats` overrides, `dev.statsCalls`.
