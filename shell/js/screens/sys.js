@@ -40,12 +40,13 @@ function updateSummary(u) {
   return { available: t('AVAILABLE'), checking: t('CHECKING'), applying: t('INSTALLING'), failed: t('FAILED'), up_to_date: t('UP TO DATE') }[u?.status] || t('VERSION · AUTO');
 }
 function output(ctx, items) {
+  const head = subhead(ctx, items, t('SYS / OUTPUT MODE'));          // built first: BACK is the first item of the ring
   const s = store.state, mapRow = (a, b) => h('div', { class: 'row' }, h('span', {}, a), h('span', { class: 'd', style: 'padding-right:16px' }, b));
   const mode = store.schemaFor('output.mode')
     ? segmented('output.mode', items)
     : h('div', { class: 'row' }, h('span', {}, t('MODE')), h('span', { class: 'd', style: 'padding-right:16px' }, tr(s.output.label)));
   const rest = store.keys(/^output\./).filter(k => k !== 'output.mode').map(k => settingRow(k, items));
-  return h('div', {}, subhead(ctx, items, t('SYS / OUTPUT MODE')),
+  return h('div', {}, head,
     h('div', { class: 'cols' },
       h('div', {}, h('div', { class: 'lab' }, t('SUB')), mode, h('div', { class: 'stack', style: 'margin-top:12px' }, rest)),
       col(t('CHANNEL MAP'), [mapRow(t('1-2 MAINS'), t('FULL RANGE L/R')), mapRow(t('3-4 VU METERS'), t('METER FEED')), mapRow(t('5-6 SUB'), t('SUB OUT')), mapRow(t('7-8 PHONES'), t('FIXED'))])),

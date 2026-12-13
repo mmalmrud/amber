@@ -331,3 +331,14 @@ def test_swedish_wording_and_flexible_tabs(page):
     assert page.inner_text("#nolink") == "INGEN LÄNK TILL AMBER · FÖRSÖKER IGEN"
     assert page.evaluate("(() => { const e = document.getElementById('nolink'); return e.scrollWidth <= e.clientWidth; })()")
     assert page.errors == []
+
+
+def test_back_is_in_the_ring_on_sys_sub_screens(page):
+    for i in (1, 3, 4, 5, 6):
+        tab(page, "sys")
+        page.locator(".sysmenu .row").nth(i).click()
+        page.wait_for_timeout(350)
+        knob(page, "encoder_push")
+        assert "BACK" in page.locator("#view .focus").inner_text(), i
+        knob(page, "encoder", delta=1)
+        assert page.locator("#view .focus").count() == 1

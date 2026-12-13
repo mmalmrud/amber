@@ -54,12 +54,13 @@ export function createUpdate(ctx, route) {
           () => ctx.cmd('update.apply', {}).catch(fail));
       case 'update:reboot':
         return confirmPage(items, t('REBOOT?'), t('AUDIO STOPS AND THE STREAMER RESTARTS (ABOUT A MINUTE)'), t('REBOOT'),
-          () => { ctx.cmd('system.reboot', {}).catch(() => {}); });
+          () => { ctx.cmd('system.reboot', {}).catch(e => ctx.fail?.(e)); });
       case 'update:restart':
         return confirmPage(items, t('RESTART BACKEND?'), t('PLAYBACK STOPS BRIEFLY AND THE PANEL RECONNECTS'), t('RESTART'),
-          () => { ctx.cmd('system.restart', {}).catch(() => {}); });
+          () => { ctx.cmd('system.restart', {}).catch(e => ctx.fail?.(e)); });
       default: break;
     }
+    const head = subhead(ctx, items, t('SYS / UPDATE'));            // built first: BACK leads the encoder ring
     const row = (a, b) => h('div', { class: 'row' }, h('span', {}, a), h('span', { class: 'd', style: 'padding-right:16px' }, b));
     const ver = u.current ? u.current.toUpperCase() + (u.current_date ? ' · ' + u.current_date : '') : '—';
     const auto = settingRow('system.auto_update', items);
@@ -69,7 +70,7 @@ export function createUpdate(ctx, route) {
       button(items, t('REBOOT'), () => ctx.go('sys', 'update:reboot'), { id: 'reboot' }),
       button(items, t('RESTART BACKEND'), () => ctx.go('sys', 'update:restart'), { id: 'restart' }),
     ];
-    return h('div', { class: 'scroll updscreen' }, subhead(ctx, items, t('SYS / UPDATE')),
+    return h('div', { class: 'scroll updscreen' }, head,
       h('div', { class: 'cols' },
         h('div', {}, h('div', { class: 'lab' }, t('VERSION')),
           h('div', { class: 'stack' }, row(t('INSTALLED'), ver), row(t('LAST CHECK'), lastChecked(u)), auto),
