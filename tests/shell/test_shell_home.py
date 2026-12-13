@@ -134,3 +134,14 @@ def test_swedish_strip_and_countdown(page):
     page.wait_for_selector(".sleeptag:not([hidden])")
     assert page.locator(".sleeptag").inner_text().startswith("SOV 1")
     shot(page, "now-sleep-sv")
+
+
+def test_src_fits_without_scrolling_with_the_strip_in_en_and_sv(page):
+    for lang in ("en", "sv"):
+        mock(page, f"m.state.now.title = 'TRACK'; m.state.now.playing = true; m.push(); m.settings.values.display.language = '{lang}'; m.pushSettings();")
+        page.wait_for_timeout(300)
+        to_src(page)
+        page.wait_for_timeout(600)
+        assert page.evaluate("() => { const e = document.querySelector('.src'); return e.scrollHeight <= e.clientHeight + 1; }"), lang
+        page.click("[data-tab=now]")
+        page.wait_for_selector(".now .title")
