@@ -156,6 +156,10 @@ def test_focused_list_row_wanders_and_others_keep_ellipsis(page):
     page.evaluate("document.body.dataset.power = 'dim'")
     page.wait_for_timeout(200)
     assert page.evaluate("document.getAnimations().filter(a => a.animationName === 'mq').length") == 0
+    assert rows.nth(2).locator("[data-mqw]").count() == 0 and rows.nth(2).locator(".mq").count() == 0      # unwrapped: the ellipsis is back
+    assert rows.nth(2).locator(".nm").evaluate("e => e.scrollWidth > e.clientWidth && getComputedStyle(e).textOverflow === 'ellipsis'")
+    page.evaluate("document.body.dataset.power = 'on'")
+    page.wait_for_function("document.querySelectorAll('.brow .nm.mq.go').length === 1")      # and wanders again when the display is back on
 
 
 def test_now_lines_wander_when_long_and_stop_when_dim(page):
@@ -190,6 +194,7 @@ def test_marquee_cost_every_row_vs_one(page):
     t0 = task_time(); page.wait_for_timeout(3000); allr = task_time() - t0
     print(f"marquee cost: one row {n_one} animation, {one:.3f}s main-thread task time per 3 s; all rows {n_all} animations, {allr:.3f}s")
     assert n_one == 1 and n_all > n_one
+    assert allr < 0.5 and one < 0.5      # loose ceiling (10 % of one core over 3 s); measured about 0.01 s
 
 
 def test_queue_row_wanders_when_touched(page, server):

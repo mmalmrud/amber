@@ -117,5 +117,12 @@ addEventListener('pointerdown', e => { if (e.target.closest?.('#view')) { touchR
 export function watchRows() {
   new MutationObserver(() => { if (wRow && !wRow.isConnected) wRow = null; pick(); })
     .observe($('view'), { subtree: true, attributes: true, attributeFilter: ['class'], childList: true });
+  // the display going dim/off: unwrap at once (ellipsis back); back on: wander again
+  new MutationObserver(() => {
+    if (!wRow) return;
+    const row = wRow; wRow = null;
+    for (const e of row.querySelectorAll('[data-mqw]')) marquee(e, null, true);
+    setWRow(row);
+  }).observe(document.body, { attributes: true, attributeFilter: ['data-power'] });
 }
 watchRows();
