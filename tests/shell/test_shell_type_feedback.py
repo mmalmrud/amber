@@ -165,3 +165,28 @@ def test_add_to_queue_toast_is_in_the_view_not_the_top_bar(page):
     assert page.evaluate("document.getElementById('note').hidden")
     box = page.evaluate("(() => { const r = document.getElementById('toast').getBoundingClientRect(); return [r.top, r.bottom, r.height]; })()")
     assert box[2] == 40 and box[0] >= 74 and box[1] <= 544
+
+
+@pytest.mark.parametrize("name", ["now", "src", "dsp", "sys"])
+def test_volume_change_is_visible_on_every_screen_and_fades(page, name):
+    """NOW's volume bar is a permanent readout; on the other screens the top-bar chip (#st-vol, VOL <dB>) shows while the volume changes and goes after 1.5 s."""
+    tab(page, name)
+    page.evaluate("window.amberMock.event('volume', {})")
+    page.wait_for_selector("#st-vol:not([hidden])")
+    assert "dB" in page.inner_text("#st-vol") or "MUTE" in page.inner_text("#st-vol")
+    page.wait_for_selector("#st-vol", state="hidden", timeout=4000)
+
+
+@pytest.mark.parametrize("lang", ["en", "sv"])
+def test_now_toast_fits_its_280px_slot(page, lang):
+    import os
+    set_language(page, lang)
+    tab(page, "dsp")
+    page.locator("[data-preset]").nth(1).click()
+    tab(page, "now")
+    page.wait_for_function("document.getElementById('toast') && !document.getElementById('toast').hidden")
+    assert page.evaluate("(() => { const t = document.getElementById('toast'); return t.scrollWidth <= t.clientWidth && t.classList.contains('now'); })()")
+    d = os.environ.get("AMBER_SHOTS")
+    if d:
+        Path(d).mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(Path(d) / f"toast-now-{lang}.png"))

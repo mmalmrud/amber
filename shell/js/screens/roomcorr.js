@@ -38,7 +38,7 @@ function graph(r) {
   const W = 600, H = 220, X = f => Math.log(f / 20) / Math.log(1000) * W, Y = d => H / 2 - Math.max(-12, Math.min(12, d)) * (H / 24);
   const el = (tag, attrs, ...kids) => { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); kids.forEach(k => e.append(k)); return e; };
   const line = (vals, attrs) => el('polyline', { fill: 'none', points: r.freqs.map((f, i) => `${X(f).toFixed(1)},${Y(vals[i]).toFixed(1)}`).join(' '), ...attrs });
-  const txt = (x, y, s) => { const tx = el('text', { x, y, fill: 'var(--d)', 'font-size': 20 }); tx.textContent = s; return tx; };
+  const txt = (x, y, s) => { const tx = el('text', { x, y, fill: 'var(--d)', style: 'font-size:var(--fs-s)' }); tx.textContent = s; return tx; };
   const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'rcgraph', 'data-role': 'graph' });
   svg.append(el('rect', { x: X(Math.max(20, r.min_hz || 20)), y: 0, width: X(r.limit_hz || 300) - X(Math.max(20, r.min_hz || 20)), height: H, fill: 'var(--d)', opacity: 0.18 }));
   [100, 1000, 10000].forEach(f => svg.append(el('line', { x1: X(f), y1: 0, x2: X(f), y2: H, stroke: 'var(--b)', 'stroke-width': 1 })));
