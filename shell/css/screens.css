@@ -67,7 +67,7 @@
 .src .edit{width:150px;font-size:22px}
 .src .rt{display:flex;align-items:center;gap:20px;min-width:0}
 .src .rt small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.src .st{flex:none;font-weight:normal;font-size:22px;letter-spacing:1px;margin-right:16px;color:var(--d)}
+.src .st{text-shadow:none;flex:none;font-weight:normal;font-size:22px;letter-spacing:1px;margin-right:16px;color:var(--d)}
 .src .st-play,.src .st-ok{color:var(--a)}
 .src .srow.on .st{color:#000}
 .src .st-bad{text-decoration:underline}
