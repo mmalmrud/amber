@@ -50,6 +50,7 @@ AUDIO_ACTIVE_DB = -70.0       # capture RMS above this counts as "something is p
 AUDIO_HOLD_S = 5.0
 CLIP_HOLD_S = 3.0
 MAX_USER_PRESETS = 20
+SWEDISH_PRESET_NAMES = ('LINJÄR', 'VARM', 'LJUS', 'RÖST')   # how the panel shows FLAT, WARM, BRIGHT, VOCAL in Swedish: saved presets may not take them either
 DSP_DIP_KEYS = ("dsp.bypass", "output.mode")      # topology changes: duck the output while the pipeline is rebuilt (see apply_dsp)
 LOOP_BACKOFF_MAX_S = 10.0     # a failing background loop retries after 1, 2, 4 ... this many seconds
 POWEROFF_STEP_TIMEOUT_S = 3.0
@@ -2184,7 +2185,7 @@ class Controller:
 
     async def save_preset(self, raw: Any) -> dict:
         name = settings.normalize_preset_name(raw)
-        if name.lower() in {n.lower() for n in self.builtin_presets()}:
+        if name.lower() in {n.lower() for n in self.builtin_presets()} | {n.lower() for n in SWEDISH_PRESET_NAMES}:
             raise CommandError("{name} is a built-in preset and cannot be overwritten", name=name)
         mine = {n: copy.deepcopy(self.cfg["dsp"]["presets"][n]) for n in self.user_presets()}
         if name not in mine and len(mine) >= MAX_USER_PRESETS:

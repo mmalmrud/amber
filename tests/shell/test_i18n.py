@@ -354,24 +354,34 @@ def command_error_keys() -> set:
     return out
 
 
-# CommandError(str(e)) passes the message of a module error through (SettingsError, NetworkError, MpdError, QueueError, UpdateError, SpotifyApiError, BrowseError,
-# RcError, NasError, YoutubeError, DlnaError ...). The shell translates it by matching the finished text, so the texts a user can reach are listed here.
-WRAPPED = [
-    "that track is no longer in the queue", "that video is no longer in the queue", "that move is outside the queue", "not supported for Spotify",
-    "JUMP only works for tracks of the playing album or playlist", "{source} has no queue", "nothing is playing", "MPD is not reachable", "MPD {name} timed out",
-    "MPD {name} failed ({e})", "TOO MANY FAVOURITES", "not a Spotify playlist: {uri}", "AT MOST {MAX_SERVERS} SERVERS", "an update check is already running",
-    "an update is being installed", "an update is already being installed", "no update available: run CHECK FOR UPDATES first",
-    "Spotify session expired; sign in again", "sign in again for the playback permission", "Spotify API unreachable: {e}", "Spotify said: {error}",
-    "Spotify device {name} not found", "sign-in state is unknown or expired; start again", "no authorization code returned", "token endpoint unreachable: {e}",
-    "favourites are not available", "not playable: {uri}", "repeat must be off, all or one", "PORT {port} IS IN USE", "preset name is empty",
-    "preset name must be text", "preset name is longer than {PRESET_NAME_MAX} characters", "NO WI-FI ADAPTER", "NO ETHERNET PORT", "WRONG PASSWORD",
-    "CONNECT TO A WI-FI NETWORK FIRST", "SERVER NOT REACHABLE",
-]
+# CommandError(str(e)) passes the message of a module error through (QueueError, MpdError, UpdateError, SpotifyApiError, BrowseError, NasError, RcError ...).
+# The shell translates it by matching the finished text against the table (placeholders as patterns), so every literal or f-string message those classes
+# raise needs an entry (compared case-insensitively, placeholder names ignored). Computed messages (str(e), explain(out), ...) cannot be checked here.
+MODULE_ERRORS = {"QueueError", "MpdError", "UpdateError", "FavouritesError", "SpotifyApiError", "NotSignedIn", "NeedsReauth", "DlnaError", "NasError", "YoutubeError",
+                 "BrowseError", "RcError", "UsbInError", "NetworkError"}
+
+
+def module_error_texts() -> set:
+    import ast
+    out = set()
+    for f in glob.glob(str(ROOT / "src/amber/backend/*.py")):
+        if f.endswith("mpd_fake.py"):                                  # the test double of MPD
+            continue
+        for n in ast.walk(ast.parse(Path(f).read_text())):
+            if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call) and getattr(n.exc.func, "id", getattr(n.exc.func, "attr", "")) in MODULE_ERRORS and n.exc.args:
+                a = n.exc.args[0]
+                for c in ([a.body, a.orelse] if isinstance(a, ast.IfExp) else [a]):
+                    if isinstance(c, ast.Constant) and isinstance(c.value, str):
+                        out.add(c.value)
+                    elif isinstance(c, ast.JoinedStr):
+                        out.add("".join(v.value if isinstance(v, ast.Constant) else "{}" for v in c.values))
+    return out
 
 
 def test_passed_through_module_errors_have_swedish_entries():
-    have = {k for k, _ in pairs()}
-    missing = [k for k in WRAPPED if k not in have]
+    norm = lambda k: re.sub(r"\{\w*\}", "{}", k).upper()  # noqa: E731
+    have = {norm(k) for k, _ in pairs()}
+    missing = sorted(k for k in module_error_texts() if norm(k) not in have)
     assert not missing, "module error texts without a Swedish entry:\n" + "\n".join(missing)
 
 
