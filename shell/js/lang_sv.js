@@ -313,4 +313,7 @@ export const SV = {
   // ---- type-feedback: confirmation toasts
   'PLAYING {name}': 'SPELAR {name}', 'ADDED TO FAVOURITES': 'TILLAGD I FAVORITER', 'REMOVED FROM FAVOURITES': 'BORTTAGEN FRÅN FAVORITER',
   'SOURCE: {name}': 'KÄLLA: {name}', 'PRESET {name}': 'FÖRVAL {name}', 'REMOVED FROM QUEUE': 'BORTTAGEN FRÅN KÖN', 'QUEUE CLEARED': 'KÖN RENSAD',
+  // play
+  'SPOTIFY CONNECTING...': 'SPOTIFY ANSLUTER...',
 };
+

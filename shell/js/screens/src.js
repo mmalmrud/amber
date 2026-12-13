@@ -18,6 +18,7 @@ const SOURCES = [
 export function spotifyHint(s) {
   const name = store.get('spotify.device_name') || 'Amber';
   if (s?.services?.spotify === false) return t('SPOTIFY ENGINE NOT RUNNING');
+  if (s?.services?.spotify_connecting) return t('SPOTIFY CONNECTING...');
   if (s?.services?.spotify_paired === false) return t("PAIR: CHOOSE '{name}' IN A SPOTIFY APP ONCE", { name: String(name).toUpperCase() });
   return null;
 }
@@ -31,7 +32,7 @@ export function sourceStatus(id, o) {
   } else if (id === 'usb') { if (o.usbOff) return ['off', 'NOT CONNECTED']; }
   else if (id === 'spotify') {
     if (st?.services?.spotify === false) return ['bad', 'UNAVAILABLE'];
-    if (st?.services?.spotify_paired === false) return ['off', 'NOT CONNECTED'];
+    if (st?.services?.spotify_connecting || st?.services?.spotify_paired === false) return ['off', 'NOT CONNECTED'];
   } else if (id === 'bluetooth') {
     if (!o.bt?.available) return ['bad', 'UNAVAILABLE'];
     if (!btConnected(st)) return ['off', 'NOT CONNECTED'];

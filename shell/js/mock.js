@@ -609,7 +609,7 @@ export function createMock(store) {
     'volume.set': a => { dev.volCalls.push({ cmd: 'set', db: a.db }); st.volume.db = Math.max(st.volume.min_db, Math.min(st.volume.max_db, a.db)); vol(); push(); },
     'volume.step': a => { dev.volCalls.push({ cmd: 'step', steps: a.steps }); handlers['volume.set']({ db: st.volume.db + a.steps }); },
     'volume.mute': a => { st.volume.muted = !!a.on; vol(); push(); },
-    'transport.seek': a => { if (!['spotify', 'youtube'].includes(st.now.source)) throw new Error('seek is only available for Spotify'); dev.seekCalls.push(a.position); st.now.position = a.position; sync(true); },
+    'transport.seek': a => { if (!['spotify', 'youtube', 'nas'].includes(st.now.source)) throw new Error('seek is only available for Spotify, YouTube and NAS'); dev.seekCalls.push(a.position); st.now.position = a.position; sync(true); },
     'transport.toggle': () => { st.now.position = pos(); st.now.playing = !st.now.playing; if (st.now.source === 'bluetooth') st.bluetooth.playing = st.now.playing; sync(true); },
     'transport.play': () => { st.now.playing = true; sync(); }, 'transport.pause': () => { st.now.playing = false; sync(); },
     'transport.next': () => { if (st.now.source === 'bluetooth') return; loadTrack(ti + 1); st.now.playing = true; sync(true); },

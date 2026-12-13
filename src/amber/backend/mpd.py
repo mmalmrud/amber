@@ -130,6 +130,10 @@ class MpdService:
             log.warning("MPD command %s failed (%s)", name, e)
             await self._drop()
 
+    async def seek(self, position: float) -> None:
+        """Seek within the current song (MPD `seekcur`, absolute seconds)."""
+        await self.call("seekcur", f"{max(0.0, float(position)):.3f}")
+
     async def close(self) -> None:
         await self._drop()
 
@@ -191,6 +195,10 @@ class MockMpd:
         title, artist, album, dur = self.TRACKS[self.index]
         return {"title": title, "artist": artist, "album": album, "duration": dur, "position": pos,
                 "updated_at": time.time(), "playing": self.playing, "cover_url": None}
+
+    async def seek(self, position: float) -> None:
+        self._position()
+        self._pos = max(0.0, float(position))
 
     async def command(self, name: str) -> None:
         self._position()
