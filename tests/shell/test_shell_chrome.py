@@ -345,3 +345,26 @@ def test_back_is_in_the_ring_on_sys_sub_screens(page):
         knob(page, "encoder", delta=1)
         page.wait_for_selector("#view .focus")
         assert page.locator("#view .focus").count() == 1
+
+
+def test_numeric_setting_has_a_tap_and_drag_bar_next_to_the_arrows(page):
+    tab(page, "sys")
+    page.locator(".sysmenu .row").nth(4).click()
+    page.wait_for_selector("[data-key='display.brightness'] .nbar")
+    bar = page.locator("[data-key='display.brightness'] .nbar")
+    box = bar.bounding_box()
+    assert box["width"] >= 200 and box["height"] >= 32
+    vals = lambda: page.evaluate("window.amberMock.settings.values.display.brightness")
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)          # a tap in the middle: about halfway between 10 and 100
+    page.wait_for_function("() => { const v = window.amberMock.settings.values.display.brightness; return v >= 50 && v <= 60; }")
+    page.mouse.move(box["x"] + 10, box["y"] + 18)                                         # a drag to the right end
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + 18, steps=4)
+    page.mouse.move(box["x"] + box["width"] + 20, box["y"] + 18, steps=4)
+    assert page.locator("[data-key='display.brightness'] .nbar .v").inner_text() == "100%"      # the bar was not rebuilt under the finger
+    page.mouse.up()
+    page.wait_for_function("window.amberMock.settings.values.display.brightness === 100")
+    arrows = page.locator("[data-key='display.brightness'] .arr")
+    arrows.first.click()                                                                  # the arrows still do the fine steps
+    page.wait_for_function("window.amberMock.settings.values.display.brightness === 95")
+    assert vals() == 95

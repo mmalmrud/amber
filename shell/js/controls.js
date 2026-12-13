@@ -100,6 +100,26 @@ export function stepper(key) {
   };
 }
 
+// Tap / drag bar for a numeric setting with a range (F34): the fill is the position between min and max, the value is written on it. The `< >` arrows
+// next to it (and the encoder) do the fine steps. A drag sends at most every 90 ms and always ends with the final value; the screen is not rebuilt
+// under the finger (ctl.ui.busy defers the re-render until the pointer is up).
+function numBar(key, sc, v0, wide) {
+  const lo = sc.min, hi = sc.max, st = sc.step || 1, dec = decimals(st);
+  const fill = h('i', { class: 'nfill' }), txt = h('span', { class: 'v' });
+  const bar = h('div', { class: 'nbar' + (wide ? ' wide' : ''), 'aria-label': labelFor(key, sc) }, fill, txt);
+  const draw = v => { fill.style.width = pct(v, lo, hi) + '%'; txt.textContent = fmtValue(sc, v); };
+  const fromX = ev => { const r = bar.getBoundingClientRect(); return +clamp(Math.round((lo + clamp((ev.clientX - r.left) / r.width, 0, 1) * (hi - lo)) / st) * st, lo, hi).toFixed(dec); };
+  let pending = null, last = 0, timer = 0;
+  const send = () => { clearTimeout(timer); timer = 0; if (pending === null) return; const v = pending; pending = null; last = performance.now(); setValue(key, v); };
+  const apply = v => { draw(v); pending = v; const now = performance.now(); clearTimeout(timer); if (now - last > 90) send(); else timer = setTimeout(send, 90 - (now - last)); };
+  bar.addEventListener('pointerdown', ev => { if (ctl.ui) ctl.ui.busy = true; bar.setPointerCapture(ev.pointerId); apply(fromX(ev)); });
+  bar.addEventListener('pointermove', ev => { if (bar.hasPointerCapture(ev.pointerId)) apply(fromX(ev)); });
+  const up = () => { send(); if (ctl.ui?.busy) ctl.ui.busy = false; };
+  bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+  draw(v0);
+  return bar;
+}
+
 // A setting row, by type: bool = whole row toggles; string = text sheet; enum of up to SEG_MAX choices = segmented buttons in the row (every choice
 // visible, one tap); else "LABEL  < value >" with 72x56 arrows. A schema `note` (the explanation the label used to carry) goes under the row.
 const SEG_MAX = 4;
@@ -121,11 +141,11 @@ export function settingRow(key, items, opts = {}) {
     row = h('div', { class: 'row sr' }, h('span', { class: 'lbl' + (opts.dim ? ' d' : '') }, label), seg);
     items.push({ el: row, kind: 'edit', step });
   } else {
-    const bar = sc.unit === '%' && sc.min != null ? blocks(pct(v, sc.min, sc.max), 6) + ' ' : '';
+    const slider = (sc.type === 'number' || sc.type === 'int') && Number.isFinite(sc.min) && Number.isFinite(sc.max) && sc.max > sc.min && typeof v === 'number';
     row = h('div', { class: 'row' }, h('span', { class: 'lbl' + (opts.dim ? ' d' : '') }, label),
       h('span', { class: 'val' },
         h('button', { class: 'arr', 'aria-label': 'decrease', onclick: () => step(-1) }, '<'),
-        h('span', { class: 'v' }, bar + fmtValue(sc, v)),
+        slider ? numBar(key, sc, v, opts.wide) : h('span', { class: 'v' }, fmtValue(sc, v)),
         h('button', { class: 'arr', 'aria-label': 'increase', onclick: () => step(1) }, '>')));
     items.push({ el: row, kind: 'edit', step });
   }

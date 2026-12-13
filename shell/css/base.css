@@ -94,6 +94,13 @@ html.short #view>*{position:relative;inset:auto;height:470px}
 .row:has(.seg){height:64px;padding-right:4px}
 /* segmented setting row (settingRow of a small enum): label left, the choices right; while editing the row stays black (the selected segment is the fill) */
 .row.sr .lbl{flex:1 1 0}
+/* numeric setting: tap / drag bar between the < > arrows (the value is written on the fill) */
+.nbar{position:relative;width:116px;height:36px;border:2px solid var(--b);margin:0 4px;display:flex;align-items:center;justify-content:center;touch-action:none;cursor:pointer;overflow:hidden}
+.nbar.wide{width:230px}
+.nbar .nfill{position:absolute;left:0;top:0;bottom:0;background:rgba(255,176,0,.35)}
+.nbar .v{position:relative;min-width:0;padding:0 8px}
+.editing .nbar{border-color:#000}
+.editing .nfill{background:rgba(0,0,0,.3)}
 .row.sr .seg .btn{min-width:88px}
 .row.sr.editing{background:#000!important;color:var(--a)!important;text-shadow:inherit!important;outline:2px solid var(--a);outline-offset:2px}
 .row.sr.editing::before{color:var(--a)!important}

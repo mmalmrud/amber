@@ -29,7 +29,7 @@ const ui = { busy: false, afterBusy: null };
 const link = params.get('mock') && params.get('mock') !== '0' ? (await import('./mock.js')).createMock(store) : createLink(store);
 const ctx = {
   cmd: (n, a, t) => link.cmd(n, a, t),
-  go, route, home: () => go('now'),
+  go, route, ui, home: () => go('now'),
   refresh: () => render(true),
   back: () => (views[route.tab]?.sheetOpen?.() && (route.tab === 'dsp' || route.tab === 'sys') ? views[route.tab].back() : route.tab === 'browse' ? views.browse.back(false) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : route.sub ? go(route.tab, views[route.tab]?.parent?.(route.sub) ?? null) : go('now')),     // BACK: one level up (SYS > OUTPUTS > editor), else the tab's top
   longpress: () => (views[route.tab]?.onLong?.() ? null : views[route.tab]?.sheetOpen?.() && (route.tab === 'dsp' || route.tab === 'sys') ? views[route.tab].back() : route.tab === 'browse' ? views.browse.back(true) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : route.tab === 'src' && route.sub ? go('src') : go('now')),   // encoder long-press: back inside browse/queue/SRC settings, else home
