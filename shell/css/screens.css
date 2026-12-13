@@ -51,8 +51,9 @@
 .now.empty .pg,.now.empty .times,.now.empty .transport .tb:not(.vb):not(.mutebtn),.now.empty .transport .qbtn{visibility:hidden}
 
 /* SRC: home strip (strip.js): the sleep timer chip and the last played tracks, one row of 64 px tiles above the source rows */
-.strip{display:flex;gap:12px;flex:none;margin-bottom:8px}
-.strip .stile{flex:1 1 0;min-width:0;height:64px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:0 14px;border:2px solid var(--b);background:transparent;color:inherit;text-align:left;overflow:hidden}
+.strip{display:flex;gap:12px;flex:1;min-width:0;overflow:hidden}      /* inline in the SRC top row after SEARCH: the chip, then the recent tiles in what is left (a tile that does not fit is clipped) */
+.strip .stile{flex:1 1 0;min-width:110px;height:64px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:0 14px;border:2px solid var(--b);background:transparent;color:inherit;text-align:left;overflow:hidden}
+.strip .sleepchip{flex:none;min-width:150px}
 .strip .stile.on{background:var(--a);color:#000}
 .strip .stile .tl1{font-size:22px;line-height:24px;color:var(--d);white-space:nowrap}
 .strip .stile.on .tl1{color:#000}

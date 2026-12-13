@@ -65,8 +65,9 @@ def to_src(pg):
 
 def test_strip_sits_above_the_rows_and_chip_cycles_the_sleep_length(page):
     to_src(page)
-    strip, first_row = page.locator(".strip").bounding_box(), page.locator(".src .srow").first.bounding_box()
-    assert strip["y"] + strip["height"] <= first_row["y"] and strip["height"] >= 64 and strip["x"] + strip["width"] <= 960
+    strip, srch, first_row = page.locator(".strip").bounding_box(), page.locator(".srch").bounding_box(), page.locator(".src .srow").first.bounding_box()
+    assert strip["x"] >= srch["x"] + srch["width"] and abs(strip["y"] - srch["y"]) < 4 and strip["y"] + strip["height"] <= first_row["y"]      # one row with SEARCH
+    assert strip["height"] >= 64 and strip["x"] + strip["width"] <= 960
     assert page.locator(".sleepchip .tl2").inner_text() == "OFF"
     shot(page, "src-strip-off")
     seen = []
@@ -114,7 +115,7 @@ def test_recent_tiles_follow_what_played(page):
     assert "SECOND ONE" in tiles.nth(1).inner_text() and "FIRST ONE" in tiles.nth(2).inner_text()
     for i in range(3):
         bb = tiles.nth(i).bounding_box()
-        assert bb["height"] >= 64 and bb["x"] + bb["width"] <= 960 and bb["width"] > 100
+        assert bb["height"] >= 64 and bb["x"] + bb["width"] <= 936 and bb["width"] >= 110
     shot(page, "src-strip-recents")
     tiles.nth(2).click()                                    # the tile selects its source and goes to NOW
     page.wait_for_selector(".now .title")

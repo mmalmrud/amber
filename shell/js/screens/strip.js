@@ -1,4 +1,4 @@
-// Home strip (F28): one row of quick-access tiles for the top of SRC: the SLEEP TIMER chip and the last played tracks
+// Home strip (F28): quick-access tiles that sit inline in SRC's top row after SEARCH (SRC mounts it inside .shead): the SLEEP TIMER chip and the last played tracks
 // (a tile switches back to that track's source and goes to NOW). The sleep timer itself lives in the backend (state.sleep,
 // command sleep.set), so a shell reload loses nothing. NOW shows the countdown too (sleepLabel).
 import { store } from '../store.js';

@@ -61,7 +61,7 @@ export function createSrc(ctx, route) {
       const go = () => (searchSrc ? ctx.browse.openSearch(searchSrc) : ctx.note(t('NOTHING TO SEARCH: SET UP A SOURCE FIRST')));
       const sb = h('button', { class: 'btn big srch', onclick: go }, t('SEARCH'));
       items.push({ el: sb, kind: 'press', activate: go });
-      return h('div', { class: 'src stack scroll' }, h('div', { class: 'shead' }, sb), createStrip(ctx, items), SOURCES.map(([id, name, sub0]) => {
+      return h('div', { class: 'src stack scroll' }, h('div', { class: 'shead' }, sb, createStrip(ctx, items)), SOURCES.map(([id, name, sub0]) => {
         const nas = id === 'nas', nasOff = nas && !nasServers(store.state).length;      // NAS: enabled once a server is configured (EDIT adds one)
         const usb = id === 'usb', usbOff = usb && !usbInputs(store.state).length;        // USB: greyed while no capture card is connected
         const bt = store.state?.bluetooth;
