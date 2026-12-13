@@ -231,7 +231,8 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
 | `app.home` | | hide the keyboard, focus the shell window (encoder long-press does the same; also closes the sign-in window's focus) |
 | `osk.show` / `osk.hide` / `osk.toggle` | | on-screen keyboard (squeekboard) |
 | `system.poweroff` | `{confirm:true}` | mute, stop, `systemctl poweroff` |
-| `system.reboot` | | same steps as poweroff, then `systemctl reboot` (login1, polkit rule `50-amber-power.rules`); the shell asks first (SYS > UPDATE > REBOOT) |
+| `system.reboot` | | same steps as poweroff, then `systemctl reboot` (login1, polkit rule `50-amber-power.rules`); the shell asks first (SYS > UPDATE > REBOOT, and SYS > SYSTEM INFO > REBOOT) |
+| `system.stats` | | read-only resource monitor: `{cpu, temp, mem:{total,used,available}, storage:[{name:root\|data,path,total,used,free}], uptime, version}` (bytes, % 0-100, Celsius, seconds; a value is null when unreadable). `backend/sysstats.py`: CPU is the busy share of `/proc/stat` between this call and the previous one (the first call samples 0.25 s), RAM from `/proc/meminfo` (used = total - MemAvailable), `os.statvfs` for `/` and for the data dir when that is on another filesystem, `thermal_zone0`, `/proc/uptime`. No psutil, no activity() (polling never wakes the screen) |
 | `system.restart` | | reply first, then (0.5 s later) the backend stops itself with SIGTERM; `amber-backend.service` has `Restart=always`, so systemd brings it back (a plain `on-failure` would not restart a clean exit). The shell reconnects |
 | `rc.start` | | enter the room-correction wizard at SETUP (also REDO); starts the mic level meter |
 | `rc.next` | | SETUP -> first sweep; MOVE MIC -> the next position's sweep. Refused while other audio plays, muted, headphones in, standby, no capture device |
@@ -460,8 +461,15 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
 - **Settings layout (F15, F34, F35).** `settingRow()` (controls.js) picks the control: bool = toggle row, string = text sheet, enum of up to 4 values = segmented
   buttons in the row (`.row.sr`, 56 px segments, 8 px gaps, 64 px row), anything else `< value >` with 72x56 arrows. Rows are 56 px. SYS > AUDIO / DISPLAY are one
   column with group headings; a schema `note` (new optional field next to `label`, translated like it) is the explanation shown under the row, labels stay short.
-  The SYS menu rows show their value (`LANGUAGE · ENGLISH`, `48 KHZ · 24 BIT`); POWER DOWN is a small outlined button top right (last in the ring; it still confirms).
+  The SYS menu rows show their value (`LANGUAGE · ENGLISH`, `48 KHZ · 24 BIT`); POWER DOWN is not on the menu any more: it sits with REBOOT at the bottom of SYS > SYSTEM INFO (below).
   Tab widths are flexible (`min-width:128px`), the highlight follows the active tab's box (`placeHl()` in main.js), so `SPELAS NU` is not cramped.
+
+### SYS > SYSTEM INFO (`shell/js/screens/system.js`)
+A very simple resource monitor (menu row `SYSTEM INFO`, Swedish `ENHET`: `SYSTEM` is already the Swedish name of the SYS tab). Meters (label, value, a bar) for CPU (with the
+temperature when the board has one), RAM and storage (`ROOT` = root filesystem (the bar is used/total, not df's used/(used+avail)); `DATA` as a second meter only when the data dir is on its own filesystem), plus UPTIME and
+VERSION. The page polls `system.stats` every 2 s while it is open and writes into the existing elements (the knob focus never moves); `leave()` (BACK, other tab, confirm page) stops
+the timer. REBOOT and POWER DOWN are the last two buttons (ring order: BACK, REBOOT, POWER DOWN). Their confirm pages (`system:reboot`, `poweroff`) return to this page; the
+REBOOT page is `rebootConfirm()` from update.js, shared with SYS > UPDATE. Mock: `?stats=data` (second filesystem), `?stats=notemp`, `dev.stats` overrides, `dev.statsCalls`.
 
 ### SYS > OUTPUTS (`shell/js/screens/outputs.js`)
 

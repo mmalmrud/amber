@@ -810,6 +810,14 @@ export function createMock(store) {
       rcCall('cal_delete', a); const c = rcState().cal; c.files = c.files.filter(f => f.name !== a.name);
       if (c.active === a.name) { c.active = null; settings.values.room_correction.cal_file = ''; } rcRefresh(); pushSettings(); push();
     },
+    // SYS > SYSTEM INFO: dev.statsCalls counts the polls; dev.stats (a test can replace it) is merged over the generated values; ?stats=data lists a second filesystem, ?stats=notemp has no thermal zone.
+    'system.stats': () => {
+      const n = dev.statsCalls = (dev.statsCalls || 0) + 1, q = new URLSearchParams(location.search).get('stats'), G = 1024 ** 3;
+      const out = { cpu: 8 + (n * 7) % 50 + 0.4, temp: q === 'notemp' ? null : 51.3, mem: { total: 7.9 * G, used: (1.6 + (n % 5) / 10) * G, available: 5 * G },
+        storage: [{ name: 'root', path: '/', total: 58 * G, used: 11.4 * G, free: 44 * G }], uptime: 3 * 86400 + 4 * 3600 + 12 * 60 + n * 2, version: 'a44826f' };
+      if (q === 'data') out.storage.push({ name: 'data', path: '/home/amber/amber/data', total: 931 * G, used: 402 * G, free: 529 * G });
+      return Object.assign(out, dev.stats || {});
+    },
     'system.poweroff': () => { setTimeout(() => { st.display.power = 'off'; push(); }, 1200); },
   };
   function setHeadphones(on) {

@@ -317,5 +317,8 @@ export const SV = {
   'WIFI CONNECTING...': 'WIFI ANSLUTER...', 'COULD NOT CONNECT TO {name}: {reason}': 'KUNDE INTE ANSLUTA TILL {name}: {reason}',
   // play
   'SPOTIFY CONNECTING...': 'SPOTIFY ANSLUTER...',
+  // sysinfo
+  'SYSTEM INFO': 'ENHET', 'SYS / SYSTEM INFO': 'SYSTEM / ENHET', 'CPU · RAM · STORAGE': 'CPU · MINNE · LAGRING', 'CPU & MEMORY': 'CPU & MINNE',
+  'ROOT': 'SYSTEMDISK', 'CPU': 'CPU', 'RAM': 'MINNE', 'STORAGE': 'LAGRING', 'DATA': 'DATA', 'UPTIME': 'DRIFTTID',
 };
 
