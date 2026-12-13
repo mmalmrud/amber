@@ -79,8 +79,9 @@ async def test_overlapping_volume_steps_end_at_state_value(shell):
     orig = cam.set_main_volume
 
     async def slow(db):                       # the first write is slower: unserialized it would land last
-        await asyncio.sleep(0.15 if not getattr(slow, "n", 0) else 0.0)
+        first = not getattr(slow, "n", 0)
         slow.n = 1
+        await asyncio.sleep(0.15 if first else 0.0)
         await orig(db)
     cam.set_main_volume = slow
     try:
