@@ -11,12 +11,12 @@ import { t, tr, N_ } from '../i18n.js';
 
 const SOURCES = [
   ['nas', N_('NAS LIBRARY'), 'MPD'], ['spotify', 'SPOTIFY', N_('READY')],
-  ['bluetooth', 'BLUETOOTH', 'A2DP SINK'], ['youtube', 'YOUTUBE', N_('MPV · COLOR VIDEO')], ['usb', 'USB', N_('CAPTURE CARDS')],
+  ['bluetooth', 'BLUETOOTH', N_('A2DP SINK')], ['youtube', 'YOUTUBE', N_('MPV · COLOR VIDEO')], ['usb', 'USB', N_('CAPTURE CARDS')],
 ];
 // What is wrong with the Spotify engine (Soloist), if anything: shown instead of "CONNECT" on the SPOTIFY row.
 export function spotifyHint(s) {
   const name = store.get('spotify.device_name') || 'Amber';
-  if (s?.services?.spotify === false) return t('SPOTIFY ENGINE OFFLINE');
+  if (s?.services?.spotify === false) return t('SPOTIFY ENGINE NOT RUNNING');
   if (s?.services?.spotify_paired === false) return t("PAIR: CHOOSE '{name}' IN A SPOTIFY APP ONCE", { name: String(name).toUpperCase() });
   return null;
 }
@@ -65,7 +65,7 @@ export function createSrc(ctx, route) {
         const nas = id === 'nas', nasOff = nas && !nasServers(store.state).length;      // NAS: enabled once a server is configured (EDIT adds one)
         const usb = id === 'usb', usbOff = usb && !usbInputs(store.state).length;        // USB: greyed while no capture card is connected
         const bt = store.state?.bluetooth;
-        const sub = usb ? usbSummary(store.state) : id === 'youtube' && store.state?.youtube?.available === false ? t('YT-DLP / MPV MISSING') : id === 'spotify' && hint ? hint : id === 'bluetooth' ? (!bt?.available ? t('NOT AVAILABLE') : btConnected(store.state) ? t('CONNECTED: {name}', { name: String(btConnected(store.state).name).toUpperCase() }) : bt.pairing?.active ? t('PAIRING...') : sub0) : id === 'spotify' ? '' : t(sub0);
+        const sub = usb ? usbSummary(store.state) : id === 'youtube' && store.state?.youtube?.available === false ? t('YT-DLP / MPV MISSING') : id === 'spotify' && hint ? hint : id === 'bluetooth' ? (!bt?.available ? t('NOT AVAILABLE') : btConnected(store.state) ? t('CONNECTED: {name}', { name: String(btConnected(store.state).name).toUpperCase() }) : bt.pairing?.active ? t('PAIRING...') : t(sub0)) : id === 'spotify' ? '' : t(sub0);
         const st = sourceStatus(id, { nasOff, usbOff, hint, bt, playing: id === cur && !!store.state?.now?.playing });
         const pick = () => {
           if (nasOff) return nasScreen.add();                       // NAS not configured: the tap opens the ADD NAS wizard

@@ -130,7 +130,10 @@ def test_swedish_rows_have_no_english_leftovers(browser, server):
     pg = open_src(browser, server)
     pg.evaluate("window.amberMock.handlers['settings.set']({key:'display.language',value:'sv'})")
     pg.wait_for_timeout(500)
-    row = pg.locator(".srow", has_text="SPOTIFY").locator(".row").inner_text().split()
-    assert row == ["SPOTIFY", "REDO"], row
-    assert pg.locator(".srow .edit").first.inner_text() == "INSTÄLLNINGAR"
+    assert pg.locator(".srow", has_text="SPOTIFY").locator(".row").inner_text().split() == ["SPOTIFY", "REDO"]
+    text = pg.locator(".src").inner_text()
+    import re
+    english = re.findall(r"\b(READY|PLAYING|NOT|CONNECTED|SINK|SERVERS?|EDIT|SETTINGS|UNAVAILABLE|INPUTS?|CAPTURE|CARDS|SEARCH|COLOR|LIBRARY|SET UP)\b", text)
+    assert not english, (english, text)
+    assert all(b.inner_text() == "INSTÄLLNINGAR" for b in pg.locator(".srow .edit").all())
     pg.close()

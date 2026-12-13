@@ -112,7 +112,7 @@ Screenshot for debugging: `ssh pi bash ~/amber/tools/screenshot.sh`, then `scp p
 | what | where you see it |
 |---|---|
 | Spotify account: not signed in, session expired, new permission needed, token refresh failed | SRC > SPOTIFY > EDIT (account row), a banner with a SIGN IN button on the browse and queue screens |
-| Soloist not running / not paired | NOW and SRC: "SPOTIFY ENGINE OFFLINE" or "PAIR: CHOOSE 'AMBER' IN A SPOTIFY APP ONCE" |
+| Soloist not running / not paired | NOW and SRC: "SPOTIFY ENGINE NOT RUNNING" or "PAIR: CHOOSE 'AMBER' IN A SPOTIFY APP ONCE" |
 | no network | browse: "NETWORK DOWN" with a retry row; covers show the placeholder pattern |
 | CamillaDSP down | header: "DSP OFFLINE" (instead of the output and volume) |
 | Soloist build close to expiry or update check failed | SRC > SPOTIFY > EDIT: version, days left, last update check; an `ENGINE ...` chip in the top bar while fewer than 14 days are left or the last check failed |
