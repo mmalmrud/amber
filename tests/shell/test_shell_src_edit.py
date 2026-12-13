@@ -134,8 +134,8 @@ def test_active_row_has_black_edit(page):
 
 def test_row_and_edit_are_separate_focus_items_in_order(page):
     seen = []
-    page.keyboard.press("ArrowRight")                                       # first turn only reveals the cursor (on the SEARCH header button)
-    page.keyboard.press("ArrowRight")
+    page.keyboard.press("Enter")                                            # a push enters NAV and shows the cursor
+    page.keyboard.press("ArrowRight")                                       # past the SEARCH header button to the first source row
     for _ in range(8):
         seen.append(page.evaluate("""() => { const f = document.querySelector('.focus'); if (!f) return null;
             const r = f.closest('.srow'); return [r.innerText.split('\\n')[0].trim().replace('> ', ''), f.classList.contains('edit') ? 'EDIT' : 'ROW']; }"""))
@@ -152,6 +152,6 @@ def test_sys_menu_no_longer_lists_spotify_or_bluetooth(page):
     page.click("[data-tab=sys]")
     page.wait_for_selector("#view .row")
     names = page.locator("#view .row > span:first-child").all_inner_texts()
-    assert [n.replace("> ", "") for n in names] == ["ROOM CORRECTION", "OUTPUT MODE", "OUTPUTS", "AUDIO SETTINGS", "DISPLAY & IDLE", "NETWORK", "UPDATE", "POWER DOWN"]
+    assert [n.replace("> ", "") for n in names] == ["ROOM CORRECTION", "OUTPUT MODE", "OUTPUTS", "AUDIO SETTINGS", "DISPLAY & IDLE", "NETWORK", "UPDATE"]
     assert "MOCK HOME" in page.inner_text("#view") and "NAS" not in page.inner_text("#view")
     assert "SPOTIFY" not in page.inner_text("#view") and "BLUETOOTH" not in page.inner_text("#view")

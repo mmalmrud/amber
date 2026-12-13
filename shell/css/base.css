@@ -1,5 +1,5 @@
 @font-face{font-family:VT323;src:url(../fonts/VT323-Regular.ttf) format("truetype");font-display:block}
-:root{--a:#FFB000;--d:#B87800;--b:#5C3D00;--glow-a:.45;--scan-a:.15;--mask:0;--dimmask:0}
+:root{--a:#FFB000;--d:#B87800;--b:#805500;--hair:#3D2900;--glow-a:.45;--scan-a:.15;--mask:0;--dimmask:0}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#000;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:default}
 img,canvas{-webkit-user-drag:none;user-drag:none;-webkit-touch-callout:none}
@@ -18,16 +18,16 @@ button:active{border-color:var(--a)}
 .btn.on,.on{background:var(--a)!important;color:#000!important;border-color:var(--a)!important;text-shadow:none!important}
 
 /* tab bar */
-#tabs{position:absolute;left:0;right:0;top:0;height:72px;display:flex;gap:8px;padding:8px 12px;align-items:center;border-bottom:2px solid var(--b)}
-.tab{position:relative;z-index:1;flex:none;width:128px;height:56px;font-size:30px;background:transparent;border-color:var(--b);transition:color .2s}
+#tabs{position:absolute;left:0;right:0;top:0;height:72px;display:flex;gap:8px;padding:8px 12px;align-items:center;border-bottom:2px solid var(--hair)}
+.tab{position:relative;z-index:1;flex:none;min-width:128px;padding:0 12px;height:56px;font-size:30px;background:transparent;border-color:var(--b);transition:color .2s}
 .tab.active{color:#000;text-shadow:none;border-color:var(--a)}
-#tabhl{position:absolute;left:12px;top:8px;width:128px;height:56px;background:var(--a);transition:transform .22s cubic-bezier(.3,.7,.2,1);will-change:transform}
+#tabhl{position:absolute;left:12px;top:8px;width:128px;height:56px;background:var(--a);transition:transform .22s cubic-bezier(.3,.7,.2,1),width .22s;will-change:transform,width}
 #status{margin-left:auto;min-width:0;overflow:hidden;display:flex;gap:12px;color:var(--d);font-size:24px;white-space:nowrap}
 /* top bar: network, Bluetooth device (gives way with an ellipsis), play/pause; alerts and the note are never cut */
 #st-out{display:flex;gap:12px;min-width:0}
 #st-out[hidden]{display:none}
 #st-bt{min-width:0;overflow:hidden;text-overflow:ellipsis}
-#st-net,#st-play,#st-link,#st-clip,#st-dsp,#st-mute,#st-engine,#st-vol{flex:none}
+#st-net,#st-play,#st-clip,#st-dsp,#st-mute,#st-engine,#st-vol{flex:none}
 #st-vol{color:var(--a)}
 #st-vol[hidden]{display:none}
 #st-play{white-space:pre;color:var(--a)}
@@ -35,13 +35,20 @@ button:active{border-color:var(--a)}
 #st-clip,#st-mute,#st-engine,#st-dsp{color:var(--a)}
 #note{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--a);border:2px solid var(--a);padding:0 10px;line-height:36px}
 #note[hidden]{display:none}
+#st-mode{flex:none;color:var(--a);border:2px solid var(--a);padding:0 8px;line-height:32px}
+#st-mode[hidden]{display:none}
+#st-mode[data-mode=nav]{background:var(--a);color:#000;text-shadow:none}
 #kbd{flex:none;width:72px;height:56px;font-size:26px;border-color:var(--b)}
-#st-link,#st-dsp{color:var(--a);animation:blink 1s steps(1) infinite}
+#st-dsp{color:var(--a);animation:blink 1s steps(1) infinite}
 #st-clip{background:var(--a);color:#000;padding:0 6px;text-shadow:none}
 @keyframes blink{50%{opacity:.25}}
 
 #content{position:absolute;left:0;right:0;top:74px;bottom:0;overflow:hidden}
 #view{position:absolute;inset:0;overflow:hidden}
+/* no link to the backend: a 40 px banner over the top of the view, the view dimmed and inert (stale data, commands would fail) */
+#nolink{position:absolute;left:0;right:0;top:0;height:40px;z-index:20;display:flex;align-items:center;justify-content:center;background:var(--a);color:#000;text-shadow:none;font-size:28px;white-space:nowrap;animation:blink 1.6s steps(1) infinite}
+#nolink[hidden]{display:none}
+#content.nolink #view{opacity:.3;pointer-events:none}
 #wipe{position:absolute;top:0;bottom:0;left:0;width:4px;background:var(--a);box-shadow:0 0 14px var(--a);opacity:0;pointer-events:none;will-change:transform}
 
 /* rows & controls */
@@ -49,15 +56,19 @@ button:active{border-color:var(--a)}
 .cols{display:flex;gap:24px}
 .cols>*{flex:1;min-width:0}
 .lab{margin:0 0 6px;font-size:22px;color:var(--d)}
-.row{display:flex;align-items:center;justify-content:space-between;height:52px;padding:0 0 0 16px;border:2px solid var(--b);font-size:26px;position:relative;width:100%;text-align:left}
+.row{display:flex;align-items:center;justify-content:space-between;height:56px;padding:0 0 0 24px;border:2px solid var(--b);font-size:26px;position:relative;width:100%;text-align:left}
 .row.tall{height:60px;font-size:28px}
 .row .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.row .val{display:flex;align-items:center;height:100%;flex:none}
+.row .val{display:flex;align-items:center;height:calc(100% + 4px);margin:-2px 0;flex:none}      /* arrows 72x56: they cover the row's 2 px borders */
 .row .v{min-width:110px;text-align:center;white-space:nowrap}
-.row .arr{width:64px;height:100%;border:0;background:transparent;font-size:30px;padding:0}
+.row .arr{width:72px;height:100%;border:0;background:transparent;font-size:30px;padding:0}
 .row.pad{padding-right:16px}
-.focus{border-color:var(--a)!important;box-shadow:0 0 0 1px var(--a)}
+.focus{border-color:var(--a)!important;box-shadow:0 0 0 1px var(--a);position:relative}
+/* focus marker (F19): a ">" at the left edge of the focused item, distinct from the amber fill of an active / editing one */
+.focus::before{content:">";position:absolute;left:4px;top:50%;margin-top:-.55em;line-height:1.1;font-size:26px;color:var(--a);text-shadow:none;z-index:2;pointer-events:none}
+.btn.focus::before,.tab.focus::before{left:3px}
 .editing{background:var(--a)!important;color:#000!important;text-shadow:none!important}
+.editing::before,.on.focus::before{color:#000!important}
 .editing .arr,.editing .d{color:#000}
 .seg{display:flex;gap:8px}
 .seg .btn{flex:1;min-width:0;height:64px;font-size:28px;padding:0}
@@ -66,10 +77,43 @@ button:active{border-color:var(--a)}
 .subhead .title{color:var(--d);font-size:26px;padding-top:8px}
 .bar{letter-spacing:-1px}
 button:focus{outline:none}
+#view>.sbar{padding:0}      /* the scroll strip is a #view child: not the 16/24 px screen padding */
+::selection{background:var(--a);color:#000;text-shadow:none}
+.sysmenu .stack{gap:6px}
+.grp+.grp{margin-top:14px}
+.sysbar{display:flex;justify-content:flex-end;height:36px;margin:0 0 4px}
+.sysbar .pwr{height:36px;min-width:0;padding:0 16px;font-size:24px;border-color:var(--b);color:var(--d)}
+.row.menu{height:56px;font-size:28px}
 
 /* window shorter than 544 px (on-screen keyboard up): no downscaling, the screen content scrolls under the fixed tab bar */
 html.short #view{overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
 html.short #view::-webkit-scrollbar{display:none}
 html.short #view>*{position:relative;inset:auto;height:470px}
-.row .seg{flex:none;height:44px;gap:6px}      /* a segmented control inside a setting row sits inside it (the row is 60px, the stand-alone buttons 64px) */
-.row .seg .btn{flex:0 0 auto;height:100%;min-width:56px;padding:0 12px;font-size:26px}
+.row .seg{flex:none;height:56px;gap:8px}      /* a segmented control inside a setting row sits inside it: 56 px segments, 8 px gaps; a row that holds one is 64 px (below) */
+.row .seg .btn{flex:0 0 auto;height:100%;min-width:72px;padding:0 12px;font-size:26px}
+.row:has(.seg){height:64px;padding-right:4px}
+/* segmented setting row (settingRow of a small enum): label left, the choices right; while editing the row stays black (the selected segment is the fill) */
+.row.sr .lbl{flex:1 1 0}
+/* numeric setting: tap / drag bar between the < > arrows (the value is written on the fill) */
+.nbar{position:relative;width:230px;height:36px;border:2px solid var(--b);margin:0 4px;display:flex;align-items:center;justify-content:center;touch-action:none;cursor:pointer;overflow:hidden}
+.nbar .nfill{position:absolute;left:0;top:0;bottom:0;background:rgba(255,176,0,.35)}
+.nbar .v{position:relative;min-width:0;padding:0 8px}
+.editing .nbar{border-color:#000}
+.editing .nfill{background:rgba(0,0,0,.3)}
+.row.sr .seg .btn{min-width:88px}
+.row.sr.editing{background:#000!important;color:var(--a)!important;text-shadow:inherit!important;outline:2px solid var(--a);outline-offset:2px}
+.row.sr.editing::before{color:var(--a)!important}
+.sitem .note{margin:4px 0 0 16px}
+
+/* Glow only on headings and text of 26 px and up: the small dim text (22-24 px, VT323's thin strokes) blurs with a 6 px halo. tests/shell/test_shell_chrome.py
+   checks that no visible text under 26 px keeps a text-shadow; list a new small class here. */
+#status,.lab,.note,.cliprow .cl,[data-act=details],.info .lbl,.src .edit,.dsp .bandlab,.cliprow .cl2,.bsec,.brow .sb,.bnote,.ds,.qcur .sb,.qtag,.qsrc,.qnote,.btmain .rt,.btscreen .bcenter .d,.odev .l1 .tag,.odev .l2,
+.oinfo .sub,.orow .bdg,.orow .edit,.orow .fixed,.dvrow .st,.nasv .nb,.nasv .ntype span.d,.nasv .nsrv span.d,.nasv .nopt span.d,.nfpick,.qmode,.netcell .lab,.netrow .lk,.netrow .rt,.rcsteps,.tile .tn,.sysbar .pwr{text-shadow:none}
+/* dividers use the darker hairline, borders and outlines --b (F08: --b is 3.2:1 on black) */
+html .bhead,html .bdetail,html .qcur,html .qsrc,html .btstatus,html .btrow,html .netgrid,html .brow,html .bsec{border-bottom-color:var(--hair)}
+html .sbtrack,html .bandbar .mid,html .cliprow .rbtn{border-color:var(--hair)}
+html .sbtrack,html .bandbar .mid{background:var(--hair)}
+/* HIGH CONTRAST (display.high_contrast): no glow, no scanlines, brighter borders and dim text */
+html[data-contrast=high]{--b:#B87800;--hair:#805500;--d:#E09600}
+html[data-contrast=high] #app{text-shadow:none}
+html[data-contrast=high] #scan{display:none}

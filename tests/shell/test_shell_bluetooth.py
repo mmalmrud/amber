@@ -126,8 +126,8 @@ def test_src_bluetooth_settings(page):
     page.click(".srow:has-text('BLUETOOTH') .edit")
     assert "SRC / BLUETOOTH SETTINGS" in page.inner_text(".subhead")
     text = page.inner_text("#view")
-    assert "DEVICE NAME" in text and "AMBER" in text and "PAIRING WINDOW" in text and "2 MIN" in text
-    page.get_by_text("SWITCH TO BLUETOOTH WHEN A PHONE STARTS PLAYING").click()
+    assert "BLUETOOTH NAME" in text and "AMBER" in text and "PAIRING WINDOW" in text and "2 MIN" in text
+    page.get_by_text("AUTO-SWITCH TO BLUETOOTH").click()
     page.wait_for_timeout(200)
     assert page.evaluate("window.amberMock.settings.values.bluetooth.auto_source") is False
     assert page.errors == []

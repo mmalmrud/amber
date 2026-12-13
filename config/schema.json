@@ -85,14 +85,17 @@
     "room_correction.max_hz": {"type": "number", "ui": true, "apply": "live", "min": 100, "max": 500, "step": 25, "unit": "Hz", "label": "High limit"},
     "room_correction.positions": {"type": "int", "ui": true, "apply": "live", "min": 3, "max": 5, "step": 1, "label": "Positions"},
     "room_correction.sweep_db": {"type": "number", "ui": true, "apply": "live", "min": -40, "max": -6, "step": 1, "unit": "dBFS", "label": "Sweep level"},
-    "room_correction.mic_device": {"type": "string", "ui": true, "apply": "live", "pattern": "[A-Za-z0-9_.-]{0,40}", "label": "Measurement microphone (ALSA card id, empty = auto)"},
+    "room_correction.mic_device": {"type": "string", "ui": true, "apply": "live", "pattern": "[A-Za-z0-9_.-]{0,40}", "label": "Microphone",
+      "note": "ALSA card id, empty = automatic"},
     "room_correction.upload_port": {"type": "int", "ui": false, "apply": "live", "min": 1024, "max": 65535, "label": "Port of the calibration upload page on the LAN"},
-    "room_correction.cal_file": {"type": "string", "ui": true, "apply": "live", "pattern": "|[A-Za-z0-9._-]{1,80}\\.txt", "label": "Microphone calibration file"},
+    "room_correction.cal_file": {"type": "string", "ui": true, "apply": "live", "pattern": "|[A-Za-z0-9._-]{1,80}\\.txt", "label": "Calibration file",
+      "note": "Optional"},
     "dsp.bypass": {
       "type": "bool",
       "ui": true,
       "apply": "live",
-      "label": "DSP bypass (level matched)"
+      "label": "DSP bypass",
+      "note": "Level matched"
     },
     "dsp.preset": {
       "type": "string",
@@ -185,7 +188,8 @@
         "balanced",
         "high"
       ],
-      "label": "Resampler (only if rates differ)"
+      "label": "Resampler",
+      "note": "Only used if the rates differ"
     },
     "audio.dither": {
       "type": "enum",
@@ -281,7 +285,7 @@
       "max": -20,
       "step": 1,
       "unit": "dB",
-      "label": "Headphone start level"
+      "label": "Headphone start"
     },
     "display.language": {
       "type": "enum",
@@ -330,6 +334,13 @@
         "high"
       ],
       "label": "Scanlines"
+    },
+    "display.high_contrast": {
+      "type": "bool",
+      "ui": true,
+      "apply": "live",
+      "label": "High contrast",
+      "note": "Glow and scanlines off, brighter borders"
     },
     "display.motion": {
       "type": "enum",
@@ -426,7 +437,8 @@
         240
       ],
       "unit": "min",
-      "label": "Soft standby after"
+      "label": "Standby after",
+      "note": "Soft standby: the screen is off and playback stops"
     },
     "services.camilla_host": {
       "type": "string",
@@ -676,7 +688,8 @@
       "type": "bool",
       "ui": true,
       "apply": "restart",
-      "label": "Bluetooth audio input (A2DP sink)"
+      "label": "Bluetooth input",
+      "note": "A2DP sink: a phone plays through Amber"
     },
     "bluetooth.device_name": {
       "type": "string",
@@ -684,7 +697,7 @@
       "apply": "live",
       "min_len": 1,
       "max_len": 32,
-      "label": "Bluetooth device name"
+      "label": "Bluetooth name"
     },
     "bluetooth.pair_window_s": {
       "type": "int",
@@ -700,13 +713,15 @@
       "type": "bool",
       "ui": true,
       "apply": "live",
-      "label": "Switch to Bluetooth when a phone starts playing"
+      "label": "Auto-switch to Bluetooth",
+      "note": "Switch when a phone starts playing"
     },
     "bluetooth.absolute_volume": {
       "type": "bool",
       "ui": true,
       "apply": "live",
-      "label": "Phone volume slider follows and controls Amber's volume"
+      "label": "Phone volume control",
+      "note": "The phone's volume slider follows and controls Amber's volume"
     },
     "youtube.default_mode": {
       "type": "enum",
@@ -728,11 +743,12 @@
         720
       ],
       "unit": "p",
-      "label": "YouTube max resolution"
+      "label": "YouTube resolution",
+      "note": "Highest resolution played"
     },
     "usb.inputs": {"type": "object", "check": "usb_inputs", "ui": false, "apply": "live", "label": "USB inputs: trim and auto-switch per input (registry id)"},
-    "usb.auto_threshold_db": {"type": "number", "ui": true, "apply": "live", "min": -70, "max": -10, "step": 1, "unit": "dBFS", "label": "USB input signal threshold"},
-    "usb.auto_hold_s": {"type": "number", "ui": true, "apply": "live", "min": 1, "max": 30, "step": 1, "unit": "s", "label": "USB input signal hold time"},
+    "usb.auto_threshold_db": {"type": "number", "ui": true, "apply": "live", "min": -70, "max": -10, "step": 1, "unit": "dBFS", "label": "USB signal threshold"},
+    "usb.auto_hold_s": {"type": "number", "ui": true, "apply": "live", "min": 1, "max": 30, "step": 1, "unit": "s", "label": "USB signal hold"},
     "usb.latency_ms": {"type": "int", "ui": false, "apply": "live", "min": 5, "max": 200, "step": 5, "unit": "ms", "label": "USB input loopback latency"},
     "system.auto_update": {
       "type": "bool",
