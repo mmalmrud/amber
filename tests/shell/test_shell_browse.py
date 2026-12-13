@@ -182,7 +182,7 @@ def test_encoder_rotates_highlight_pushes_and_long_press_goes_back(page):
         page.keyboard.press("ArrowDown")
     assert page.evaluate("(() => { const f = document.querySelector('.brow.focus'), l = document.querySelector('.blist').getBoundingClientRect(), r = f.getBoundingClientRect(); return r.top >= l.top && r.bottom <= l.bottom; })()")
     page.keyboard.press("ArrowUp")
-    for _ in range(8):
+    for _ in range(6):
         page.keyboard.press("ArrowUp")
     page.keyboard.press("Enter")                                           # push on a browsable row drills in
     page.wait_for_selector(".bdetail")
