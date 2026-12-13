@@ -1,6 +1,6 @@
 // Generic "setting control" components driven by a schema entry.
 import { store } from './store.js';
-import { h, clamp, pct, blocks, labelFor, fmtValue, pretty } from './dom.js';
+import { h, clamp, pct, labelFor, fmtValue, pretty } from './dom.js';
 import { focus } from './focus.js';
 import { t, errText } from './i18n.js';
 
