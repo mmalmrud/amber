@@ -132,6 +132,7 @@ function showVolume() {
 // briefly while it changes (#st-vol) and on the NOW screen; MUTE stays.
 function netText(n) {
   if (n?.ethernet?.connected) return t('ETH');
+  if (n?.wifi?.connecting) return t('WIFI CONNECTING...');
   if (n?.wifi?.state === 'connected') return n.wifi.signal == null ? t('WIFI') : t('WIFI {n}%', { n: n.wifi.signal });
   return t('OFFLINE');
 }

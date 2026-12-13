@@ -315,3 +315,20 @@ def test_test_and_save_are_pinned_above_the_fields(page):
     page.wait_for_timeout(100)
     box = page.evaluate("""() => { const v = document.querySelector('.nasv').getBoundingClientRect(), a = document.querySelector('[data-act=save]').getBoundingClientRect(); return [v.top, v.bottom, a.top, a.bottom]; }""")
     assert box[2] >= box[0] and box[3] <= box[1]                         # SAVE is still inside the view
+
+
+def test_every_add_field_and_the_action_buttons_stay_visible_with_the_keyboard_up(page):
+    start_add(page, "smb")
+    page.wait_for_selector(".nsrv")
+    page.click("[data-act=manual]")
+    page.wait_for_selector(".nasact")
+    page.set_viewport_size({"width": 960, "height": 284})             # squeekboard's exclusive zone: the window is what is left above it
+    page.wait_for_timeout(250)
+    keys = page.evaluate("[...document.querySelectorAll('.nasv [data-key] input')].map(i => i.closest('[data-key]').dataset.key)")
+    assert len(keys) >= 3
+    for k in keys:
+        page.locator(f"[data-key={k}] input").focus()
+        page.wait_for_timeout(120)
+        for sel in (f"[data-key={k}] input", "[data-act=save]", "[data-act=test]"):
+            b = page.locator(sel).bounding_box()
+            assert b["y"] >= 0 and b["y"] + b["height"] <= 284, (k, sel, b)

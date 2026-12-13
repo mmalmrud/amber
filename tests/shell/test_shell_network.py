@@ -43,7 +43,7 @@ def open_page(browser, server, query="mock=1"):
 
 def to_net(pg):
     pg.click("[data-tab=sys]")
-    pg.get_by_text("NETWORK").first.click()
+    pg.get_by_text("NETWORK").or_(pg.get_by_text("NÄTVERK")).first.click()
     pg.wait_for_selector(".netscreen, .netoff")
 
 
@@ -337,3 +337,91 @@ def test_details_toggle_frees_room_for_the_wifi_list(page):
     page.click("[data-tab-net=eth]")
     page.wait_for_selector("[data-act=eth-connect]")
     assert page.inner_text(".netsum .line").startswith("DISCONNECTED")
+
+
+def set_lang(pg, value):
+    pg.click("[data-tab=sys]")
+    pg.wait_for_timeout(350)
+    pg.locator(".sysmenu .row").nth(4).click()
+    pg.wait_for_timeout(350)
+    pg.locator("[data-key='display.language']").locator(f"[data-val={value}]").click()
+    pg.wait_for_timeout(400)
+
+
+def open_pw_sheet(pg):
+    to_net(pg)
+    pg.wait_for_selector(row("Neighbour"))
+    pg.click(row("Neighbour"))
+    pg.click(".sheet [data-act=connect]")
+    pg.click(".sheet [data-act=confirm]")
+    pg.wait_for_selector(".netpw input")
+
+
+@pytest.mark.parametrize("lang", ["en", "sv"])
+def test_password_show_button_is_aligned_with_the_field(browser, server, lang):
+    pg = open_page(browser, server)
+    try:
+        if lang == "sv":
+            set_lang(pg, "sv")
+        open_pw_sheet(pg)
+        f = pg.locator(".netpw input").bounding_box()
+        b = pg.locator(".netpw [data-act=show]").bounding_box()
+        assert abs(f["y"] - b["y"]) <= 0.5 and abs(f["height"] - b["height"]) <= 0.5, (f, b)
+        assert abs((f["y"] + f["height"] / 2) - (b["y"] + b["height"] / 2)) <= 0.5
+    finally:
+        pg.close()
+
+
+@pytest.mark.parametrize("height", [330, 272])
+def test_password_sheet_stays_above_the_keyboard(browser, server, height):
+    """The keyboard's exclusive zone shrinks the window (html.short): field, SHOW, CANCEL and CONNECT must all be inside it."""
+    pg = open_page(browser, server)
+    try:
+        open_pw_sheet(pg)
+        pg.set_viewport_size({"width": 960, "height": height})
+        pg.wait_for_timeout(250)
+        assert pg.evaluate("document.documentElement.classList.contains('short')")
+        pg.focus(".netpw input")
+        pg.wait_for_timeout(150)
+        for sel in (".netpw input", ".netpw [data-act=show]", ".netpw [data-act=cancel]", ".netpw [data-act=connect]"):
+            b = pg.locator(sel).bounding_box()
+            assert b["y"] >= 0 and b["y"] + b["height"] <= height, (sel, b, height)
+        f, b = pg.locator(".netpw input").bounding_box(), pg.locator(".netpw [data-act=show]").bounding_box()
+        assert abs(f["y"] - b["y"]) <= 0.5 and abs(f["height"] - b["height"]) <= 0.5      # still aligned when compact
+    finally:
+        pg.close()
+
+
+def test_top_bar_shows_connecting_and_the_failed_attempt(browser, server):
+    pg = open_page(browser, server, "mock=1&net=none")
+    try:
+        pg.evaluate("window.amberMock.dev.netDelay = 800")
+        to_net(pg)
+        pg.wait_for_selector(row("Neighbour"))
+        pg.click(row("Neighbour"))
+        pg.click(".sheet [data-act=connect]")
+        pg.fill(".netpw input", "wrong-password")
+        pg.click(".netpw [data-act=connect]")
+        pg.wait_for_function("document.getElementById('st-net').textContent === 'WIFI CONNECTING...'")
+        assert "CONNECTING" in pg.inner_text(".netsum .line")
+        pg.wait_for_function("document.getElementById('st-net').textContent === 'OFFLINE'")
+        pg.wait_for_selector(".neterr")
+        assert "WRONG PASSWORD" in pg.inner_text(".neterr") and "NEIGHBOUR" in pg.inner_text(".neterr")
+        assert pg.evaluate("window.amberMock.state.network.wifi.error.reason") == "WRONG PASSWORD"
+        assert pg.errors == []
+    finally:
+        pg.close()
+
+
+def test_connecting_in_swedish(browser, server):
+    pg = open_page(browser, server, "mock=1&net=none")
+    try:
+        set_lang(pg, "sv")
+        pg.evaluate("window.amberMock.dev.netDelay = 600")
+        to_net(pg)
+        pg.wait_for_selector(row("Cafe Guest"))
+        pg.click(row("Cafe Guest"))
+        pg.click(".sheet [data-act=connect]")
+        pg.wait_for_function("document.getElementById('st-net').textContent === 'WIFI ANSLUTER...'")
+    finally:
+        pg.close()

@@ -491,3 +491,41 @@ async def test_ipconfig_wifi_on_an_activating_profile():
     b._run.replies["-t -f DEVICE,STATE,CON-UUID device"] = (0, f"wlan0:connecting (getting IP configuration):{UUID_WIFI}\neth0:disconnected:\n")
     await b.ipconfig("wifi", "static", "192.168.1.60", 24, "192.168.1.1")
     assert ("connection", "modify", "uuid", UUID_WIFI, "ipv4.method", "manual", "ipv4.addresses", "192.168.1.60/24", "ipv4.gateway", "192.168.1.1", "ipv4.dns", "") in run.calls
+
+
+async def test_connecting_flag_and_failure_reason():
+    from amber.backend.network import NetworkService, NetworkError, MockNetworkBackend
+    gate = asyncio.Event()
+    seen = []
+
+    class Slow(MockNetworkBackend):
+        async def connect(self, ssid, psk=None):
+            seen.append(svc.snapshot()["wifi"]["connecting"])         # published before the command runs
+            await gate.wait()
+            raise NetworkError("WRONG PASSWORD")
+
+    svc = NetworkService(Slow())
+    await svc.poll()
+    assert svc.snapshot()["wifi"]["connecting"] is False and svc.snapshot()["wifi"]["error"] is None
+    task = asyncio.ensure_future(svc.connect("Neighbour", "neighbourpw"))
+    await asyncio.sleep(0.05)
+    assert svc.snapshot()["wifi"]["connecting"] is True and seen == [True]
+    gate.set()
+    with pytest.raises(NetworkError):
+        await task
+    w = svc.snapshot()["wifi"]
+    assert w["connecting"] is False and w["error"] == {"ssid": "Neighbour", "reason": "WRONG PASSWORD"}
+
+
+async def test_nm_connecting_state_counts_as_connecting():
+    from amber.backend.network import NetworkService, MockNetworkBackend
+
+    class Busy(MockNetworkBackend):
+        async def status(self):
+            st = await super().status()
+            st["wifi"]["state"] = "connecting"
+            return st
+
+    svc = NetworkService(Busy())
+    await svc.poll()
+    assert svc.snapshot()["wifi"]["connecting"] is True

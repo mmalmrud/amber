@@ -458,6 +458,8 @@ class NetworkService:
         self.on_change = on_change
         self._state = empty_state(False)
         self._lock = asyncio.Lock()
+        self._pending: Optional[str] = None                   # ssid of a Wi-Fi connect in progress (before NetworkManager reports it)
+        self._error: Optional[dict] = None                    # {"ssid", "reason"} of the last failed Wi-Fi connect, until the next attempt or success
 
     def snapshot(self) -> dict:
         return self._state
@@ -472,6 +474,11 @@ class NetworkService:
         except NetworkError as e:
             log.warning("network status: %s", e)
             return
+        w = st["wifi"]                                        # connecting: NetworkManager says so, or a connect command is running
+        w["connecting"] = bool(self._pending) or str(w.get("state")).startswith("connecting")
+        if w["connecting"] or (self._error and w["state"] == "connected" and w.get("ssid") == self._error["ssid"]):
+            self._error = None
+        w["error"] = self._error
         if st != self._state:
             self._state = st
             if self.on_change:
@@ -489,7 +496,17 @@ class NetworkService:
             return await self.backend.scan(rescan)
 
     async def connect(self, ssid: str, psk: Optional[str] = None) -> None:
-        await self._cmd(lambda: self.backend.connect(ssid, psk))
+        """Wi-Fi connect. The snapshot shows wifi.connecting while it runs; a failure stays in wifi.error {ssid, reason}."""
+        self._pending, self._error = ssid, None
+        await self.poll()                                     # publish "connecting" now, before the (blocking) command
+        try:
+            await self._cmd(lambda: self.backend.connect(ssid, psk))
+        except NetworkError as e:
+            self._error = {"ssid": ssid, "reason": str(e)}
+            raise
+        finally:
+            self._pending = None
+            await self.poll()
 
     async def forget(self, ssid: str) -> None:
         await self._cmd(lambda: self.backend.forget(ssid))
