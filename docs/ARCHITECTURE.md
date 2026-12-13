@@ -223,6 +223,7 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
 | `dsp.preset_delete` | `{name}` | delete a saved preset (result `{name}`); the current preset becomes `custom` if it was that one |
 | `dsp.clip_reset` | | zero the clip counter (ours and CamillaDSP's) |
 | `display.wake` / `display.sleep` | | |
+| `sleep.set` | `{minutes}` | sleep timer: 0 cancels, 1..480 starts it (the panel offers 15, 30, 60, 90); counts as activity; result `{minutes}` |
 | `shell.ready` | | the page painted its first frame: `Desktop.reveal_shell` makes the shell window visible (sway `opacity 1`); see "Boot" |
 | `input.grab` | `{on}` | when on, encoder rotate/push go to the page as events instead of volume/play-pause |
 | `app.home` | | hide the keyboard, focus the shell window (encoder long-press does the same; also closes the sign-in window's focus) |
@@ -253,6 +254,7 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
   "dsp": {"bypass":false,"preset":"flat","clipped":false,"clip":{"count":0,"last_at":null},"user_presets":[],
           "headroom_db":0.0,"state":"running"},
   "display": {"power":"on"},
+  "sleep": {"minutes":0,"remaining_s":0},
   "standby": false,
   "spotify": {"signed_in":false,"display_name":null,"needs_reauth":false,"auth":"signed_out","online":null,
               "engine":{"enabled":true,"installed":true,"version":"0.9.0","build_date":"20261101","expires":0,"days_left":63,
@@ -1195,6 +1197,16 @@ Helper programs, all optional at run time: `smbclient` (list shares, check a log
 
 Until built, `NasProvider` returns an empty Page with a single "NAS NOT CONFIGURED" section, the SRC row is greyed with that text and
 the search source toggle's NAS button is disabled; `play_uri` refuses `nas:` paths.
+
+## Home strip and sleep timer (F28)
+
+- Sleep timer: backend state, not shell state, so it survives a shell reload (it does not survive a backend restart). `Controller.set_sleep` stores the length and
+  the run-out time on the controller clock; the snapshot carries `sleep: {minutes, remaining_s}` (`remaining_s` as of that snapshot; the shell counts down from
+  `store.stateAt`). `tick()` runs it out: it pauses playback with `transport("pause")` (for USB, which has no transport, it mutes the output instead), clears the
+  timer, and sends the notice `SLEEP TIMER: STOPPED`. `sleep.set {minutes: 0}` cancels; a new `sleep.set` replaces the running one. Idle and standby are separate.
+- Shell: `shell/js/screens/strip.js` builds the strip that SRC mounts under its SEARCH header: a SLEEP TIMER chip (a tap steps off, 15, 30, 60, 90, off; amber fill and
+  the countdown while it runs) and up to two recent tiles (NAS, SPOTIFY, YOUTUBE tracks, kept in the panel's localStorage `amber.recent` by NOW; a tile selects
+  that source and goes to NOW). NOW shows `SLEEP mm:ss` after the source name in its label line while the timer runs; a tap on it cancels.
 
 ## Language (`display.language`, `shell/js/i18n.js`, `shell/js/lang_sv.js`)
 `display.language` (`en` | `sv`, SYS > DISPLAY & IDLE, shown as ENGLISH / SVENSKA, `apply: live`, default `en`) translates the panel's own text. Music metadata

@@ -7,6 +7,7 @@ import { motion } from '../fx.js';
 import { spotifyHint } from './src.js';
 import { btConnected } from './bluetooth.js';
 import { t, tr, errText, lang } from '../i18n.js';
+import { sleepLabel, recordRecent } from './strip.js';
 
 // Nothing loaded on SPOTIFY: say what is missing (engine down / not paired) or how to start.
 const hintText = s => spotifyHint(s) || t('CAST TO {name} FROM THE SPOTIFY APP', { name: store.get('spotify.device_name') || 'Amber' });
@@ -28,6 +29,9 @@ export function createNow(ctx) {
   const volTxt = h('span'), volFill = h('i'), volBar = h('div', { class: 'volbox', role: 'slider', 'aria-label': 'volume' }, volFill, volTxt);
   const muteBtn = h('button', { class: 'btn big tb mutebtn', 'aria-label': 'mute', onclick: () => ctx.cmd('volume.mute', { on: !store.state?.volume?.muted }).catch(fail) }, t('MUTE'));
   const modes = h('span', { class: 'modes' });
+  // sleep timer countdown after the source name while it runs; a tap cancels it (SRC > the strip sets it)
+  const sleepTag = h('span', { class: 'sleeptag', hidden: true, role: 'button', onclick: () => ctx.cmd('sleep.set', { minutes: 0 }).catch(fail) });
+  function paintSleep() { const x = sleepLabel(); sleepTag.hidden = !x; if (sleepTag.textContent !== x) sleepTag.textContent = x; }
   // CHOOSE A SOURCE: the empty NOW screen has no live transport; this goes to SRC
   const chooseBtn = h('button', { class: 'btn big choose', onclick: () => ctx.go('src') }, t('CHOOSE A SOURCE'));
   // an error of this screen (STREAM STALLED from the YouTube player, a refused video command) takes the place of the album line
@@ -44,7 +48,7 @@ export function createNow(ctx) {
     h('div', { class: 'top' },
       h('div', { class: 'cover' }, canvas),
       h('div', { class: 'info' },
-        h('div', { class: 'lbl' }, glyph, nowTxt, srcLab, modes), title, artist, album, errLine, h('div', { class: 'spacer' }), chooseBtn, pg,
+        h('div', { class: 'lbl' }, glyph, nowTxt, srcLab, modes, sleepTag), title, artist, album, errLine, h('div', { class: 'spacer' }), chooseBtn, pg,
         h('div', { class: 'times' }, tl, td))),
     // bottom control band, anchored to the bottom edge: prev/play/next | QUEUE (SHOW VIDEO) | MUTE, volume -/bar/+ (every button >= 64 px high and wide)
     h('div', { class: 'transport' },
@@ -127,6 +131,7 @@ export function createNow(ctx) {
   }
   function tick() {
     if (!store.state) return;
+    paintSleep();
     const p = position(), c = mmss(p) + '|' + duration;
     if (seekDrag != null) return;
     if (store.state.now.source === 'usb') {                       // a USB input: the progress bar is the input level (peak dBFS, -60..0)
@@ -157,7 +162,7 @@ export function createNow(ctx) {
     const n = s.now, bt = n.source === 'bluetooth', hint = !n.title && (n.source === 'spotify' || bt), hintTxt = hint ? (bt ? btHint(s) : hintText(s)) : '';
     const base = [n.title, n.artist, n.album, n.source, hintTxt].join('\u0001'), k = base + '\u0001' + lang();
     const animate = key !== null && !key.startsWith(base + '\u0001') && motion() === 'full';      // a language change redraws the texts without the typewriter
-    duration = n.duration || 0;
+    duration = n.duration || 0; recordRecent(n);
     if (k !== key) {
       key = k; typeTitle((n.title || t('NOTHING PLAYING')).toUpperCase(), animate);
       artist.textContent = (hint ? hintTxt : n.artist || '').toUpperCase();

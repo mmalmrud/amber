@@ -279,7 +279,7 @@ export function createMock(store) {
     volume: { db: -30, min_db: -80, max_db: -6, muted: false, output: 'speakers' },
     output: { mode: 'sub_mono', headphones: false, label: LABEL.sub_mono },
     dsp: { bypass: false, preset: 'custom', clipped: false, clip: { count: 0, last_at: null }, user_presets: [], headroom_db: 3, state: 'running' },
-    display: { power: 'on' }, standby: false,
+    display: { power: 'on' }, sleep: { minutes: 0, remaining_s: 0 }, standby: false,
     spotify: spotifyState(new URLSearchParams(location.search).get('signed') !== '0'),
     bluetooth: { available: true, pairing: { active: false, until: null }, connected: false, playing: false,
       devices: [{ addr: 'AA:BB:CC:00:11:22', name: 'Mock Phone', paired: true, connected: false, trusted: true }, { addr: 'AA:BB:CC:33:44:55', name: 'Kitchen Tablet With A Rather Long Name', paired: true, connected: false, trusted: true }] },
@@ -384,7 +384,7 @@ export function createMock(store) {
     return { source: 'spotify', current: cur, previous: [], upcoming: up, capabilities: CAPS.spotify, context: { uri: q.contextUri, name: q.contextName } };
   }
   const pushQueue = src => store.setQueue(queuePayload(src));
-  const dev = { usbCalls: [], seekCalls: [], volCalls: [], favs: favLoad(), favCalls: [], netCalls: [], unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [], rcCalls: [], wakes: 0 };
+  const dev = { usbCalls: [], seekCalls: [], volCalls: [], favs: favLoad(), favCalls: [], netCalls: [], unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [], rcCalls: [], wakes: 0, sleepCalls: [] };
   let btTimer = 0;
   const NETS = { 'Mock Home': [82, 'WPA2', 'mockpassword'], 'Neighbour': [45, 'WPA2', 'neighbourpw'], 'Cafe Guest': [30, '', ''], 'Far Away': [12, 'WPA1 WPA2', 'farawaypw'] };
   const netIp = { wifi: { method: 'dhcp', ip: '192.168.1.50', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] }, ethernet: { method: 'dhcp', ip: '192.168.1.60', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] } };
@@ -716,6 +716,11 @@ export function createMock(store) {
     'dsp.clip_reset': () => { dev.dspCalls.push({ cmd: 'clip_reset' }); st.dsp.clip = { count: 0, last_at: null }; st.dsp.clipped = false; push(); },
     'display.wake': () => { dev.wakes++; if (st.display.power !== 'on') { st.display.power = 'on'; push(); } },
     'display.sleep': () => { st.display.power = 'off'; push(); },
+    // sleep timer: remaining_s is as of the push (the shell counts down from there); window.amberMock.expireSleep() lets it run out
+    'sleep.set': a => {
+      const m = Number(a.minutes); if (!(m >= 0 && m <= 480)) throw new Error('minutes must be 0..480');
+      dev.sleepCalls.push(m); st.sleep = { minutes: m, remaining_s: m * 60 }; push(); return { minutes: m };
+    },
     'input.grab': a => { grabbed = !!a.on; },
     'app.home': () => {}, 'shell.ready': () => { dev.shellReady = (dev.shellReady || 0) + 1; }, 'osk.toggle': () => {}, 'osk.show': () => {}, 'osk.hide': () => {},
     // ?update=available|offline|fail: what the next CHECK finds (offline/fail: status failed). window.amberMock.dev.updateCalls records the commands.
@@ -821,7 +826,8 @@ export function createMock(store) {
     if (p) { Object.assign(st.usb, { state: 'error', error: p.name.toUpperCase() + ' UNPLUGGED', level_db: null }); st.now.playing = false; st.now.device = null; }
     usbRefresh(); push();
   };
-  window.amberMock = { usbUnplug, handlers, queue: mq, pushQueue, event: (n, d) => store.event(n, d), dev, state: st, settings, push, pushSettings, setHeadphones, loadTrack: i => { loadTrack(i); sync(true); }, grabbed: () => grabbed };
+  const expireSleep = () => { if (!st.sleep.minutes) return; st.sleep = { minutes: 0, remaining_s: 0 }; st.now.playing = false; store.event('notice', { text: 'SLEEP TIMER: STOPPED' }); sync(true); };
+  window.amberMock = { expireSleep, usbUnplug, handlers, queue: mq, pushQueue, event: (n, d) => store.event(n, d), dev, state: st, settings, push, pushSettings, setHeadphones, loadTrack: i => { loadTrack(i); sync(true); }, grabbed: () => grabbed };
   return {
     onopen: null,
     start() {
