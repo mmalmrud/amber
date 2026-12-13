@@ -37,7 +37,7 @@ def page(server):
 
 
 def test_tabs_and_no_console_errors(page):
-    for tab, needle in [("src", "NAS LIBRARY"), ("dsp", "PRESET"), ("sys", "DISPLAY & IDLE"), ("now", "NOW PLAYING")]:
+    for tab, needle in [("src", "NAS LIBRARY"), ("dsp", "EQ ON"), ("sys", "DISPLAY & IDLE"), ("now", "NOW PLAYING")]:
         page.click(f"[data-tab={tab}]")
         page.wait_for_timeout(350)
         assert needle in page.inner_text("#view")
