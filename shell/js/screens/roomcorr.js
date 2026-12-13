@@ -217,7 +217,7 @@ export function createRoom(ctx, route) {
     const ok = () => { ctx.cmd('rc.cancel', {}).catch(err); ctx.go('sys', 'room'); };
     const b1 = h('button', { class: 'btn big', 'data-act': 'keep', onclick: keep }, t('KEEP GOING')), b2 = h('button', { class: 'btn big on', 'data-act': 'confirm', onclick: ok }, t('CANCEL'));
     items.push({ el: b1, kind: 'press', activate: keep }, { el: b2, kind: 'press', activate: ok });
-    return h('div', { class: 'confirm' }, h('div', { class: 'box' }, h('div', {}, t('CANCEL ROOM CORRECTION?')), h('div', { class: 'd', style: 'font-size:26px' }, t('THE MEASUREMENTS ARE DISCARDED · NOTHING IS CHANGED')), h('div', { class: 'seg' }, b1, b2)));
+    return h('div', { class: 'confirm' }, h('div', { class: 'box' }, h('div', {}, t('CANCEL ROOM CORRECTION?')), h('div', { class: 'd', style: 'font-size:var(--fs-m)' }, t('THE MEASUREMENTS ARE DISCARDED · NOTHING IS CHANGED')), h('div', { class: 'seg' }, b1, b2)));
   }
 
   function build(items) {

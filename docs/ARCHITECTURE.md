@@ -433,6 +433,7 @@ backend last; otherwise a warning and "reboot needed"), the multi asound file, t
 Plain HTML/CSS/ES modules, no build step, no CDN (the Pi may be offline): fonts are vendored in
 `shell/fonts/`. 960x544 fixed canvas. `?mock=1` runs against an in-page fake backend so the UI
 can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
+**Type scale.** Five font sizes only, CSS variables in `base.css`: `--fs-s` 22 px (small print, nothing below), `--fs-m` 26 (body), `--fs-l` 32 (headings, buttons), `--fs-xl` 44 (artist, volume value, big numbers), `--fs-hero` 72 (the NOW title, the + tile glyph). Every `font-size` in `shell/css` and in inline styles uses one of them; a new size needs a new reason here (tests/shell/test_shell_type_feedback.py checks the computed sizes of every screen in English and Swedish).
 
 ### Chrome: knob model, offline banner, errors, theme (UI review fixes)
 - **Encoder (`input.js`, `focus.js`).** The shell always holds the encoder (`input.grab` on after the first render), so it does the volume itself. Two modes.
@@ -1118,7 +1119,7 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   Tap = action sheet built from `capabilities` and `jumpable` (JUMP HERE; MOVE UP/DOWN, REMOVE for editable queues; a CLEAR confirmation sheet when
   `clear`); a row without actions shows a hint note. Empty: `QUEUE IS EMPTY — BROWSE TO ADD MUSIC` and a BROWSE button (Spotify browser, or SRC for NAS). Encoder:
   rotate = highlight, push = action sheet, long-press = close the sheet, else back to where the queue was opened from (NOW, or the browser frame).
-  **No toasts.** `ctx.note(text)` puts a short global message in the top bar's status area (`#note`, 3.5 s, replaces the status items meanwhile); the backend's
+  **Confirmations are a single line in the view, not the top bar.** `ctx.toast(text)` shows a 40 px line (`#toast`, 2.2 s) at the bottom of the view, above the transport row on NOW, for the actions that otherwise give no sign: browse/queue sheet actions (`ADDED TO QUEUE`, `PLAYING NEXT`, `PLAYING <title>`, `REMOVED FROM QUEUE`, `QUEUE CLEARED`), favourite on/off, Bluetooth source select (`SOURCE: BLUETOOTH`) and a DSP preset (`PRESET WARM`). Errors stay `ctx.fail`'s `ERR` note in the top bar. `ctx.note(text)` puts a short global message in the top bar's status area (`#note`, 3.5 s, replaces the status items meanwhile); the backend's
   `notice` event does the same (device connected/disconnected, DSP config rejected, phone has no player...). Errors of one screen go inline in its layout (NOW:
   `STREAM STALLED` / a refused command in `.errline` under the title; the text-edit sheet's message line). Pure confirmations (SAVED, ADDED, REMOVED...) are gone: the
   changed screen is the confirmation. **Top bar** (`#status`, right of the tabs): `NAV` / `VOL` (knob mode, see Chrome above; no link is the `#nolink` banner),

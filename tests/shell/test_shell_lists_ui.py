@@ -180,7 +180,7 @@ def test_one_header_everywhere(page):
     seen["settings"] = box(page, ".subhead .bk")
     assert len({tuple(v) for v in seen.values()}) == 1, seen
     assert seen["bt"][2:] == [124, 64]
-    assert page.evaluate("getComputedStyle(document.querySelector('.crumb')).fontSize") == "28px"
+    assert page.evaluate("getComputedStyle(document.querySelector('.crumb')).fontSize") == "26px"
 
 
 def test_header_buttons_are_encoder_stops_and_the_cursor_starts_on_the_first_row(page):

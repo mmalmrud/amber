@@ -1,11 +1,12 @@
 @font-face{font-family:VT323;src:url(../fonts/VT323-Regular.ttf) format("truetype");font-display:block}
-:root{--a:#FFB000;--d:#B87800;--b:#805500;--hair:#3D2900;--glow-a:.45;--scan-a:.15;--mask:0;--dimmask:0}
+/* type scale: five sizes only (px at 960x544). s = small print, m = body, l = headings and buttons, xl = titles, hero = the NOW title and the + tile glyph */
+:root{--fs-s:22px;--fs-m:26px;--fs-l:32px;--fs-xl:44px;--fs-hero:72px;--a:#FFB000;--d:#B87800;--b:#805500;--hair:#3D2900;--glow-a:.45;--scan-a:.15;--mask:0;--dimmask:0}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#000;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:default}
 img,canvas{-webkit-user-drag:none;user-drag:none;-webkit-touch-callout:none}
 #stage{position:absolute;left:0;top:0;width:960px;height:544px;transform-origin:0 0}
 #app{position:relative;width:960px;height:544px;overflow:hidden;background:#000;color:var(--a);
-  font:26px/1.1 VT323,monospace;text-shadow:0 0 6px rgba(255,176,0,var(--glow-a))}
+  font:var(--fs-m)/1.1 VT323,monospace;text-shadow:0 0 6px rgba(255,176,0,var(--glow-a))}
 #screen,#shift{position:absolute;inset:0}
 /* own stacking context: the z-indexed parts inside (tabs, sheets) must stay under #scan, #bright and #dim, which come later */
 #screen{isolation:isolate}
@@ -13,16 +14,16 @@ img,canvas{-webkit-user-drag:none;user-drag:none;-webkit-touch-callout:none}
 .d{color:var(--d)}
 button{font:inherit;color:inherit;text-shadow:inherit;background:#000;border:2px solid var(--b);padding:0;cursor:pointer;border-radius:0}
 button:active{border-color:var(--a)}
-.btn{height:56px;min-width:96px;padding:0 16px;font-size:28px}
-.btn.big{height:64px;min-width:112px;font-size:32px;border-color:var(--a)}
+.btn{height:56px;min-width:96px;padding:0 16px;font-size:var(--fs-m)}
+.btn.big{height:64px;min-width:112px;font-size:var(--fs-l);border-color:var(--a)}
 .btn.on,.on{background:var(--a)!important;color:#000!important;border-color:var(--a)!important;text-shadow:none!important}
 
 /* tab bar */
 #tabs{position:absolute;left:0;right:0;top:0;height:72px;display:flex;gap:8px;padding:8px 12px;align-items:center;border-bottom:2px solid var(--hair)}
-.tab{position:relative;z-index:1;flex:none;min-width:128px;padding:0 12px;height:56px;font-size:30px;background:transparent;border-color:var(--b);transition:color .2s}
+.tab{position:relative;z-index:1;flex:none;min-width:128px;padding:0 12px;height:56px;font-size:var(--fs-l);background:transparent;border-color:var(--b);transition:color .2s}
 .tab.active{color:#000;text-shadow:none;border-color:var(--a)}
 #tabhl{position:absolute;left:12px;top:8px;width:128px;height:56px;background:var(--a);transition:transform .22s cubic-bezier(.3,.7,.2,1),width .22s;will-change:transform,width}
-#status{margin-left:auto;min-width:0;overflow:hidden;display:flex;gap:12px;color:var(--d);font-size:24px;white-space:nowrap}
+#status{margin-left:auto;min-width:0;overflow:hidden;display:flex;gap:12px;color:var(--d);font-size:var(--fs-m);white-space:nowrap}
 /* top bar: network, Bluetooth device (gives way with an ellipsis), play/pause; alerts and the note are never cut */
 #st-out{display:flex;gap:12px;min-width:0}
 #st-out[hidden]{display:none}
@@ -38,7 +39,7 @@ button:active{border-color:var(--a)}
 #st-mode{flex:none;color:var(--a);border:2px solid var(--a);padding:0 8px;line-height:32px}
 #st-mode[hidden]{display:none}
 #st-mode[data-mode=nav]{background:var(--a);color:#000;text-shadow:none}
-#kbd{flex:none;width:72px;height:56px;font-size:26px;border-color:var(--b)}
+#kbd{flex:none;width:72px;height:56px;font-size:var(--fs-m);border-color:var(--b)}
 #st-dsp{color:var(--a);animation:blink 1s steps(1) infinite}
 #st-clip{background:var(--a);color:#000;padding:0 6px;text-shadow:none}
 @keyframes blink{50%{opacity:.25}}
@@ -46,35 +47,39 @@ button:active{border-color:var(--a)}
 #content{position:absolute;left:0;right:0;top:74px;bottom:0;overflow:hidden}
 #view{position:absolute;inset:0;overflow:hidden}
 /* no link to the backend: a 40 px banner over the top of the view, the view dimmed and inert (stale data, commands would fail) */
-#nolink{position:absolute;left:0;right:0;top:0;height:40px;z-index:20;display:flex;align-items:center;justify-content:center;background:var(--a);color:#000;text-shadow:none;font-size:28px;white-space:nowrap;animation:blink 1.6s steps(1) infinite}
+#nolink{position:absolute;left:0;right:0;top:0;height:40px;z-index:20;display:flex;align-items:center;justify-content:center;background:var(--a);color:#000;text-shadow:none;font-size:var(--fs-m);white-space:nowrap;animation:blink 1.6s steps(1) infinite}
 #nolink[hidden]{display:none}
 #content.nolink #view{opacity:.3;pointer-events:none}
+/* confirmation toast (ctx.toast): one 40 px line over the bottom of the view, on NOW above the transport row; errors stay in the top-bar note (ctx.fail) */
+#toast{position:absolute;left:24px;bottom:12px;z-index:40;max-width:640px;height:40px;line-height:36px;padding:0 14px;border:2px solid var(--a);background:#000;color:var(--a);font-size:var(--fs-m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+#toast.now{bottom:118px;width:280px;max-width:280px}      /* NOW: in the free space under the cover, clear of the time row and the transport row */
+#toast[hidden]{display:none}
 #wipe{position:absolute;top:0;bottom:0;left:0;width:4px;background:var(--a);box-shadow:0 0 14px var(--a);opacity:0;pointer-events:none;will-change:transform}
 
 /* rows & controls */
 .stack{display:flex;flex-direction:column;gap:8px}
 .cols{display:flex;gap:24px}
 .cols>*{flex:1;min-width:0}
-.lab{margin:0 0 6px;font-size:22px;color:var(--d)}
-.row{display:flex;align-items:center;justify-content:space-between;height:56px;padding:0 0 0 24px;border:2px solid var(--b);font-size:26px;position:relative;width:100%;text-align:left}
-.row.tall{height:60px;font-size:28px}
+.lab{margin:0 0 6px;font-size:var(--fs-s);color:var(--d)}
+.row{display:flex;align-items:center;justify-content:space-between;height:56px;padding:0 0 0 24px;border:2px solid var(--b);font-size:var(--fs-m);position:relative;width:100%;text-align:left}
+.row.tall{height:60px;font-size:var(--fs-m)}
 .row .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .row .val{display:flex;align-items:center;height:calc(100% + 4px);margin:-2px 0;flex:none}      /* arrows 72x56: they cover the row's 2 px borders */
 .row .v{min-width:110px;text-align:center;white-space:nowrap}
-.row .arr{width:72px;height:100%;border:0;background:transparent;font-size:30px;padding:0}
+.row .arr{width:72px;height:100%;border:0;background:transparent;font-size:var(--fs-l);padding:0}
 .row.pad{padding-right:16px}
 .focus{border-color:var(--a)!important;box-shadow:0 0 0 1px var(--a);position:relative}
 /* focus marker (F19): a ">" at the left edge of the focused item, distinct from the amber fill of an active / editing one */
-.focus::before{content:">";position:absolute;left:4px;top:50%;margin-top:-.55em;line-height:1.1;font-size:26px;color:var(--a);text-shadow:none;z-index:2;pointer-events:none}
+.focus::before{content:">";position:absolute;left:4px;top:50%;margin-top:-.55em;line-height:1.1;font-size:var(--fs-m);color:var(--a);text-shadow:none;z-index:2;pointer-events:none}
 .btn.focus::before,.tab.focus::before{left:3px}
 .editing{background:var(--a)!important;color:#000!important;text-shadow:none!important}
 .editing::before,.on.focus::before{color:#000!important}
 .editing .arr,.editing .d{color:#000}
 .seg{display:flex;gap:8px}
-.seg .btn{flex:1;min-width:0;height:64px;font-size:28px;padding:0}
-.note{color:var(--d);font-size:22px;margin-top:10px}
+.seg .btn{flex:1;min-width:0;height:64px;font-size:var(--fs-m);padding:0}
+.note{color:var(--d);font-size:var(--fs-s);margin-top:10px}
 .subhead{display:flex;align-items:center;gap:16px;margin-bottom:12px}
-.subhead .title{color:var(--d);font-size:26px;padding-top:8px}
+.subhead .title{color:var(--d);font-size:var(--fs-m);padding-top:8px}
 .bar{letter-spacing:-1px}
 button:focus{outline:none}
 #view>.sbar{padding:0}      /* the scroll strip is a #view child: not the 16/24 px screen padding */
@@ -82,15 +87,15 @@ button:focus{outline:none}
 .sysmenu .stack{gap:6px}
 .grp+.grp{margin-top:14px}
 .sysbar{display:flex;justify-content:flex-end;height:36px;margin:0 0 4px}
-.sysbar .pwr{height:36px;min-width:0;padding:0 16px;font-size:24px;border-color:var(--b);color:var(--d)}
-.row.menu{height:56px;font-size:28px}
+.sysbar .pwr{height:36px;min-width:0;padding:0 16px;font-size:var(--fs-m);border-color:var(--b);color:var(--d)}
+.row.menu{height:56px;font-size:var(--fs-m)}
 
 /* window shorter than 544 px (on-screen keyboard up): no downscaling, the screen content scrolls under the fixed tab bar */
 html.short #view{overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
 html.short #view::-webkit-scrollbar{display:none}
 html.short #view>*{position:relative;inset:auto;height:470px}
 .row .seg{flex:none;height:56px;gap:8px}      /* a segmented control inside a setting row sits inside it: 56 px segments, 8 px gaps; a row that holds one is 64 px (below) */
-.row .seg .btn{flex:0 0 auto;height:100%;min-width:72px;padding:0 12px;font-size:26px}
+.row .seg .btn{flex:0 0 auto;height:100%;min-width:72px;padding:0 12px;font-size:var(--fs-m)}
 .row:has(.seg){height:64px;padding-right:4px}
 /* segmented setting row (settingRow of a small enum): label left, the choices right; while editing the row stays black (the selected segment is the fill) */
 .row.sr .lbl{flex:1 1 0}
@@ -108,7 +113,7 @@ html.short #view>*{position:relative;inset:auto;height:470px}
 /* Glow only on headings and text of 26 px and up: the small dim text (22-24 px, VT323's thin strokes) blurs with a 6 px halo. tests/shell/test_shell_chrome.py
    checks that no visible text under 26 px keeps a text-shadow; list a new small class here. */
 #status,.lab,.note,.cliprow .cl,[data-act=details],.info .lbl,.src .edit,.dsp .bandlab,.cliprow .cl2,.bsec,.brow .sb,.bnote,.ds,.qcur .sb,.qtag,.qsrc,.qnote,.btmain .rt,.btscreen .bcenter .d,.odev .l1 .tag,.odev .l2,
-.oinfo .sub,.orow .bdg,.orow .edit,.orow .fixed,.dvrow .st,.nasv .nb,.nasv .ntype span.d,.nasv .nsrv span.d,.nasv .nopt span.d,.nfpick,.qmode,.netcell .lab,.netrow .lk,.netrow .rt,.rcsteps,.tile .tn,.sysbar .pwr{text-shadow:none}
+.oinfo .sub,.orow .bdg,.orow .edit,.orow .fixed,.dvrow .st,.nasv .nb,.nasv .ntype span.d,.nasv .nsrv span.d,.nasv .nopt span.d,.nfpick,.qmode,.netcell .lab,.netrow .lk,.netrow .rt,.strip .stile .tl1,.rcsteps,.tile .tn,.sysbar .pwr{text-shadow:none}
 /* dividers use the darker hairline, borders and outlines --b (F08: --b is 3.2:1 on black) */
 html .bhead,html .bdetail,html .qcur,html .qsrc,html .btstatus,html .btrow,html .netgrid,html .brow,html .bsec{border-bottom-color:var(--hair)}
 html .sbtrack,html .bandbar .mid,html .cliprow .rbtn{border-color:var(--hair)}

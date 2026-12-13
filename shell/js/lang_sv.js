@@ -310,4 +310,7 @@ export const SV = {
   'SLEEP TIMER': 'SOVTIMER', 'SLEEP {time}': 'SOV {time}', 'SLEEP TIMER: STOPPED': 'SOVTIMER: STOPPADE',
   // ui-now
   'CHOOSE A SOURCE': 'VÄLJ KÄLLA',
+  // ---- type-feedback: confirmation toasts
+  'PLAYING {name}': 'SPELAR {name}', 'ADDED TO FAVOURITES': 'TILLAGD I FAVORITER', 'REMOVED FROM FAVOURITES': 'BORTTAGEN FRÅN FAVORITER',
+  'SOURCE: {name}': 'KÄLLA: {name}', 'PRESET {name}': 'FÖRVAL {name}', 'REMOVED FROM QUEUE': 'BORTTAGEN FRÅN KÖN', 'QUEUE CLEARED': 'KÖN RENSAD',
 };

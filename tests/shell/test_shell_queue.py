@@ -249,12 +249,12 @@ def test_queue_note_after_browse_action_and_queue_via_now(page):
     page.wait_for_selector(".bdetail")
     page.locator(".brow.br-t").nth(2).click()
     page.get_by_text("PLAY NEXT").click()
-    page.wait_for_selector("#note:not([hidden])")
-    assert page.inner_text("#note").startswith("PLAYING NEXT") and page.locator("#note button").count() == 0
+    page.wait_for_selector("#toast:not([hidden])")                      # a confirmation toast in the view, not a top-bar note
+    assert page.inner_text("#toast").startswith("PLAYING NEXT") and page.locator("#note").is_hidden()
     shot(page, "note-after-browse")
     page.locator(".brow.br-t").nth(3).click()
     page.get_by_text("ADD TO QUEUE").click()
-    assert "ADDED TO QUEUE" in page.inner_text("#note")
+    assert "ADDED TO QUEUE" in page.inner_text("#toast")
     page.click("[data-tab=now]")
     page.get_by_text("QUEUE", exact=True).click()
     page.wait_for_selector(".qcur")
