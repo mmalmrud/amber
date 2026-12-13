@@ -100,13 +100,13 @@ export function stepper(key) {
   };
 }
 
-// Tap / drag bar for a numeric setting with a range (F34): the fill is the position between min and max, the value is written on it. The `< >` arrows
+// Tap / drag bar for a numeric setting with a range on the full-width settings pages (`opts.wide`; the narrow two-column panels keep the arrows) (F34): the fill is the position between min and max, the value is written on it. The `< >` arrows
 // next to it (and the encoder) do the fine steps. A drag sends at most every 90 ms and always ends with the final value; the screen is not rebuilt
 // under the finger (ctl.ui.busy defers the re-render until the pointer is up).
-function numBar(key, sc, v0, wide) {
+function numBar(key, sc, v0) {
   const lo = sc.min, hi = sc.max, st = sc.step || 1, dec = decimals(st);
   const fill = h('i', { class: 'nfill' }), txt = h('span', { class: 'v' });
-  const bar = h('div', { class: 'nbar' + (wide ? ' wide' : ''), 'aria-label': labelFor(key, sc) }, fill, txt);
+  const bar = h('div', { class: 'nbar', 'aria-label': labelFor(key, sc) }, fill, txt);
   const draw = v => { fill.style.width = pct(v, lo, hi) + '%'; txt.textContent = fmtValue(sc, v); };
   const fromX = ev => { const r = bar.getBoundingClientRect(); return +clamp(Math.round((lo + clamp((ev.clientX - r.left) / r.width, 0, 1) * (hi - lo)) / st) * st, lo, hi).toFixed(dec); };
   let pending = null, last = 0, timer = 0;
@@ -141,11 +141,11 @@ export function settingRow(key, items, opts = {}) {
     row = h('div', { class: 'row sr' }, h('span', { class: 'lbl' + (opts.dim ? ' d' : '') }, label), seg);
     items.push({ el: row, kind: 'edit', step });
   } else {
-    const slider = (sc.type === 'number' || sc.type === 'int') && Number.isFinite(sc.min) && Number.isFinite(sc.max) && sc.max > sc.min && typeof v === 'number';
+    const slider = opts.wide && (sc.type === 'number' || sc.type === 'int') && Number.isFinite(sc.min) && Number.isFinite(sc.max) && sc.max > sc.min && typeof v === 'number';
     row = h('div', { class: 'row' }, h('span', { class: 'lbl' + (opts.dim ? ' d' : '') }, label),
       h('span', { class: 'val' },
         h('button', { class: 'arr', 'aria-label': 'decrease', onclick: () => step(-1) }, '<'),
-        slider ? numBar(key, sc, v, opts.wide) : h('span', { class: 'v' }, fmtValue(sc, v)),
+        slider ? numBar(key, sc, v) : h('span', { class: 'v' }, fmtValue(sc, v)),
         h('button', { class: 'arr', 'aria-label': 'increase', onclick: () => step(1) }, '>')));
     items.push({ el: row, kind: 'edit', step });
   }
