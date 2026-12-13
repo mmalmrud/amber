@@ -55,11 +55,11 @@ def calls(pg):
 
 
 def test_targets_are_64px_and_the_screen_fits(page):
-    boxes = page.evaluate("""() => [...document.querySelectorAll('.dsp .row, .dsp .top .btn, .dsp .row .arr, .dsp .bandbar, .cliprow .btn')]
+    boxes = page.evaluate("""() => [...document.querySelectorAll('.dsp .row, .dsp .sec .btn, .dsp .chip, .dsp .row .arr, .dsp .bandbar, .cliprow .btn')]
         .map(e => { const r = e.getBoundingClientRect(); return [e.className, Math.round(r.width), Math.round(r.height), Math.round(r.bottom)]; })""")
     assert boxes
     for cls, w, h, bottom in boxes:
-        assert h >= 64 and w >= 64, (cls, w, h)
+        assert h >= 48 and w >= 64, (cls, w, h)         # chips and the secondary row are 48 px tall, the setting rows 56
     assert page.evaluate("() => { const v = document.getElementById('view'); return v.scrollHeight <= v.clientHeight + 1; }")
     assert page.evaluate("() => document.querySelector('.dsp .note').getBoundingClientRect().bottom <= 544")
 
@@ -79,7 +79,7 @@ def test_encoder_focus_order_is_top_to_bottom_left_to_right(page):
     for _ in range(16):
         seen.append(page.evaluate(desc))
         page.keyboard.press("ArrowDown")
-    assert seen[:14] == ["preset", "save", "delete", "bypass", "band", "band", "band", "band", "band",
+    assert seen[:14] == ["preset", "bypass", "save", "delete", "band", "band", "band", "band", "band",
                          "dsp.bass_db", "dsp.treble_db", "dsp.balance_db", "clip-reset", "crossover"]
 
 
@@ -97,7 +97,7 @@ def test_save_as_flow(page):
     page.wait_for_selector(".sheetwrap", state="detached")
     assert calls(page) == [{"cmd": "preset_save", "name": "MY ROOM"}]
     assert page.locator("#note").is_hidden()                                # the preset name on screen is the confirmation
-    page.wait_for_function("() => document.querySelector('.pname').textContent === 'PRESET: MY ROOM'")
+    page.wait_for_function("() => document.querySelector('.chip.on').dataset.preset === 'MY ROOM'")
     # the saved preset joins the arrows; DELETE is now live
     page.click("[data-act=save]")
     page.wait_for_selector(".sheet.top")
@@ -156,13 +156,13 @@ def test_save_sheet_survives_state_pushes_and_dies_with_the_tab(page):
 def test_delete_flow_and_builtin_protection(page):
     page.click("[data-act=delete]")                                    # "custom": nothing to delete
     assert "NOTHING TO DELETE" in page.inner_text("#note") and page.locator(".sheetwrap").count() == 0
-    page.click(".arr[aria-label='next preset']")                       # a built-in
-    page.wait_for_function("() => document.querySelector('.pname').textContent !== 'PRESET: CUSTOM'")
+    page.click(".chip[data-preset=flat]")                              # a built-in
+    page.wait_for_function("() => document.querySelector('.chip.on').dataset.preset === 'flat'")
     assert "dis" in page.get_attribute("[data-act=delete]", "class").split()
     page.click("[data-act=delete]")
     assert "BUILT-IN" in page.inner_text("#note") and page.locator(".sheetwrap").count() == 0
     mock(page, "m.settings.values.dsp.presets['MINE'] = structuredClone(m.settings.values.dsp.presets.flat); s.dsp.user_presets = ['MINE']; s.dsp.preset = 'MINE'; m.pushSettings(); m.push();")
-    page.wait_for_function("() => document.querySelector('.pname').textContent === 'PRESET: MINE'")
+    page.wait_for_function("() => document.querySelector('.chip.on').dataset.preset === 'MINE'")
     page.click("[data-act=delete]")
     page.wait_for_selector(".sheet:not(.top)")
     assert "DELETE MINE?" in page.inner_text(".stitle")
@@ -173,7 +173,7 @@ def test_delete_flow_and_builtin_protection(page):
     page.click("[data-act=confirm-delete]")
     page.wait_for_selector(".sheetwrap", state="detached")
     assert calls(page) == [{"cmd": "preset_delete", "name": "MINE"}]
-    page.wait_for_function("() => document.querySelector('.pname').textContent === 'PRESET: CUSTOM'")
+    page.wait_for_function("() => document.querySelector('.chip.on').dataset.preset === 'custom'")
 
 
 def test_clip_display_and_reset(page):
@@ -194,10 +194,10 @@ def test_state_from_another_client_shows_live(page):
     assert page.inner_text(".band .bv") == "+4"
     mock(page, "s.dsp.bypass = v.dsp.bypass = true; m.push(); m.pushSettings();")
     page.wait_for_selector(".eq.inactive")
-    assert page.inner_text("[data-act=bypass]") == "BYPASS" and "BYPASS" in page.inner_text(".dsp .note")
+    assert page.inner_text("[data-act=bypass]") == "[ ] EQ ON" and "BYPASS" in page.inner_text(".dsp .note")
     assert page.locator("[data-key='dsp.balance_db'].inactive").count() == 0        # balance still applies in bypass
     mock(page, "s.dsp.preset = v.dsp.preset = 'warm'; m.push(); m.pushSettings();")
-    page.wait_for_function("() => document.querySelector('.pname').textContent === 'PRESET: WARM'")
+    page.wait_for_function("() => document.querySelector('.chip.on').dataset.preset === 'warm'")
 
 
 def test_crossover_is_disabled_with_a_hint_in_stereo_mode(page):
@@ -228,3 +228,44 @@ def test_band_drag_is_coalesced_and_ends_with_the_final_value(page):
     shown = float(page.inner_text(".band:nth-child(3) .bv").replace("+", ""))
     assert sets[-1]["value"][2]["gain_db"] == shown and shown > 8     # the final value was sent
     assert page.evaluate("() => window.amberMock.settings.values.dsp.preset") == "custom"
+
+
+def test_preset_chips_show_every_preset_and_fill_the_active_one(page):
+    chips = page.evaluate("() => [...document.querySelectorAll('.dsp .chip')].map(e => [e.textContent, e.classList.contains('on')])")
+    assert chips == [["FLAT", False], ["WARM", False], ["BRIGHT", False], ["VOCAL", False], ["LOUDNESS", False], ["CUSTOM*", True]]
+    page.click(".chip[data-preset=vocal]")
+    page.wait_for_function("() => document.querySelector('.chip.on').textContent === 'VOCAL'")
+    assert page.locator(".chip.on").count() == 1 and page.locator(".chip.custom").count() == 0
+    assert calls(page) == []                                            # (dspCalls only records save/delete/reset)
+    mock(page, "m.settings.values.dsp.presets['MINE'] = structuredClone(m.settings.values.dsp.presets.flat); s.dsp.user_presets = ['MINE']; m.pushSettings(); m.push();")
+    page.wait_for_selector(".chip[data-preset=MINE]")                   # a saved preset joins the strip
+    # a hand edit turns the filled chip into CUSTOM*
+    page.keyboard.press("ArrowDown")
+    page.locator(".band").first.click()
+    mock(page, "v.dsp.bands[0].gain_db = 3; s.dsp.preset = v.dsp.preset = 'custom'; m.pushSettings(); m.push();")
+    page.wait_for_selector(".chip.on.custom")
+
+
+def test_encoder_steps_through_the_chips(page):
+    page.keyboard.press("ArrowDown")                                    # shows the cursor on the preset strip
+    page.keyboard.press("Enter")                                        # edit mode: turns now step the preset
+    page.keyboard.press("ArrowDown")
+    page.wait_for_function("() => document.querySelector('.chip.on').dataset.preset === 'flat'")
+    page.keyboard.press("ArrowDown")
+    page.wait_for_function("() => document.querySelector('.chip.on').dataset.preset === 'warm'")
+
+
+def test_eq_toggle_is_separate_from_save_and_delete(page):
+    assert page.inner_text("[data-act=bypass]") == "[X] EQ ON"
+    boxes = page.evaluate("() => ['bypass', 'save', 'delete'].map(a => { const r = document.querySelector('[data-act=' + a + ']').getBoundingClientRect(); return [r.left, r.right, r.top]; })")
+    assert boxes[0][1] < boxes[1][0] - 20 and boxes[1][1] <= boxes[2][0]    # the toggle sits apart from the SAVE AS / DELETE pair
+    assert len({round(b[2]) for b in boxes}) == 1                        # one row, below the chips
+    assert boxes[0][2] > page.evaluate("() => document.querySelector('.chips').getBoundingClientRect().bottom") - 1
+    page.click("[data-act=bypass]")
+    page.wait_for_function("() => document.querySelector('[data-act=bypass]').textContent === '[ ] EQ ON'")
+    assert page.evaluate("() => window.amberMock.state.dsp.bypass") is True
+
+
+def test_band_sliders_show_their_value(page):
+    vals = page.evaluate("() => [...document.querySelectorAll('.band .bv')].map(e => e.textContent)")
+    assert vals == ["+2", "-1", "0", "+3", "-2"]

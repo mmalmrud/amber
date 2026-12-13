@@ -301,3 +301,17 @@ def test_search_nas_and_dlna_album_header(nas):
     nas.wait_for_selector(".bdetail")
     assert nas.locator(".brow").count() == 2 and nas.locator(".bdetail .ds").inner_text() == "John Coltrane"
     assert nas.errors == []
+
+
+def test_test_and_save_are_pinned_above_the_fields(page):
+    start_add(page, "smb")
+    page.wait_for_selector(".nsrv")
+    page.click("[data-act=manual]")
+    page.wait_for_selector(".nasact")
+    pos = page.evaluate("""() => { const a = document.querySelector('.nasact').getBoundingClientRect(), f = document.querySelector('[data-key=name]').getBoundingClientRect();
+        return [a.bottom, f.top]; }""")
+    assert pos[0] <= pos[1]                                              # above the first field, so the on-screen keyboard (at the bottom) never covers them
+    page.evaluate("() => { const v = document.querySelector('.nasv'); v.style.height = '200px'; v.scrollTop = v.scrollHeight; }")   # a short view, scrolled to the last field: the keyboard's situation
+    page.wait_for_timeout(100)
+    box = page.evaluate("""() => { const v = document.querySelector('.nasv').getBoundingClientRect(), a = document.querySelector('[data-act=save]').getBoundingClientRect(); return [v.top, v.bottom, a.top, a.bottom]; }""")
+    assert box[2] >= box[0] and box[3] <= box[1]                         # SAVE is still inside the view

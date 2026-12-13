@@ -267,7 +267,7 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
   "usb": {"available":true,"state":"idle","error":null,"device":null,"name":null,"level_db":null,
           "inputs":[{"id":"usb:08bb:2902@usb1/1-2","name":"USB Audio CODEC","state":"available","trim_db":0.0,"auto_switch":false}]},
   "update": {"status":"idle","current":"a44826f","current_date":"2026-12-09","available":null,"behind":0,
-             "last_checked":null,"error":null},
+             "last_checked":null,"error":null,"changelog":[]},
   "network": {"available":true,
               "wifi":{"present":true,"enabled":true,"state":"connected","connection":"Home","ssid":"Home","signal":82,"method":"dhcp",
                       "ip":"192.168.1.50","prefix":24,"gateway":"192.168.1.1","dns":["192.168.1.1"],"mac":"AA:BB:CC:DD:EE:01"},
@@ -680,7 +680,7 @@ The analog input of a USB capture card (a line-in dongle such as the Behringer U
 
 ## Network (SYS > NETWORK)
 
-`backend/network.py`: `NmcliBackend` drives NetworkManager through `nmcli -t` (terse output, `\:` escapes handled; `_run` is injectable so tests never run nmcli), `MockNetworkBackend` is the in-memory twin (tests, `--mock-hw`), `NetworkService` caches the `network` state (polled every 12 s and refreshed right after each command), serialises the commands and reports changes to the controller. `network.available` is false when `nmcli` is missing or NetworkManager is not running; the shell then says so. A saved profile is matched to a network by its connection name (nmcli names the profiles it creates after the SSID); `known` lists the saved Wi-Fi profiles. The polkit rule `52-amber-network.rules` (installed like 50/51) lets the login user use the NetworkManager actions `network-control`, `enable-disable-wifi`, `wifi.scan`, `settings.modify.system` and `settings.modify.own`; `network-manager` is in `deps/apt.txt`. `state` is nmcli's device state (`connected`, `disconnected`, `unavailable`, ...), `method` is `dhcp` or `static` (from the connection's `ipv4.method`). Shell: `screens/network.js`, one tab per interface (WI-FI / ETHERNET): status grid, CONNECT / DISCONNECT, IP CONFIG sheet (DHCP or static, checked in the shell and again in the backend, always confirmed); Wi-Fi also has on/off, SCAN and the list with signal bars / lock / CONNECTED / SAVED, an action sheet and a password sheet with the on-screen keyboard; the SYS menu row shows the SSID, `ETHERNET` or `OFFLINE`.
+`backend/network.py`: `NmcliBackend` drives NetworkManager through `nmcli -t` (terse output, `\:` escapes handled; `_run` is injectable so tests never run nmcli), `MockNetworkBackend` is the in-memory twin (tests, `--mock-hw`), `NetworkService` caches the `network` state (polled every 12 s and refreshed right after each command), serialises the commands and reports changes to the controller. `network.available` is false when `nmcli` is missing or NetworkManager is not running; the shell then says so. A saved profile is matched to a network by its connection name (nmcli names the profiles it creates after the SSID); `known` lists the saved Wi-Fi profiles. The polkit rule `52-amber-network.rules` (installed like 50/51) lets the login user use the NetworkManager actions `network-control`, `enable-disable-wifi`, `wifi.scan`, `settings.modify.system` and `settings.modify.own`; `network-manager` is in `deps/apt.txt`. `state` is nmcli's device state (`connected`, `disconnected`, `unavailable`, ...), `method` is `dhcp` or `static` (from the connection's `ipv4.method`). Shell: `screens/network.js`, one tab per interface (WI-FI / ETHERNET): one summary line (`CONNECTED · SSID · IP · 82%`) with a DETAILS toggle for the full status grid (closed by default, so the Wi-Fi list gets the room), CONNECT / DISCONNECT, IP CONFIG sheet (DHCP or static, checked in the shell and again in the backend, always confirmed); Wi-Fi also has on/off, SCAN and the list with signal bars / lock / CONNECTED / SAVED, an action sheet and a password sheet with the on-screen keyboard; the SYS menu row shows the SSID, `ETHERNET` or `OFFLINE`.
 
 ## Bluetooth A2DP sink (milestone B1, first half)
 
@@ -842,9 +842,11 @@ after the built-ins, so the arrows go built-ins first). `state.dsp.user_presets`
 
 ### DSP screen
 
-Top row: preset arrows, SAVE AS, DELETE, bypass; left the five bands (64 px wide bars), right bass, treble, balance, headroom/clip with RESET
-and CROSSOVER / SUB. Focus order for the encoder is that order (preset, SAVE AS, DELETE, bypass, bands 1-5, bass, treble, balance, RESET,
-crossover). Every control is drawn from the live state and settings, so another client's change shows at once (a drag in progress defers
+Top: a strip of preset chips (every preset visible and one tap away, the active one filled, `CUSTOM*` filled while the bands were edited by
+hand; the encoder treats the strip as one control and steps through the presets), then a secondary row: the `[X] EQ ON` toggle (bypass) on the left,
+SAVE AS and DELETE on the right; below, the five bands (64 px wide bars, the value above each) and bass, treble, balance, headroom/clip with RESET
+and CROSSOVER / SUB (56 px rows). Focus order for the encoder is that order (preset strip, EQ ON, SAVE AS, DELETE, bands 1-5, bass, treble,
+balance, RESET, crossover). Every control is drawn from the live state and settings, so another client's change shows at once (a drag in progress defers
 the redraw until pointer-up). With bypass on the bands and shelves are dimmed ("BYPASS: EQ AND SHELVES OFF"; balance still applies); in stereo
 mode CROSSOVER / SUB is dimmed with `N/A: STEREO`; DELETE is dimmed for built-ins and `custom` (tapping says why).
 SAVE AS opens a sheet at the top of the screen (so the on-screen keyboard never covers it) with a name field, filled with the next free
@@ -861,7 +863,7 @@ reference, which cancels the analog path) with `camilla_gen.response_db`, the re
 
 ## Room correction (SYS > ROOM CORRECTION, milestone 5)
 
-One-button wizard: SETUP (mic, calibration file, level meter) -> MEASURE (a 6 s log sweep per channel at 3-5 mic positions, "move mic"
+One-button wizard (while a run is in progress the header has no BACK: the action row's CANCEL, or DISCARD / DONE later, is the one exit; CANCEL asks first once there are measurements; the encoder long-press asks too): SETUP (mic, optional calibration file, level meter, a time estimate) -> MEASURE (a 6 s log sweep per channel at 3-5 mic positions, "move mic"
 prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BYPASS, DISCARD, REDO; with no bands and no preamp it says NOTHING TO CORRECT and offers neither APPLY nor A/B) -> APPLIED (A/B, UNDO, DONE).
 
 * **Method.** Farina exponential sweep 20 Hz-20 kHz, deconvolved with the inverse filter; the impulse response is cropped, its magnitude
@@ -1103,9 +1105,10 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
 ## Updates (SYS > UPDATE)
 
 `src/amber/backend/updates.py` (`UpdateService`, `MockUpdates` under `--mock-hw`; `ctrl.updates`, its task started by `Controller.start`).
-State `update` = `{status, current, current_date, available, behind, last_checked, error}`; `status` is `idle` (never checked) `| checking | up_to_date |
+State `update` = `{status, current, current_date, available, behind, last_checked, error, changelog}` (`changelog`: up to 5 commit subjects of `HEAD..@{u}` while `behind` > 0, shown as one `NEW: ...` line on the screen); `status` is `idle` (never checked) `| checking | up_to_date |
 available | applying | failed`. `current` is the short sha of HEAD (`current_date` its commit date), `available` the short sha of the upstream when `behind` > 0,
 `last_checked` epoch s of the last successful check, `error` the reason of a `failed` (offline, no upstream, unit failure with the hint `journalctl -u amber-update.service`).
+- **Start**: `run()` does `resume()` and then `startup()`: `current` / `current_date` are read from git, and one check runs when the last check is unknown or older than a day (always the case after a backend start). It is quiet: offline or no upstream leaves `status` `idle` with no error (retried every 5 min by the auto loop until it succeeds), so the screen shows the version without a CHECK. A running or failed unit is never overridden.
 - **Check**: `git fetch` (60 s timeout), then `rev-list --count HEAD..@{u}`. Offline, not a git checkout or no upstream branch is `failed` with a text, never an exception.
 - **Apply**: `systemctl start --no-block amber-update.service`. The unit (`system/etc/systemd/system/amber-update.service`, oneshot, `User=<login user>`,
   `WorkingDirectory=<clone>`) runs `git pull --ff-only && ./install.sh --yes --no-reboot-prompt`, i.e. exactly the manual update; the installer uses sudo for its system

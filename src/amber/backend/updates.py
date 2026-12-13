@@ -33,6 +33,8 @@ TICK_S = 60.0                      # how often the auto loop looks at the clock 
 START_TIMEOUT_S = 60.0             # the unit must have started (new InvocationID or seen running) within this
 SETTLE_S = 6.0                     # inactive and never seen running this long: judge by whether HEAD moved
 WATCH_S = 3.0                      # while applying: how often the unit is polled
+CHANGELOG_MAX = 5                  # commit subjects shown between the installed and the available version
+PROBE_RETRY_S = 300.0              # a start-up check that found no network is retried this often (until one succeeds)
 JOURNAL_HINT = "journalctl -u amber-update.service"
 
 Run = Callable[..., Awaitable[tuple[int, str]]]
@@ -55,7 +57,7 @@ async def real_run(*args: str, timeout: float = GIT_TIMEOUT_S, cwd: str | None =
 
 def empty_state() -> dict:
     return {"status": "idle", "current": None, "current_date": None, "available": None, "behind": 0,
-            "last_checked": None, "error": None}
+            "last_checked": None, "error": None, "changelog": []}
 
 
 class UpdateError(Exception):
@@ -84,6 +86,7 @@ class UpdateService:
         self._watch: asyncio.Task | None = None
         self._inv_before = ""
         self._head_before: str | None = None
+        self._probe_at: float | None = None         # next start-up probe (set by startup() when it found no network)
         self._unit_failed = False                   # the failed status comes from the unit (kept across backend restarts)
 
     # ------------------------------------------------------------ state
@@ -139,8 +142,11 @@ class UpdateService:
         if rc != 0 or not out.strip().isdigit():
             return {**res, "error": "cannot compare with " + upstream + ": " + _first_line(out)}
         behind = int(out.strip())
-        res.update(behind=behind, available=None)
+        res.update(behind=behind, available=None, changelog=[])
         if behind:
+            rc, out = await self._git("log", "--format=%s", f"--max-count={CHANGELOG_MAX}", "HEAD..@{u}")
+            if rc == 0:
+                res["changelog"] = [ln.strip()[:80] for ln in out.splitlines() if ln.strip()]
             rc, out = await self._git("rev-parse", "--short", "@{u}")
             res["available"] = out.strip() if rc == 0 and out.strip() else upstream
         return res
@@ -239,9 +245,40 @@ class UpdateService:
             self._unit_failed = True
             self._set(status="failed", error=self._failure(u))
 
+    # ------------------------------------------------------------ at start
+    async def startup(self) -> None:
+        """Fill `current` / `current_date` from git, and check once when the last check is unknown or old (it is unknown after every
+        backend start, also the one the installer causes after an update). Quiet: offline or no upstream leaves the status alone
+        (no error on the screen the user did not ask for); the probe is retried every PROBE_RETRY_S until a check succeeds."""
+        if self.st["status"] in ("checking", "applying"):
+            return
+        rc, out = await self._git("log", "-1", "--format=%h %cs", "HEAD")
+        if rc == 0 and out.strip():
+            cur = out.strip().split(" ", 1)
+            self._set(current=cur[0], current_date=cur[1] if len(cur) > 1 else None)
+        last = self.st["last_checked"]
+        if last is not None and self.wall() - last < self.check_every_s:
+            self._probe_at = None
+            return
+        if self.st["status"] != "idle":                           # failed (unit result): leave it showing
+            self._probe_at = None
+            return
+        try:
+            res = await self._check()
+        except Exception:
+            log.exception("start-up update check failed")
+            res = {"error": "check failed"}
+        if res.get("error"):
+            self._probe_at = self.wall() + PROBE_RETRY_S
+            return
+        self._probe_at = None
+        self._set(status="available" if res["behind"] else "up_to_date", error=None, last_checked=self.wall(), **res)
+
     # ------------------------------------------------------------ automatic updates
     async def auto_step(self) -> None:
         """One look at the clock: check when due, apply when something is available and nothing plays."""
+        if self._probe_at is not None and self.wall() >= self._probe_at and self.st["status"] == "idle":
+            await self.startup()
         if not self.auto():
             self._next_check = None
             return
@@ -263,6 +300,10 @@ class UpdateService:
             await self.resume()
         except Exception:
             log.exception("update resume failed")
+        try:
+            await self.startup()
+        except Exception:
+            log.exception("update start-up check failed")
         while True:
             try:
                 await self.auto_step()
