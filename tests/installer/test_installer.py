@@ -603,3 +603,40 @@ def test_bootrec_is_an_opt_in_one_shot(env, capsys, tmp_path):
     short.write_text(script.read_text().replace("+ 45", "+ 1"))  # one second instead of 45
     subprocess.run(["sh", str(short)], env=penv, timeout=20, check=True)
     assert not flag.exists() and len(list((data / "bootrec").iterdir())) == 1
+
+
+CHROMIUM_FLAGS = ["--overscroll-history-navigation=0", "--disable-pinch", "--disable-background-timer-throttling",
+                  "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--disable-field-trial-config"]
+
+
+def test_chromium_launch_has_kiosk_flags():
+    sh = (REAL_REPO / "system/home/.config/amber/chromium.sh").read_text()
+    for flag in CHROMIUM_FLAGS:
+        assert flag in sh
+    import re
+    found = re.findall(r"^\s+--disable-features=(\S+)", sh, re.M)
+    assert len(found) == 1                                          # a second one would override the first
+    feats = found[0].split(",")
+    assert {"TouchDragAndContextMenu", "HardwareMediaKeyHandling"} <= set(feats)
+
+
+def test_chromium_policy_file_is_valid_and_installed(env):
+    import json
+    src = json.loads((REAL_REPO / "system/etc/chromium/policies/managed/amber.json").read_text())
+    assert src["PasswordManagerEnabled"] is False and src["BrowserSignin"] == 0
+    assert src["DefaultNotificationsSetting"] == 2 and src["DefaultGeolocationSetting"] == 2
+    assert "HardwareAccelerationModeEnabled" not in src
+    system_files.run(env.make())
+    dest = env.root / "etc/chromium/policies/managed/amber.json"
+    assert json.loads(dest.read_text()) == src and (dest.stat().st_mode & 0o777) == 0o644
+    assert not any("chromium/policies" in c for c in system_files.run(env.make()))     # idempotent
+
+
+def test_chromium_policy_file_is_reinstalled_when_changed(env):
+    system_files.run(env.make())
+    dest = env.root / "etc/chromium/policies/managed/amber.json"
+    good = dest.read_text()
+    dest.write_text('{"PasswordManagerEnabled": true}\n')
+    ctx = env.make()
+    assert any("chromium/policies/managed/amber.json" in c for c in system_files.run(ctx))
+    assert dest.read_text() == good
