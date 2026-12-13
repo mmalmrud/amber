@@ -79,3 +79,50 @@ addEventListener('pointerdown', e => {
   el.classList.add('pressed'); pressedEl = el;
 }, true);
 for (const t of ['pointerup', 'pointercancel']) addEventListener(t, unpress, true);
+
+// Marquee ("wander"): text that does not fit its box scrolls slowly with a pause at each end (css .mq, a CSS transform animation on one span, no JS timers).
+// marquee(box, span?) starts or stops it for one box: no overflow, or motion not full, or the display not fully on (dim) = nothing runs and the original ellipsis stays.
+// Without `span` the box's children are wrapped in one while it runs and unwrapped again when it stops (screens re-render with textContent freely).
+// Cost: one running animation per scrolling box. Lists: only the focused / last touched row wanders (watchRows below); NOW: its three lines (screens/now.js).
+export function marquee(box, span, off = false) {
+  if (!box) return;
+  let sp = span || (box.dataset.mqw ? box.firstElementChild : null);
+  box.classList.remove('go'); box.style.removeProperty('--dx');
+  const stop = () => { if (!span && box.dataset.mqw) { sp.replaceWith(...sp.childNodes); delete box.dataset.mqw; box.classList.remove('mq'); } };
+  const full = motion() === 'full' && (document.body.dataset.power || 'on') === 'on';
+  if (off || !box.clientWidth) return stop();
+  if (!sp) { if (box.scrollWidth - box.clientWidth <= 2) return; }
+  else if (sp.scrollWidth - box.clientWidth <= 2) return stop();
+  if (!full) return stop();
+  if (!sp) { sp = document.createElement('span'); sp.append(...box.childNodes); box.append(sp); box.dataset.mqw = '1'; box.classList.add('mq'); }
+  const over = sp.scrollWidth - box.clientWidth;
+  if (over <= 2) return stop();
+  box.style.setProperty('--dx', -(over + 8) + 'px'); box.style.setProperty('--dur', Math.max(8, over / 40 + 6) + 's');
+  box.classList.add('go');
+}
+
+// List rows: the row with the encoder focus, or else the one touched last, wanders (its name and subtitle lines); the previous one goes back to its ellipsis.
+const MQ_LINES = '.nm,.sb,.tn,.tl1,.tl2,.lbl,.rt,.qlab,.ds,.dn,.oinfo>div,.crumb,.line,.atx';
+let wRow = null, touchRow = null;
+const lines = row => [...row.querySelectorAll(MQ_LINES)].filter(e => !e.querySelector(':scope > .mq, :scope > span.mq') && getComputedStyle(e).textOverflow === 'ellipsis');
+function setWRow(row) {
+  if (row === wRow && row?.isConnected) return;
+  if (wRow) for (const e of wRow.querySelectorAll('[data-mqw]')) marquee(e, null, true);
+  wRow = row && row.isConnected ? row : null;
+  if (wRow) for (const e of lines(wRow)) marquee(e);
+}
+const rowOf = el => el?.closest?.('.brow,.row,.tile,.stile,.srow,.orow,.dvrow,.btrow,.qrow,.netrow,.cliprow,.odev');
+const pick = () => { const f = document.querySelector('#view .focus'); setWRow(rowOf(f) || (touchRow?.isConnected ? touchRow : null)); };
+addEventListener('pointerdown', e => { if (e.target.closest?.('#view')) { touchRow = rowOf(e.target); pick(); } }, true);
+export function watchRows() {
+  new MutationObserver(() => { if (wRow && !wRow.isConnected) wRow = null; pick(); })
+    .observe($('view'), { subtree: true, attributes: true, attributeFilter: ['class'], childList: true });
+  // the display going dim/off: unwrap at once (ellipsis back); back on: wander again
+  new MutationObserver(() => {
+    if (!wRow) return;
+    const row = wRow; wRow = null;
+    for (const e of row.querySelectorAll('[data-mqw]')) marquee(e, null, true);
+    setWRow(row);
+  }).observe(document.body, { attributes: true, attributeFilter: ['data-power'] });
+}
+watchRows();

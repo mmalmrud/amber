@@ -78,11 +78,10 @@ def test_hero_text_sizes_and_fit(open_now):
     pg = open_now()
     fs = lambda sel: float(pg.evaluate("s => parseFloat(getComputedStyle(document.querySelector(s)).fontSize)", sel))
     assert (fs(".now .title"), fs(".now .artist"), fs(".now .album"), fs(".volbox")) == (72, 44, 32, 44)
-    set_track(pg, "A VERY LONG TITLE THAT SCROLLS ACROSS THE WHOLE INFO COLUMN FOR SURE", "AN EQUALLY LONG ARTIST NAME THAT MUST BE ELLIPSIZED NOT SCROLLED", "AN ALBUM NAME " * 5)
-    pg.wait_for_function("document.querySelector('.now .title').classList.contains('go')", timeout=8000)      # only the title scrolls
+    set_track(pg, "A VERY LONG TITLE THAT SCROLLS ACROSS THE WHOLE INFO COLUMN FOR SURE", "AN EQUALLY LONG ARTIST NAME THAT MUST SCROLL ACROSS", "AN ALBUM NAME " * 5)
+    pg.wait_for_function("document.querySelectorAll('.now .mq.go').length === 3", timeout=8000)      # title, artist and album wander when they do not fit
     for sel in (".artist", ".album"):
-        assert not pg.locator(sel).evaluate("e => e.classList.contains('go') || !!e.querySelector('span')")
-        assert pg.locator(sel).evaluate("e => getComputedStyle(e).textOverflow") == "ellipsis"
+        assert pg.locator(sel).evaluate("e => e.classList.contains('go') && !!e.querySelector('span')")
     # the info column keeps everything inside the screen and above the transport row
     info, tr, pgb, times = box(pg, ".info"), box(pg, ".transport"), box(pg, ".pg"), box(pg, ".times")
     assert times["y"] + times["height"] <= tr["y"] and pgb["height"] == 32 + 0 and info["x"] + info["width"] <= 960

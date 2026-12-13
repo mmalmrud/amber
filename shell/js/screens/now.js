@@ -3,7 +3,7 @@ import { store } from '../store.js';
 import { focus } from '../focus.js';
 import { h, mmss, pct, fmtDb } from '../dom.js';
 import { showCover } from '../dither.js';
-import { motion } from '../fx.js';
+import { motion, marquee } from '../fx.js';
 import { spotifyHint } from './src.js';
 import { btConnected } from './bluetooth.js';
 import { t, tr, errText, lang } from '../i18n.js';
@@ -38,7 +38,7 @@ export function createNow(ctx) {
   const errLine = h('div', { class: 'errline', hidden: true }); let cmdErr = '', errT = 0;
   function showErr(msg) { cmdErr = msg; clearTimeout(errT); errT = setTimeout(() => { cmdErr = ''; paintErr(); }, 5000); paintErr(); }
   let lastState = null;
-  function paintErr() { const msg = cmdErr || tr((lastState?.now?.source === 'usb' ? lastState?.usb?.error : '') || lastState?.youtube?.error || ''); errLine.textContent = msg; errLine.hidden = !msg; album.hidden = !!msg; }
+  function paintErr() { const msg = cmdErr || tr((lastState?.now?.source === 'usb' ? lastState?.usb?.error : '') || lastState?.youtube?.error || ''); errLine.textContent = msg; errLine.hidden = !msg; album.hidden = !!msg; if (!msg) wanderLines(); }
   // YouTube: HOME (encoder long-press) turned the video off but the sound goes on; this brings the video back
   const vidBtn = h('button', { class: 'btn big tb vidbtn', style: 'display:none', onclick: () => ctx.cmd('youtube.video').catch(e => showErr(errText(e))) }, t('SHOW VIDEO'));
   const prevBtn = h('button', { class: 'btn big tb', 'aria-label': 'previous', onclick: () => ctx.cmd('transport.prev').catch(fail) }, '<<');
@@ -100,21 +100,13 @@ export function createNow(ctx) {
   barDrag(pg, f => { seekDrag = f * duration; fill.style.clipPath = `inset(0 ${100 - f * 100}% 0 0)`; tl.textContent = mmss(seekDrag); },
     f => { const p = seekDrag; seekDrag = null; if (f != null && p != null) ctx.cmd('transport.seek', { position: Math.round(p) }).catch(fail); });
 
-  // Long text scrolls with a pause at each end (full motion), otherwise ellipsis.
-  function marquee(box, span) {
-    box.classList.remove('go', 'clip'); span.style.removeProperty('--dx');
-    if (!box.clientWidth) return;
-    const over = span.scrollWidth - box.clientWidth;
-    if (over <= 2) return;
-    if (motion() !== 'full') return box.classList.add('clip');
-    box.style.setProperty('--dx', -(over + 8) + 'px'); box.style.setProperty('--dur', Math.max(8, over / 40 + 6) + 's');
-    box.classList.add('go');
-  }
+  // Long text scrolls with a pause at each end (shared marquee() in fx.js; ellipsis when dim or motion is reduced).
+  const wanderLines = () => requestAnimationFrame(() => { marquee(title, titleTxt); marquee(artist); marquee(album); });
 
   let key = null, typeTimer = 0, coverUrl = undefined, duration = 0, lastClock = '';
   function typeTitle(text, animate) {
-    clearTimeout(typeTimer); title.classList.remove('go', 'clip'); title.style.removeProperty('--dx');
-    const done = () => { requestAnimationFrame(() => marquee(title, titleTxt)); setTimeout(() => cursor.classList.add('off'), 2500); };
+    clearTimeout(typeTimer); marquee(title, titleTxt, true);
+    const done = () => { wanderLines(); setTimeout(() => cursor.classList.add('off'), 2500); };
     if (!animate || !text) { titleTxt.textContent = text; cursor.classList.add('off'); return done(); }
     cursor.classList.remove('off'); let i = 0;
     (function tick() { titleTxt.textContent = text.slice(0, ++i); if (i < text.length) typeTimer = setTimeout(tick, 38); else done(); })();
@@ -153,11 +145,13 @@ export function createNow(ctx) {
     timer = setTimeout(() => { tick(); schedule(); }, power === 'on' && motion() === 'full' ? 200 : 1000);
   }
 
-  let wasShown = false, nasAsked = false, lastFocus = [false, false, false, false];
+  let lastPw = null, wasShown = false, nasAsked = false, lastFocus = [false, false, false, false];
   function update() {
     const s = store.state; if (!s) return;
     const shown = el.isConnected;
-    if (shown && !wasShown) requestAnimationFrame(() => marquee(title, titleTxt));
+    const pw = document.body.dataset.power || 'on';
+    if (shown && (!wasShown || pw !== lastPw)) wanderLines();
+    lastPw = pw;
     wasShown = shown;
     const n = s.now, bt = n.source === 'bluetooth', hint = !n.title && (n.source === 'spotify' || bt), hintTxt = hint ? (bt ? btHint(s) : hintText(s)) : '';
     const base = [n.title, n.artist, n.album, n.source, hintTxt].join('\u0001'), k = base + '\u0001' + lang();
@@ -165,8 +159,10 @@ export function createNow(ctx) {
     duration = n.duration || 0; recordRecent(n);
     if (k !== key) {
       key = k; typeTitle((n.title || t('NOTHING PLAYING')).toUpperCase(), animate);
+      marquee(artist, null, true); marquee(album, null, true);
       artist.textContent = (hint ? hintTxt : n.artist || '').toUpperCase();
       album.textContent = (n.album || '').toUpperCase();
+      wanderLines();
       coverUrl = undefined; lastClock = '';       // force a cover redraw for the new track (and the clock texts, a language change)
     }
     if (n.cover_url !== coverUrl) { coverUrl = n.cover_url; showCover(canvas, coverUrl, animate, bt ? 'phone' : undefined); }
