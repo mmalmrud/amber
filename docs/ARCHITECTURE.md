@@ -768,7 +768,7 @@ Public API (all methods are quiet and return False/None when BlueZ is absent; no
   `PHONE HAS NO PLAYER CONTROL`. The queue of `bluetooth` stays "NO QUEUE FOR THIS SOURCE".
 - **Shell**: `screens/bluetooth.js` (route `bt`, a sub-screen of SRC; SRC > BLUETOOTH selects the source and opens it): header with BACK and PAIR (shows `CANCEL m:ss` while the window is open,
   tap again cancels), a status line (`NOT AVAILABLE` / `PAIRING — VISIBLE AS AMBER 1:43` / `CONNECTED: <name>` / `NO PHONE CONNECTED`), one row per paired device (64 px; tap = connect or
-  disconnect, a FORGET button opens a confirm sheet). Encoder: rotate/push over BACK, PAIR, rows and FORGET; long-press closes the sheet, else back to SRC. NOW with source `bluetooth`:
+  disconnect, a FORGET button opens a confirm sheet; FORGET is dimmed until its row is focused and sits 24 px from the row; the connected row is filled amber with a black name). A phone that connects while the pairing window is open ends the window (the screen sends `bt.pair_cancel`; the backend only closes it on a new pairing). Encoder: rotate/push over BACK, PAIR, rows and FORGET; long-press closes the sheet, else back to SRC. NOW with source `bluetooth`:
   title/artist/album from AVRCP, a phone glyph instead of a cover (`dither.js` `showCover(..., 'phone')`), QUEUE hidden, the progress bar only when a duration is known, "CONNECTED: <name>"
   or "PAIR A PHONE: SRC > BLUETOOTH" while nothing is loaded. SRC > BLUETOOTH > EDIT (SRC / BLUETOOTH SETTINGS, `bluetoothSettings` in `screens/bluetooth.js`): enabled, pairing window, auto source (the device name is shown, not edited: the settings rows have no text entry).
   Mock: `?mock=1&source=bluetooth` (phone connected and playing), `&bt=none` (nothing connected), `&bt=off` (no adapter); calls land in `window.amberMock.dev.btCalls`.
@@ -966,15 +966,15 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   uses the MPD queue. There is no mixed queue. The action sheet only offers what the source supports (`CAPS` in
   `shell/js/screens/browse.js`): Spotify has PLAY NOW, PLAY NEXT, ADD TO QUEUE, PLAY FROM HERE (tracks inside an album/playlist) and,
   for albums/playlists/artists, SHUFFLE. Remove and reorder do not exist for Spotify (no API) and are hidden; NAS sets `edit: true`.
-- **Shell.** `SRC > SPOTIFY` selects the source and opens `spotify:home`; the NAS row is greyed ("NAS NOT CONFIGURED") until a server is configured, then it opens the NAS browser (`nas:home`).
-  SRC rows: a `.srow` container (carries the row border, amber when active) holds the source button and, for NAS, SPOTIFY and BLUETOOTH, a 96x64 EDIT
+- **Shell.** `SRC > SPOTIFY` selects the source and opens `spotify:home`; the NAS row is greyed ("NAS NOT CONFIGURED") until a server is configured and a tap on it opens the ADD NAS wizard directly; once a server exists it opens the NAS browser (`nas:home`).
+  SRC rows (80 px with 8 px gaps, so all five fit the 470 px view; the list is a `.scroll` container for more): a `.srow` container (carries the row border, amber when active) holds the source button and, for NAS, SPOTIFY and BLUETOOTH, a 96x64 EDIT
   button at the right edge (every source has one, YOUTUBE's holds the mode and resolution). EDIT opens `ctx.go('src', id)`: SRC / SPOTIFY SETTINGS, SRC / BLUETOOTH SETTINGS or SRC / NAS SETTINGS
   (the server list and the ADD NAS flow, `screens/nas.js`); BACK, Backspace and encoder long-press return to the SRC list. Encoder focus order: row, its EDIT, next row. SYS has six rows
   (no SPOTIFY / BLUETOOTH). Header: BACK
   (64 px high), breadcrumb (`SPOTIFY › PLAYLISTS › CHILL`), SEARCH. Rows are 72 px: 56 px dithered cover (lazy, `IntersectionObserver`,
   `ditherCover` in `dither.js`), name, dim subtitle, chevron (browsable) or duration (track). Home shows 5 rows per section and a
   SEE ALL row; infinite scroll requests `next_offset` near the end. Album/playlist/artist pages start with a detail header (cover,
-  PLAY, SHUFFLE). Tap a browsable row = drill in; tap a track = action sheet; long-press (500 ms) any playable row = action sheet.
+  PLAY, SHUFFLE). Tap a browsable row = drill in; tap a track = action sheet; long-press (500 ms) any playable row = action sheet. Every playable row also has a visible 64x64 `+` button (`.plus`) that opens the same sheet; the duration is shown under the title ("subtitle · m:ss"). A list that is loading shows a `LOADING...` line with a spinner glyph (`.ldg`). Browse, queue, Bluetooth and every SRC / SYS / DSP sub-screen share one header, `subhead(ctx, items, title, back, ...right)` in `screens/dsp.js` (`.bhead.subhead`: 76 px bar, 124x64 BACK, 28 px crumb); user-command errors go through `ctx.fail`.
   Encoder (via `input.grab`): rotate = highlight (auto-scroll), push = open / open the sheet, long-press = close the sheet, else back one
   level, from the root home. Search: field (on-screen keyboard on focus), 400 ms debounce, SPOTIFY | NAS toggle (NAS greyed until a server is configured), groups
   TRACKS/ALBUMS/ARTISTS/PLAYLISTS (10 each) with MORE per group (`types:[t]`, offset paging), recent queries when the field is empty.

@@ -6,6 +6,7 @@ import { h, mmss } from '../dom.js';
 import { focus } from '../focus.js';
 import { ditherCover, coverStyle } from '../dither.js';
 import { authBanner, authState } from '../banner.js';
+import { subhead } from './dsp.js';
 import { t, tr, errText, N_ } from '../i18n.js';
 
 const LABELS = {
@@ -22,8 +23,9 @@ export function createQueue(ctx) {
 
   const source = () => store.state?.now?.source || 'nas';
   const say = msg => ctx.note(msg);
+  const fail = e => (ctx.fail ? ctx.fail(e) : say(errText(e)));
 
-  const mode = (cmd, args) => ctx.cmd(cmd, args).catch(e => say(errText(e)));
+  const mode = (cmd, args) => ctx.cmd(cmd, args).catch(fail);
 
   function back() {
     if (sheet) return closeSheet();
@@ -98,7 +100,6 @@ export function createQueue(ctx) {
         h('div', { class: 'nm' }, h('span', { class: 'qtag' }, t('NOW')), cur?.name || (store.state?.now?.title ? store.state.now.title : t('NOTHING PLAYING'))),
         h('div', { class: 'sb d' }, cur?.subtitle || ' ')));
     const clear = caps.clear && q.upcoming?.length ? h('button', { class: 'btn big qclear', onclick: () => confirmClear() }, t('CLEAR')) : null;
-    const backBtn = h('button', { class: 'btn big qback', onclick: () => api.back() }, t('< BACK'));
     // MPD's play modes (NAS only: the payload carries `modes`): SHUFFLE on/off, REPEAT off > all > one
     const modes = [];
     if (q?.modes) {
@@ -108,13 +109,14 @@ export function createQueue(ctx) {
       items.push({ el: sh, kind: 'press', activate: () => sh.click() }, { el: rp, kind: 'press', activate: () => rp.click() });
       modes.push(sh, rp);
     }
-    const lab = h('div', { class: 'qsrc' }, backBtn, h('span', { class: 'qlab' }, LABELS[src] ? t(LABELS[src]) : src.toUpperCase()), ...modes, clear);
+    const lab = subhead(ctx, [], LABELS[src] ? t(LABELS[src]) : src.toUpperCase(), () => api.back(), ...modes, clear);
+    lab.classList.add('qsrc'); lab.querySelector('.bk').classList.add('qback'); lab.querySelector('.crumb').classList.add('qlab');
     head.replaceChildren(lab, now);
 
     // up next
     const kids = [];
     if (src === 'spotify') { const banner = authBanner(ctx, items); if (banner) kids.push(banner); }       // sign-in problems: JUMP and the fallback need the Web API
-    if (!q) kids.push(h('div', { class: 'bnote d' }, t('LOADING...')));
+    if (!q) kids.push(h('div', { class: 'bnote d ldg' }, t('LOADING...')));
     else if (!(caps.jump || caps.add || caps.remove) && !q.upcoming.length) kids.push(h('div', { class: 'bcenter qempty' }, h('div', {}, q.note ? tr(q.note) : t('NO QUEUE FOR THIS SOURCE'))));
     else if (!q.upcoming.length) {
       const go = () => browse(src);
@@ -164,7 +166,7 @@ export function createQueue(ctx) {
     try {
       await ctx.cmd(act.cmd, { source: source(), ...act.args });
       if (act.go) ctx.go('now');
-    } catch (e) { say(errText(e)); }
+    } catch (e) { fail(e); }
   }
   function openSheet(it, q) {
     if (sheet) return;

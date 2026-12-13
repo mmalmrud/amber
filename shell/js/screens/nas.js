@@ -31,7 +31,7 @@ export const nasSummary = s => {
 
 export function createNas(ctx, route) {
   let flow = null, sheet = null, root = null, saved = 0;
-  const api = { sig, build, parent, leave, sheetOpen: () => !!sheet, get flow() { return flow; } };
+  const api = { sig, build, parent, leave, sheetOpen: () => !!sheet, get flow() { return flow; }, add: () => { flow = fresh(); ctx.go('src', 'nas:+'); } };
   const inFlow = () => route.sub === 'nas:+' && flow;
 
   function sig() {
@@ -84,7 +84,7 @@ export function createNas(ctx, route) {
       if (!ok && s.error) info.querySelector('.sub').textContent = upt(s.error);
       return row;
     });
-    const add = () => { flow = fresh(); ctx.go('src', 'nas:+'); };
+    const add = api.add;
     const addBtn = h('button', { class: 'btn big wide', 'data-act': 'add', onclick: add }, t('+ ADD NAS'));
     items.push({ el: addBtn, kind: 'press', activate: add });
     return h('div', { class: 'outs nasv scroll' }, headEl,

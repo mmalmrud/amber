@@ -66,14 +66,13 @@ def plays(pg):
     return pg.evaluate("window.amberMock.dev.plays")
 
 
-def test_nas_entry_is_greyed_and_does_nothing(page):
+def test_nas_entry_is_greyed_and_opens_the_add_wizard(page):
     page.click("[data-tab=src]")
     nas = page.locator(".src .row.nas")
     assert "NAS NOT CONFIGURED" in nas.inner_text() and "NAS LIBRARY" in nas.inner_text()
     nas.click()
-    page.wait_for_timeout(150)
-    assert page.locator(".src").count() == 1 and page.locator(".brow").count() == 0
-    assert "NAS NOT CONFIGURED" in page.inner_text("#note")
+    page.wait_for_timeout(300)
+    assert page.locator(".brow").count() == 0 and "SRC / NAS" in page.inner_text(".subhead .title")      # the ADD NAS wizard, not a note
     assert page.evaluate("window.amberMock.state.now.source") == "nas"          # the source was not changed either
     assert page.errors == []
 
