@@ -581,7 +581,7 @@ Watched-reboot checklist (white flash and boot):
 - **Boot race and recovery**: Soloist restores its saved session at start; with no DNS yet it logs "login failed" and never retries.
   Two guards. (1) The unit has an `ExecStartPre` that waits up to 60 s (`getent hosts apresolve.spotify.com`, 2 s steps) and then
   starts anyway (a user unit cannot be ordered after `network-online.target`). (2) The backend client: on `auth_state logged_in:false`
-  with a saved session (`saved_session_exists()`: anything in `~/.local/share/soloist` besides `credentials/api_key`) it runs
+  with a saved session (`saved_session_exists()`: a non-empty directory under `settings/Users/` or `cache/Users/` in `~/.local/share/soloist`; an unpaired Soloist already has many other files) it runs
   `systemctl --user restart amber-soloist` after 10 s, 30 s, 2 min, then every 10 min; a good login resets the backoff. No saved
   session = the real "not paired" case: no restarts. While recovering, `state.services.spotify_connecting` is true and `spotify_paired`
   null; the shell shows "SPOTIFY CONNECTING..." instead of the pairing instruction (shown only when `spotify_paired` is false);

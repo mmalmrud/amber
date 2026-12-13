@@ -94,18 +94,23 @@ async def test_auth_state_during_restart_still_schedules_next_attempt():
     assert c.restarts >= 2
 
 
-async def test_saved_session_detection(tmp_path):
+async def test_saved_session_detection_paired_and_unpaired_layouts(tmp_path):
     assert not saved_session_exists(tmp_path / "missing")
-    (tmp_path / "credentials").mkdir()
-    (tmp_path / "credentials" / "api_key").write_text("k")
-    assert not saved_session_exists(tmp_path)                            # only the API key: not paired yet
-    (tmp_path / "credentials" / "session").write_text("s")
+    for f in (".device_id", ".lock", "soloist.pid", "ws.addr", "ws.port", "settings/ad-device-state", "credentials/api_key",
+              "cache/Storage/x", "crashpad/x", "cache/user_settings"):         # what an unpaired Soloist has
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text("x")
+    assert not saved_session_exists(tmp_path)
+    (tmp_path / "settings/Users/abc-user").mkdir(parents=True)               # empty user dir: not yet a session
+    assert not saved_session_exists(tmp_path)
+    (tmp_path / "settings/Users/abc-user/s").write_text("x")                 # after a login
     assert saved_session_exists(tmp_path)
-    other = tmp_path / "other"
-    other.mkdir()
-    (other / "creds_only_api").mkdir()
-    (other / "cache").write_text("x")
-    assert not saved_session_exists(other)                               # files outside credentials/ are not a session
+
+
+async def test_saved_session_detected_from_cache_users_too(tmp_path):
+    (tmp_path / "cache/Users/abc-user").mkdir(parents=True)
+    (tmp_path / "cache/Users/abc-user/c").write_text("x")
+    assert saved_session_exists(tmp_path)
 
 
 # ---- state wording

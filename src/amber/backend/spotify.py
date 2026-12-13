@@ -36,14 +36,17 @@ QUEUE_BROADCAST_CAP = 10      # Soloist's own queue_changed broadcasts carry at 
 
 
 def saved_session_exists(store: Path | None = None) -> bool:
-    """True when Soloist's credentials/ directory holds more than the API key: a saved login. The real "not paired yet" case has
-    only credentials/api_key. (Only credentials/ counts, so cache or state files written before pairing do not look like a session.
-    The exact file Soloist writes on login is unverified: confirm with `find ~/.local/share/soloist` on a paired Pi.)"""
-    creds = (store or STORE_DIR) / "credentials"
-    try:
-        return any(f.is_file() and f.name != "api_key" for f in creds.iterdir())
-    except OSError:
-        return False
+    """True when a user has logged in: a non-empty directory under settings/Users/ or cache/Users/ in Soloist's store (seen on a
+    paired Pi: settings/Users/<name>-user/, cache/Users/<name>-user/). An unpaired Soloist already has .device_id, crashpad/,
+    cache/Storage/, settings/ad-device-state etc., and credentials/api_key is only the API key: none of those count."""
+    store = store or STORE_DIR
+    for sub in ("settings/Users", "cache/Users"):
+        try:
+            if any(d.is_dir() and any(d.iterdir()) for d in (store / sub).iterdir()):
+                return True
+        except OSError:
+            pass
+    return False
 
 
 async def restart_soloist() -> bool:
