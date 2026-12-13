@@ -9,5 +9,5 @@ exec "$CHROMIUM" --ozone-platform=wayland \
     --disk-cache-dir=/tmp/amber-chromium-cache \
     --default-background-color=ff000000 --noerrdialogs --disable-session-crashed-bubble --no-first-run --password-store=basic \
     --check-for-update-interval=31536000 \
-    --disable-features=TouchDragAndContextMenu \
+    --disable-features=TouchDragAndContextMenu,Translate \
     --autoplay-policy=no-user-gesture-required "$@"
