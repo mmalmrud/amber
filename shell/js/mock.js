@@ -388,7 +388,7 @@ export function createMock(store) {
   let btTimer = 0;
   const NETS = { 'Mock Home': [82, 'WPA2', 'mockpassword'], 'Neighbour': [45, 'WPA2', 'neighbourpw'], 'Cafe Guest': [30, '', ''], 'Far Away': [12, 'WPA1 WPA2', 'farawaypw'] };
   const netIp = { wifi: { method: 'dhcp', ip: '192.168.1.50', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] }, ethernet: { method: 'dhcp', ip: '192.168.1.60', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] } };
-  const nm = { avail: true, wifiOn: true, ssid: 'Mock Home', eth: false, known: ['Mock Home'] };
+  const nm = { connecting: null, error: null, avail: true, wifiOn: true, ssid: 'Mock Home', eth: false, known: ['Mock Home'] };
   const netMode = params.get('net');
   if (netMode === 'off') { nm.avail = false; nm.wifiOn = false; nm.ssid = null; nm.known = []; }
   else if (netMode === 'eth') { nm.ssid = null; nm.eth = true; }
@@ -396,7 +396,7 @@ export function createMock(store) {
   const netBuild = () => {
     const on = nm.wifiOn && NETS[nm.ssid], none = { method: null, ip: null, prefix: null, gateway: null, dns: [] };
     st.network = { available: nm.avail, known: [...nm.known],
-      wifi: { present: true, enabled: nm.wifiOn, state: on ? 'connected' : nm.wifiOn ? 'disconnected' : 'unavailable', connection: on ? nm.ssid : null, ssid: on ? nm.ssid : null,
+      wifi: { present: true, enabled: nm.wifiOn, state: nm.connecting ? 'connecting' : on ? 'connected' : nm.wifiOn ? 'disconnected' : 'unavailable', connecting: !!nm.connecting, error: on && nm.error?.ssid === nm.ssid ? null : nm.error, connection: on ? nm.ssid : null, ssid: on ? nm.ssid : null,
         signal: on ? NETS[nm.ssid][0] : null, mac: 'AA:BB:CC:DD:EE:01', ...(on ? netIp.wifi : none) },
       ethernet: { present: true, connected: nm.eth, state: nm.eth ? 'connected' : 'disconnected', connection: nm.eth ? 'Wired connection 1' : null, mac: 'AA:BB:CC:DD:EE:02', ...(nm.eth ? netIp.ethernet : none) } };
   };
@@ -504,11 +504,16 @@ export function createMock(store) {
       return Object.entries(NETS).map(([ssid, [signal, security]]) => ({ ssid, signal, security, known: nm.known.includes(ssid), active: nm.ssid === ssid }))
         .sort((x, y) => y.signal - x.signal);
     },
-    'net.connect': a => {
+    'net.connect': async a => {
       dev.netCalls.push({ cmd: 'connect', ...a }); needNet();
       if (a.iface === 'ethernet') { nm.eth = true; return netSync(); }
       const n = NETS[a.ssid]; if (!n) throw new Error('NETWORK NOT FOUND');
-      if (!nm.known.includes(a.ssid)) { if (n[1] && a.psk !== n[2]) throw new Error('WRONG PASSWORD'); nm.known.push(a.ssid); }
+      nm.error = null;
+      if (dev.netDelay) { nm.connecting = a.ssid; netSync(); await new Promise(r => setTimeout(r, dev.netDelay)); nm.connecting = null; }   // dev.netDelay: a slow attempt (the top bar shows WIFI CONNECTING...)
+      if (!nm.known.includes(a.ssid)) {
+        if (n[1] && a.psk !== n[2]) { nm.error = { ssid: a.ssid, reason: 'WRONG PASSWORD' }; netSync(); throw new Error('WRONG PASSWORD'); }
+        nm.known.push(a.ssid);
+      }
       nm.ssid = a.ssid; netSync();
     },
     'net.forget': a => { dev.netCalls.push({ cmd: 'forget', ...a }); needNet(); nm.known = nm.known.filter(x => x !== a.ssid); if (nm.ssid === a.ssid) nm.ssid = null; netSync(); },

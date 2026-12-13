@@ -330,8 +330,11 @@
 .netrow .lk{flex:none;font-size:var(--fs-s);opacity:.7}
 .netrow .rt{flex:none;min-width:150px;text-align:right;font-size:var(--fs-s)}
 .netoff{height:300px}
+.neterr{flex:none;padding:4px 12px;font-size:var(--fs-s);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:2px solid var(--b)}
 .netpw .pwrow{display:flex;gap:10px}
-.netpw .pwrow .btn{flex:none;width:150px;height:64px;font-size:var(--fs-m);padding:0}
+.netpw .pwrow{align-items:stretch;height:64px;margin-top:4px}
+.netpw .pwrow .sfield{margin:0;height:100%;flex:1}                    /* same top and height as SHOW (the .sheet .sfield margin made it 4 px low) */
+.netpw .pwrow .btn{flex:none;width:150px;height:100%;font-size:var(--fs-m);padding:0}
 .netip .iprow{display:flex;gap:10px;margin-top:6px}
 .netip .sfield{height:56px;font-size:var(--fs-m);margin:0;flex:1}
 .netip .sfield.ipp{flex:none;width:110px}
@@ -406,3 +409,17 @@
 
 .updscreen .chlog{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .nasv .nasact{position:sticky;top:0;background:#000;z-index:2;padding:4px 0 6px;margin-top:0}
+
+/* Keyboard up (window shorter than 544 px, html.short): sheets get compact so the field and the buttons stay above the keyboard; whatever
+   still does not fit scrolls inside the sheet (keepFocusVisible scrolls the focused field into view). */
+html.short .sheet{max-height:100%;overflow-y:auto;scrollbar-width:none;padding:6px 16px 8px}
+html.short .sheet::-webkit-scrollbar{display:none}
+html.short .sheet .stitle{height:34px}
+html.short .sheet .smsg{margin:4px 0 2px;min-height:22px}
+html.short .sheet .sgrid{margin-top:4px}
+html.short .sheet .sgrid .sbtn{height:48px}
+html.short .sheet .sfield{height:48px}
+html.short .netpw .pwrow{height:52px}
+html.short .netpw .pwrow .sfield{height:100%}
+html.short .netip .sfield{height:46px}
+html.short .netip .iprow{margin-top:4px}

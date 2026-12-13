@@ -1,6 +1,9 @@
 /* Amber look for squeekboard (read by GTK3 for every GTK3 app; the selectors only match squeekboard's widgets).
    UNVERIFIED on the Pi: squeekboard 1.43 node names sq_view / sq_button and classes altline, special, wide,
    action, latched, locked. If the keyboard stays light, check the squeekboard data/style.css of the installed version. */
+/* The Adwaita window background (light) is what showed as a white line above the keyboard: the layer-surface window is a GtkWindow
+   and its background is visible wherever sq_view does not paint (the top edge, rounding of the surface). Paint it black too. */
+window, window.background, .background { background-color: #000000; background-image: none; border: 0; box-shadow: none; }
 sq_view, sq_view * { background-color: #000000; }
 sq_view { background-image: none; }
 sq_button {

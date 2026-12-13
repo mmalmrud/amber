@@ -7,7 +7,7 @@ import { store } from '../store.js';
 import { h } from '../dom.js';
 import { focus } from '../focus.js';
 import { subhead } from './dsp.js';
-import { t, errText } from '../i18n.js';
+import { t, tr, errText } from '../i18n.js';
 
 const up = s => String(s ?? '').toUpperCase();
 const SLOW = 45000;                                              // net.connect / net.ipconfig wait for NetworkManager (up to 30 s); the link default is 8 s
@@ -123,7 +123,7 @@ export function createNetwork(ctx, route) {
     let body;
     if (tab === 'wifi') {
       const w = n.wifi, connected = w.state === 'connected';
-      const stateTxt = !w.enabled ? t('OFF') : w.state === 'unavailable' ? t('NO ADAPTER') : t(up(w.state));
+      const stateTxt = !w.enabled ? t('OFF') : w.state === 'unavailable' ? t('NO ADAPTER') : w.connecting ? t('CONNECTING...') : t(up(w.state));
       const grid = statusGrid([[t('STATE'), stateTxt], [t('NETWORK'), up(w.ssid || w.connection)], [t('SIGNAL'), w.signal != null ? `${bars(w.signal)} ${w.signal}%` : ''], [t('METHOD'), method(w)],
         ['IP', addr(w)], [t('GATEWAY'), w.gateway], ['DNS', (w.dns || []).join(' ')], ['MAC', w.mac]]);
       const sum = summary([stateTxt, up(w.ssid || w.connection), w.ip, w.signal != null ? w.signal + '%' : ''], items);
@@ -146,7 +146,9 @@ export function createNetwork(ctx, route) {
         items.push({ el: r, kind: 'press', activate: go });
         return r;
       });
-      body = [sum, details ? grid : null, bar, h('div', { class: 'netlist scroll' }, ...list)];
+      const failed = w.error && !connected && !w.connecting
+        ? h('div', { class: 'neterr note bad', 'data-err': '1' }, t('COULD NOT CONNECT TO {name}: {reason}', { name: up(w.error.ssid), reason: up(tr(w.error.reason)) })) : null;
+      body = [sum, failed, details ? grid : null, bar, h('div', { class: 'netlist scroll' }, ...list)];
     } else {
       const e = n.ethernet, connected = !!e.connected;
       const grid = statusGrid([[t('STATE'), e.present === false ? t('NO PORT') : t(up(e.state === 'unavailable' ? 'NO CABLE' : e.state))], [t('CONNECTION'), up(e.connection)], [t('METHOD'), method(e)],
