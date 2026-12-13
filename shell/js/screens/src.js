@@ -60,12 +60,12 @@ export function createSrc(ctx, route) {
       const go = () => (searchSrc ? ctx.browse.openSearch(searchSrc) : ctx.note(t('NOTHING TO SEARCH: SET UP A SOURCE FIRST')));
       const sb = h('button', { class: 'btn big srch', onclick: go }, t('SEARCH'));
       items.push({ el: sb, kind: 'press', activate: go });
-      // F28 (ui-home) mounts its recents/favourites tile strip here: `.sstrip`, between the header and the rows.
+      // SEARCH and the F28 (ui-home) recents/favourites strip share one 64 px line: ui-home's strip mounts inside `.shead` after SEARCH, so the line plus five 72 px rows fit the view.
       return h('div', { class: 'src stack scroll' }, h('div', { class: 'shead' }, sb), SOURCES.map(([id, name, sub0]) => {
         const nas = id === 'nas', nasOff = nas && !nasServers(store.state).length;      // NAS: enabled once a server is configured (EDIT adds one)
         const usb = id === 'usb', usbOff = usb && !usbInputs(store.state).length;        // USB: greyed while no capture card is connected
         const bt = store.state?.bluetooth;
-        const sub = usb ? usbSummary(store.state) : id === 'youtube' && store.state?.youtube?.available === false ? t('YT-DLP / MPV MISSING') : id === 'spotify' && hint ? hint : id === 'bluetooth' ? (!bt?.available ? t('NOT AVAILABLE') : btConnected(store.state) ? t('CONNECTED: {name}', { name: String(btConnected(store.state).name).toUpperCase() }) : bt.pairing?.active ? t('PAIRING...') : sub0) : id === 'spotify' ? sub0 : t(sub0);
+        const sub = usb ? usbSummary(store.state) : id === 'youtube' && store.state?.youtube?.available === false ? t('YT-DLP / MPV MISSING') : id === 'spotify' && hint ? hint : id === 'bluetooth' ? (!bt?.available ? t('NOT AVAILABLE') : btConnected(store.state) ? t('CONNECTED: {name}', { name: String(btConnected(store.state).name).toUpperCase() }) : bt.pairing?.active ? t('PAIRING...') : sub0) : id === 'spotify' ? '' : t(sub0);
         const st = sourceStatus(id, { nasOff, usbOff, hint, bt, playing: id === cur && !!store.state?.now?.playing });
         const pick = () => {
           if (nasOff) return nasScreen.add();                       // NAS not configured: the tap opens the ADD NAS wizard
