@@ -315,4 +315,7 @@ export const SV = {
   'SOURCE: {name}': 'KÄLLA: {name}', 'PRESET {name}': 'FÖRVAL {name}', 'REMOVED FROM QUEUE': 'BORTTAGEN FRÅN KÖN', 'QUEUE CLEARED': 'KÖN RENSAD',
   // ui-osk: connection attempt
   'WIFI CONNECTING...': 'WIFI ANSLUTER...', 'COULD NOT CONNECT TO {name}: {reason}': 'KUNDE INTE ANSLUTA TILL {name}: {reason}',
+  // play
+  'SPOTIFY CONNECTING...': 'SPOTIFY ANSLUTER...',
 };
+

@@ -398,7 +398,8 @@ class Controller:
             "standby": self.idle.standby,
             "services": {"camilladsp": bool(self.camilla.connected), "mpd": bool(self.mpd.connected), "bluetooth": self._bt_state()["available"],
                          "spotify": bool(getattr(self.spotify, "connected", False)),
-                         "spotify_paired": getattr(self.spotify, "logged_in", None)},      # Soloist's auth_state; None = unknown
+                         "spotify_paired": None if getattr(self.spotify, "recovering", False) else getattr(self.spotify, "logged_in", None),
+                         "spotify_connecting": bool(getattr(self.spotify, "recovering", False))},      # Soloist's auth_state; None = unknown
             "spotify": {"signed_in": self.spotify_web.signed_in, "display_name": self.spotify_web.display_name,
                         "needs_reauth": self.spotify_web.needs_reauth,
                         "auth": getattr(self.spotify_web, "auth_state", "ok" if self.spotify_web.signed_in else "signed_out"),
@@ -1649,8 +1650,22 @@ class Controller:
                 except youtube_mod.YoutubeError as e:
                     raise CommandError(str(e)) from e
                 return None
+            if self.now["source"] == "nas":
+                if position < 0:
+                    raise CommandError("position must be >= 0")
+                if not self.now.get("title") or not self.now.get("duration"):
+                    raise CommandError("nothing is playing")
+                await self.activity()
+                try:
+                    await self.mpd.seek(min(position, float(self.now["duration"])))
+                except MpdError as e:
+                    raise CommandError(str(e)) from e
+                frag = await self.mpd.poll()
+                if frag:
+                    await self._on_mpd(frag)
+                return None
             if self.now["source"] != "spotify" or self.spotify is None or not self.spotify.connected:
-                raise CommandError("seek is only available for Spotify")
+                raise CommandError("seek is only available for Spotify, YouTube and NAS")
             if not self._spotify_here():
                 raise CommandError("nothing is playing on Amber")
             if position < 0:
@@ -1765,6 +1780,8 @@ class Controller:
         sp = self.spotify
         if sp is None or not sp.connected:
             raise CommandError("Spotify (Soloist) is not connected")
+        if getattr(sp, "recovering", False):
+            raise CommandError("Spotify is connecting: try again in a moment")
         if sp.logged_in is False:
             raise CommandError("Spotify is not paired yet: choose this device in the Spotify app once")
         if dry:
@@ -1844,6 +1861,8 @@ class Controller:
         sp = self.spotify
         if sp is None or not sp.connected:
             raise CommandError("Spotify (Soloist) is not connected")
+        if getattr(sp, "recovering", False):
+            raise CommandError("Spotify is connecting: try again in a moment")
         if sp.logged_in is False:
             raise CommandError("Spotify is not paired yet: choose this device in the Spotify app once")
         return sp

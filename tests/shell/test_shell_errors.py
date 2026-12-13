@@ -144,7 +144,9 @@ def test_now_and_src_hints(page):
     page.wait_for_function("t => document.querySelectorAll('.src .srow')[1].querySelector('.row').textContent.includes(t)", arg=expect)
     go_tab(page, "now")
     page.wait_for_function("t => document.querySelector('.artist').textContent === t", arg=expect)
-    mock(page, "s.services.spotify_paired = true")
+    mock(page, "s.services.spotify_paired = null; s.services.spotify_connecting = true")       # boot race: recovering, not unpaired
+    page.wait_for_function("document.querySelector('.artist').textContent === 'SPOTIFY CONNECTING...'")
+    mock(page, "s.services.spotify_paired = true; s.services.spotify_connecting = false")
     page.wait_for_function("document.querySelector('.artist').textContent.startsWith('CAST TO')")
     assert page.errors == []
 

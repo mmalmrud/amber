@@ -13,7 +13,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
+from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 import aiohttp
@@ -27,7 +29,35 @@ QUIET_S = 3.0                 # volume_changed this soon after our own commands 
 QUIET_COMMANDS = ("play", "activate", "skip_next", "skip_prev", "set_volume")
 PIN_VOLUME = 100              # Amber keeps Soloist here; the real volume lives in CamillaDSP
 QUEUE_DEBOUNCE_S = 0.3        # get_queue {limit: 0} is requested this long after the last track/context change
+RECOVER_DELAYS_S = (10.0, 30.0, 120.0, 600.0)   # restart amber-soloist this long after each failed login; the last repeats
+SOLOIST_UNIT = "amber-soloist.service"
+STORE_DIR = Path.home() / ".local" / "share" / "soloist"
 QUEUE_BROADCAST_CAP = 10      # Soloist's own queue_changed broadcasts carry at most this many entries per side
+
+
+def saved_session_exists(store: Path | None = None) -> bool:
+    """True when a user has logged in: a non-empty directory under settings/Users/ or cache/Users/ in Soloist's store (seen on a
+    paired Pi: settings/Users/<name>-user/, cache/Users/<name>-user/). An unpaired Soloist already has .device_id, crashpad/,
+    cache/Storage/, settings/ad-device-state etc., and credentials/api_key is only the API key: none of those count."""
+    store = store or STORE_DIR
+    for sub in ("settings/Users", "cache/Users"):
+        try:
+            if any(d.is_dir() and any(d.iterdir()) for d in (store / sub).iterdir()):
+                return True
+        except OSError:
+            pass
+    return False
+
+
+async def restart_soloist() -> bool:
+    env = {**os.environ, "XDG_RUNTIME_DIR": os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"}
+    try:
+        p = await asyncio.create_subprocess_exec("systemctl", "--user", "restart", SOLOIST_UNIT, env=env,
+                                                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        return await asyncio.wait_for(p.wait(), 60) == 0
+    except (OSError, asyncio.TimeoutError) as e:
+        log.warning("could not restart %s: %s", SOLOIST_UNIT, e)
+        return False
 
 
 def empty_spotify_now() -> dict:
@@ -123,7 +153,10 @@ def volume_of(msg: Any) -> int | None:
 class SoloistClient:
     def __init__(self, host: str = "127.0.0.1", port: int = 9090, *, clock: Callable[[], float] = time.time,
                  backoff_start: float = BACKOFF_START_S, backoff_max: float = BACKOFF_MAX_S,
-                 queue_debounce_s: float = QUEUE_DEBOUNCE_S):
+                 queue_debounce_s: float = QUEUE_DEBOUNCE_S,
+                 session_exists: Callable[[], bool] = saved_session_exists,
+                 restart: Callable[[], Awaitable[Any]] = restart_soloist,
+                 recover_delays: tuple[float, ...] = RECOVER_DELAYS_S):
         self.url = f"ws://{host}:{port}/"
         self.clock = clock
         self.backoff_start, self.backoff_max = backoff_start, backoff_max
@@ -135,6 +168,11 @@ class SoloistClient:
         self.context_name: str | None = None
         self.queue_debounce_s = queue_debounce_s
         self._queue_task: asyncio.Task | None = None
+        self.session_exists, self.restart, self.recover_delays = session_exists, restart, recover_delays
+        self.recover_step = 0                # how many recovery restarts since the last good login (picks the next delay)
+        self._recover_task: asyncio.Task | None = None
+        self._restarting = self._failed_during_restart = False
+        self._recovering = False             # set at the first failed login with a saved session, cleared by a good login
         self._expect_full = False
         self.connected = False
         self.logged_in: bool | None = None
@@ -228,6 +266,7 @@ class SoloistClient:
             await self._emit_now()
 
     async def close(self) -> None:
+        self._cancel_recover()
         if self._queue_task is not None:
             self._queue_task.cancel()
             self._queue_task = None
@@ -289,11 +328,58 @@ class SoloistClient:
         logged = bool(msg.get("logged_in"))
         if logged != self.logged_in:
             log.info("Soloist %s", "is paired" if logged else
-                     "is not paired yet: choose the device in a Spotify app on the same network")
+                     "is not logged in" + (" (saved session: will restart it)" if self.session_exists() else
+                                           " and not paired yet: choose the device in a Spotify app on the same network"))
         self.logged_in = logged
+        if logged:
+            self.recover_step, self._recovering = 0, False
+            self._cancel_recover()
+        elif self.session_exists():
+            self._recovering = True
+            self._schedule_recover()
+        else:
+            self._recovering = False
         if isinstance(msg.get("device_name"), str) and msg["device_name"]:
             self.device_name = msg["device_name"]
         self._quiet()
+
+    @property
+    def recovering(self) -> bool:
+        """Not logged in although a saved session exists (the boot race: no network when Soloist started): restarts are under way."""
+        return self._recovering and not self.logged_in
+
+    def _cancel_recover(self) -> None:
+        t, self._recover_task = self._recover_task, None
+        if t is not None and t is not asyncio.current_task():
+            t.cancel()
+
+    def _schedule_recover(self) -> None:
+        if self._recover_task is not None:
+            self._failed_during_restart = self._restarting
+            return
+        i = min(self.recover_step, len(self.recover_delays) - 1)
+        delay = self.recover_delays[i]
+        log.info("Soloist is not logged in but has a saved session: restarting it in %.0f s (attempt %d)", delay, self.recover_step + 1)
+        self._recover_task = asyncio.get_running_loop().create_task(self._recover_later(delay))
+
+    async def _recover_later(self, delay: float) -> None:
+        try:
+            await asyncio.sleep(delay)
+            self.recover_step += 1
+            self._restarting, self._failed_during_restart = True, False
+            await self.restart()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("recovery restart failed")
+        finally:
+            self._restarting = False
+            if self._recover_task is asyncio.current_task():
+                self._recover_task = None
+                # an auth_state that arrived while restart() was still running was ignored (a task was pending): decide now
+                if self._failed_during_restart and self._recovering and not self.logged_in:
+                    self._schedule_recover()
+                self._failed_during_restart = False
 
     async def _on_error(self, msg: dict) -> None:
         log.info("Soloist error: %s", msg.get("message"))

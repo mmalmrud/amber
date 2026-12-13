@@ -179,7 +179,7 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `volume.step` | `{steps}` | +/- steps of `audio.volume_step_db` |
 | `volume.mute` | `{on}` | |
 | `transport.toggle` / `.play` / `.pause` / `.next` / `.prev` | | current source (MPD; Soloist when the source is `spotify` and Amber is the active Connect device, else ignored; AVRCP to the phone when it is `bluetooth`) |
-| `transport.seek` | `{position}` (s) | Spotify only (Bluetooth: error "seek is not available for Bluetooth") |
+| `transport.seek` | `{position}` (s) | Spotify, YouTube, NAS (MPD `seekcur`, clamped to the duration, then an immediate poll). Bluetooth and USB: error |
 | `spotify.play` | `{uri}` | `spotify:track|album|playlist|episode:<id>` via Soloist; selects source `spotify` (for browse screens) |
 | `spotify.auth_status` / `spotify.login` / `spotify.logout` | | Web API account: `{signed_in, display_name, scopes, unavailable, endpoints}`; login opens the sign-in window on the panel; logout deletes the token file |
 | `browse.open` | `{path, offset?}` | shared browser page `{title, items, next_offset, sections?, header?, unavailable?}`, see Browse below |
@@ -580,6 +580,14 @@ Watched-reboot checklist (white flash and boot):
   `--version`; install atomically only if the build differs and is not older; restart only when idle (backend `/api/state`
   `now.playing` false) or when the running build expires in < 7 days, otherwise `restart_pending` in `install-state.json` (key
   `soloist`: version, build, build_date, expires, checked) is retried by the next run. Expiry = build epoch + 90 days, logged on every run.
+- **Boot race and recovery**: Soloist restores its saved session at start; with no DNS yet it logs "login failed" and never retries.
+  Two guards. (1) The unit has an `ExecStartPre` that waits up to 60 s (`getent hosts apresolve.spotify.com`, 2 s steps) and then
+  starts anyway (a user unit cannot be ordered after `network-online.target`). (2) The backend client: on `auth_state logged_in:false`
+  with a saved session (`saved_session_exists()`: a non-empty directory under `settings/Users/` or `cache/Users/` in `~/.local/share/soloist`; an unpaired Soloist already has many other files) it runs
+  `systemctl --user restart amber-soloist` after 10 s, 30 s, 2 min, then every 10 min; a good login resets the backoff. No saved
+  session = the real "not paired" case: no restarts. While recovering, `state.services.spotify_connecting` is true and `spotify_paired`
+  null; the shell shows "SPOTIFY CONNECTING..." instead of the pairing instruction (shown only when `spotify_paired` is false);
+  Spotify play commands fail with "Spotify is connecting".
 - **Backend** (`backend/spotify.py`): aiohttp websocket client with reconnect backoff (1 s doubling to 30 s), quiet when Soloist is absent.
   Events map to `now` (source `spotify`, title, artist = creators joined by ", ", album, `album_uri`, `context_uri`, `uri`, duration,
   position/`updated_at` from `position_sync` (Soloist's `timestamp_ms` if within 30 s of the Pi clock, else receipt time), `playing`,
@@ -1119,8 +1127,8 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   also for changes made from another MPD client).
 - **NOW screen** (`shell/js/screens/now.js`): hero text for 2-3 m (title 72 px, the only line that scrolls; artist 44, album 30, volume 40, all ellipsized) and a 32 px
   progress bar at the bottom of the info column. Volume - / + step at once and repeat while held (280 ms, down to 70 ms, 2 steps after 1.5 s, one command in flight);
-  the volume value is a bar: tap or drag sets `volume.set` (last value wins). Tap or drag on the progress bar sends `transport.seek` on release, only for Spotify and
-  YouTube with a duration (other sources: read-only bar; backend refuses Bluetooth/NAS). The YouTube/USB error takes the album's place. Shuffle/repeat state
+  the volume value is a bar: tap or drag sets `volume.set` (last value wins). Tap or drag on the progress bar sends `transport.seek` on release, only for Spotify,
+  YouTube and NAS with a duration (Bluetooth and USB: read-only bar; the backend refuses them). The YouTube/USB error takes the album's place. Shuffle/repeat state
   (from the queue payload `modes`, NAS only) shows after the source label. Empty NOW (no title): bar and transport hidden, CHOOSE A SOURCE goes to SRC, volume and MUTE stay.
   Command errors go through `ctx.fail`. The visible buttons are the focus items (encoder).
 - **Shell** (`shell/js/screens/queue.js`, route `que`): a sub-screen of NOW (S5; it was a fifth tab in S4). NOW's bottom control band (anchored to the bottom edge)

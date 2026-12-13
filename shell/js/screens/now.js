@@ -95,7 +95,7 @@ export function createNow(ctx) {
     const db = Math.round((v.min_db + f * (v.max_db - v.min_db)) * 2) / 2;
     volFill.style.clipPath = `inset(0 ${100 - f * 100}% 0 0)`; volTxt.textContent = fmtDb(db); sendVol(db);
   }, () => update());
-  // progress bar (Spotify, YouTube): tap or drag, the seek is sent on release
+  // progress bar (Spotify, YouTube, NAS): tap or drag, the seek is sent on release
   let seekDrag = null;
   barDrag(pg, f => { seekDrag = f * duration; fill.style.clipPath = `inset(0 ${100 - f * 100}% 0 0)`; tl.textContent = mmss(seekDrag); },
     f => { const p = seekDrag; seekDrag = null; if (f != null && p != null) ctx.cmd('transport.seek', { position: Math.round(p) }).catch(fail); });
@@ -170,8 +170,8 @@ export function createNow(ctx) {
       coverUrl = undefined; lastClock = '';       // force a cover redraw for the new track (and the clock texts, a language change)
     }
     if (n.cover_url !== coverUrl) { coverUrl = n.cover_url; showCover(canvas, coverUrl, animate, bt ? 'phone' : undefined); }
-    const seekable = (n.source === 'spotify' || n.source === 'youtube') && duration > 0, empty = !n.title && n.source !== 'usb';
-    pg.classList.toggle('ro', !seekable); pg.setAttribute('role', seekable ? 'slider' : 'progressbar');       // transport.seek: Spotify and YouTube only
+    const seekable = (n.source === 'spotify' || n.source === 'youtube' || n.source === 'nas') && duration > 0, empty = !n.title && n.source !== 'usb';
+    pg.classList.toggle('ro', !seekable); pg.setAttribute('role', seekable ? 'slider' : 'progressbar');       // transport.seek: Spotify, YouTube and NAS (not Bluetooth, not USB)
     el.classList.toggle('empty', empty); chooseBtn.textContent = t('CHOOSE A SOURCE'); muteBtn.textContent = t('MUTE');
     if (n.source === 'nas' && !store.queues.nas && !nasAsked) { nasAsked = true; ctx.cmd('queue.get', { source: 'nas' }).then(q => store.setQueue(q), () => {}); }
     const qm = store.queues[n.source]?.modes;                                         // shuffle / repeat state where the source reports it (NAS)
