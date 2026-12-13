@@ -424,3 +424,12 @@ html.short .netpw .pwrow{height:52px}
 html.short .netpw .pwrow .sfield{height:100%}
 html.short .netip .sfield{height:46px}
 html.short .netip .iprow{margin-top:4px}
+
+/* sysinfo: SYS > SYSTEM INFO meters (label and value on one line, a bar under it) and the REBOOT / POWER DOWN row */
+.syspage .meter{border:2px solid var(--b);padding:6px 16px 8px;font-size:var(--fs-m)}
+.syspage .meter .mh{display:flex;justify-content:space-between;align-items:center;height:30px;white-space:nowrap}
+.syspage .mbar{height:12px;border:2px solid var(--b);margin-top:4px;position:relative}
+.syspage .mfill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--a)}
+.syspage .row.sysinfo{height:48px}
+.syspage .syspwr{margin-top:16px}
+.syspage .syspwr .btn{flex:1}

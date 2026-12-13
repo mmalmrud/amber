@@ -96,20 +96,20 @@ def test_sys_row_and_subtitle(opened):
     pg = opened("mock=1&outputs=extra", go=False)
     pg.click("[data-tab=sys]")
     names = pg.locator("#view .row > span:first-child").all_inner_texts()
-    assert [n.replace("> ", "") for n in names] == ["ROOM CORRECTION", "OUTPUT MODE", "OUTPUTS", "AUDIO SETTINGS", "DISPLAY & IDLE", "NETWORK", "UPDATE"]
+    assert [n.replace("> ", "") for n in names] == ["ROOM CORRECTION", "OUTPUT MODE", "OUTPUTS", "AUDIO SETTINGS", "DISPLAY & IDLE", "NETWORK", "UPDATE", "SYSTEM INFO"]
     assert "3 DEVICES · 1 EXTRA" in pg.locator("#view .row", has_text="> OUTPUTS").inner_text()
     pg2 = opened("mock=1", go=False)
     pg2.click("[data-tab=sys]")
     assert "3 DEVICES · NO EXTRAS" in pg2.locator("#view .row", has_text="> OUTPUTS").inner_text()
 
 
-def test_menu_scrolls_to_power_down_with_the_encoder(opened):
+def test_menu_scrolls_to_the_last_row_with_the_encoder(opened):
     pg = opened("mock=1", go=False)
     pg.click("[data-tab=sys]")
-    pg.keyboard.press("Enter")                                               # NAV; POWER DOWN (top right) is the last item of the ring
+    pg.keyboard.press("Enter")                                               # NAV; SYSTEM INFO is the last item of the ring (POWER DOWN moved onto its page)
     for _ in range(7):
         pg.keyboard.press("ArrowRight")
-    assert "POWER DOWN" in pg.locator("#view .focus").inner_text()
+    assert "SYSTEM INFO" in pg.locator("#view .focus").inner_text()
     box, view = pg.locator("#view .focus").bounding_box(), pg.locator("#view").bounding_box()
     assert box["y"] + box["height"] <= view["y"] + view["height"] + 1
 

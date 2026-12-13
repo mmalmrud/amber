@@ -25,6 +25,7 @@ from amber.backend import network as network_mod
 from amber.backend import roomcorr as rc_mod
 from amber.backend import engine as engine_mod
 from amber.backend import state as state_store
+from amber.backend import sysstats as sysstats_mod
 from amber.backend import updates as updates_mod
 from amber.backend.camilla import AUX1, AUX2, AUX3
 from amber.backend.idle import IdleConfig, IdleMachine
@@ -159,6 +160,7 @@ class Controller:
         self.clock = clock
         self.ramp_s, self.throttle_s, self.dsp_min_interval_s = ramp_s, throttle_s, dsp_min_interval_s
         self.persist_delay_s, self.poweroff_step_timeout_s = persist_delay_s, poweroff_step_timeout_s
+        self._sysstats: sysstats_mod.SysStats | None = None
         self._poweroff = poweroff or self._systemctl_poweroff
         self._reboot = reboot or self._systemctl_reboot
         self._restart = restart or self._signal_restart
@@ -1739,6 +1741,10 @@ class Controller:
         if cmd == "app.home":
             await self.app_home()
             return None
+        if cmd == "system.stats":       # read-only resource monitor (SYS > SYSTEM); no activity() so polling never wakes the screen
+            if self._sysstats is None:
+                self._sysstats = sysstats_mod.SysStats(paths.DATA)
+            return dict(await self._sysstats.sample(), version=self.version)
         if cmd == "system.poweroff":
             if a.get("confirm") is not True:
                 raise CommandError("system.poweroff needs confirm:true")
