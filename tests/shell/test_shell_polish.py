@@ -156,3 +156,49 @@ def test_focused_list_row_wanders_and_others_keep_ellipsis(page):
     page.evaluate("document.body.dataset.power = 'dim'")
     page.wait_for_timeout(200)
     assert page.evaluate("document.getAnimations().filter(a => a.animationName === 'mq').length") == 0
+
+
+def test_now_lines_wander_when_long_and_stop_when_dim(page):
+    page.evaluate("""() => { const m = window.amberMock; Object.assign(m.state.now, { title: 'A really quite long song title that will certainly not fit at seventy-two pixels', artist: 'An artist with an extraordinarily long name that needs a lot of room to show', album: 'An album title that is also far too long for one line of this display panel' }); m.push?.(); }""")
+    page.wait_for_function("document.querySelectorAll('.now .mq.go').length === 3", timeout=8000)
+    assert page.evaluate("document.getAnimations().filter(a => a.animationName === 'mq').length") == 3
+    page.evaluate("document.body.dataset.power = 'dim'")
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.getAnimations().filter(a => a.animationName === 'mq').length") == 0
+
+
+def test_marquee_cost_every_row_vs_one(page):
+    """Measure: every overflowing row scrolling at once vs the chosen one-row policy (animation count and main-thread task time over 3 s)."""
+    tab(page, "src")
+    page.get_by_text("SPOTIFY").first.click()
+    page.wait_for_selector(".brow")
+    page.wait_for_timeout(350)
+    page.evaluate("""() => { for (const n of document.querySelectorAll('.brow .nm')) n.textContent = 'A very long title that cannot possibly fit in the row of the list at all, really, ' + n.textContent; }""")
+    page.locator(".brow").nth(1).dispatch_event("pointerdown")
+    page.wait_for_timeout(300)
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Performance.enable")
+
+    def task_time():
+        m = {x["name"]: x["value"] for x in cdp.send("Performance.getMetrics")["metrics"]}
+        return m["TaskDuration"]
+    t0 = task_time(); page.wait_for_timeout(3000); one = task_time() - t0
+    n_one = page.evaluate("document.getAnimations().filter(a => a.animationName === 'mq').length")
+    page.evaluate("""() => { for (const e of document.querySelectorAll('.brow .nm')) { e.classList.add('mq', 'go'); const sp = document.createElement('span'); sp.append(...e.childNodes); e.append(sp); e.style.setProperty('--dx', '-400px'); e.style.setProperty('--dur', '12s'); } }""")
+    page.wait_for_timeout(300)
+    n_all = page.evaluate("document.getAnimations().filter(a => a.animationName === 'mq').length")
+    t0 = task_time(); page.wait_for_timeout(3000); allr = task_time() - t0
+    print(f"marquee cost: one row {n_one} animation, {one:.3f}s main-thread task time per 3 s; all rows {n_all} animations, {allr:.3f}s")
+    assert n_one == 1 and n_all > n_one
+
+
+def test_queue_row_wanders_when_touched(page, server):
+    page.goto(server + "/index.html?mock=1&source=spotify")
+    page.wait_for_selector(".now .title")
+    page.click(".transport .qbtn")
+    page.wait_for_timeout(350)
+    page.wait_for_selector(".qrow")
+    page.evaluate("""() => { for (const n of document.querySelectorAll('.qrow .nm')) n.textContent = 'A very long queue entry that cannot possibly fit in the row of the list, ' + n.textContent; }""")
+    page.locator(".qrow").nth(1).dispatch_event("pointerdown")
+    page.wait_for_function("document.querySelectorAll('.qrow .nm.mq.go').length === 1")
+    assert page.locator(".qrow").nth(1).locator(".nm.mq.go").count() == 1
