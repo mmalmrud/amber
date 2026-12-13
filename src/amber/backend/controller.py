@@ -204,6 +204,8 @@ class Controller:
         self.dsp_state = "offline"
         self.clipped_total: int | None = None
         self._clip_until = 0.0
+        self.sleep_minutes = 0                  # sleep timer: the length that was set (0 = off) and when it runs out (self.clock)
+        self.sleep_until = 0.0
         self.wall: Callable[[], float] = time.time
         self.clip_count = 0                     # clipped samples since backend start or the last dsp.clip_reset
         self.clip_last_at: float | None = None  # epoch s of the last poll that saw new clipped samples
@@ -392,6 +394,7 @@ class Controller:
                     "user_presets": self.user_presets(),
                     "state": "idle" if self.idle.standby and self.dsp_state == "running" else self.dsp_state},
             "display": {"power": self.idle.power},
+            "sleep": {"minutes": self.sleep_minutes, "remaining_s": max(0, int(self.sleep_until - self.clock() + 0.999)) if self.sleep_minutes else 0},
             "standby": self.idle.standby,
             "services": {"camilladsp": bool(self.camilla.connected), "mpd": bool(self.mpd.connected), "bluetooth": self._bt_state()["available"],
                          "spotify": bool(getattr(self.spotify, "connected", False)),
@@ -864,10 +867,35 @@ class Controller:
 
     async def tick(self) -> None:
         await self.dispatch_idle(self.idle.tick())
+        if self.sleep_minutes and self.clock() >= self.sleep_until:
+            await self._sleep_expired()
         await self._apply_display()                 # also covers a start in saved soft standby, and a failed call
         await self._update_playing()
         if self.bridges is not None and self._compute_active() != self._active:      # a vanished card's block goes once audio is idle
             self.schedule_dsp()
+
+    def set_sleep(self, minutes: int) -> dict:
+        """sleep.set: 0 cancels; else playback stops after `minutes` (the panel offers 15, 30, 60, 90; any 1..480 is accepted)."""
+        minutes = int(minutes)
+        if not 0 <= minutes <= 480:
+            raise CommandError("minutes must be 0..480")
+        self.sleep_minutes, self.sleep_until = minutes, self.clock() + minutes * 60
+        self.changed()
+        return {"minutes": minutes}
+
+    async def _sleep_expired(self) -> None:
+        """The sleep timer ran out: pause (USB has no transport: mute) and tell the panel."""
+        self.sleep_minutes, self.sleep_until = 0, 0.0
+        try:
+            if self.now["source"] == "usb":
+                self.volume.set_muted(True)
+                await self.camilla.set_main_mute(True)
+            elif self.is_playing():
+                await self.transport("pause")
+        except Exception:
+            log.exception("sleep timer: could not stop playback")
+        self.notice("SLEEP TIMER: STOPPED")
+        self.changed()
 
     def is_playing(self) -> bool:
         return bool(self.now["playing"]) or self.clock() < self._audio_until
@@ -1675,6 +1703,9 @@ class Controller:
             return await self.delete_preset(a["name"])
         if cmd == "dsp.clip_reset":
             return await self.reset_clip()
+        if cmd == "sleep.set":
+            await self.activity()
+            return self.set_sleep(a["minutes"])
         if cmd == "display.wake":
             await self.activity()
             return None

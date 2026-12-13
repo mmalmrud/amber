@@ -25,6 +25,8 @@
 .errline{font-size:30px;line-height:30px;margin-top:4px;border:2px solid var(--a);padding:0 10px;align-self:flex-start;max-width:100%}      /* takes the album's place */
 .album[hidden]{display:none}
 .info .modes{color:var(--d)}
+.sleeptag{margin-left:10px;color:var(--a);cursor:pointer}                              /* ' SLEEP 29:10' while the sleep timer runs; a tap cancels it */
+.sleeptag[hidden]{display:none}
 .errline[hidden]{display:none}
 .cursor{display:inline-block;width:.45em;height:.8em;background:var(--a);margin-left:3px;vertical-align:-.05em;animation:blink 1s steps(1) infinite}
 .cursor.off{display:none}
@@ -47,6 +49,16 @@
 /* empty NOW (NOTHING PLAYING): no progress bar, no dead transport; CHOOSE A SOURCE goes to SRC (the volume stays) */
 .now.empty .choose{display:block}
 .now.empty .pg,.now.empty .times,.now.empty .transport .tb:not(.vb):not(.mutebtn),.now.empty .transport .qbtn{visibility:hidden}
+
+/* SRC: home strip (strip.js): the sleep timer chip and the last played tracks, one row of 64 px tiles above the source rows */
+.strip{display:flex;gap:12px;flex:none;margin-bottom:8px}
+.strip .tile{flex:1 1 0;min-width:0;height:64px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:0 14px;border:2px solid var(--b);background:transparent;color:inherit;text-align:left;overflow:hidden}
+.strip .tile.on{background:var(--a);color:#000}
+.strip .tile .tl1{font-size:22px;line-height:24px;color:var(--d);white-space:nowrap}
+.strip .tile.on .tl1{color:#000}
+.strip .tile .tl2{font-size:28px;line-height:30px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.strip .tile.focus{box-shadow:inset 0 0 0 2px var(--a)}
+.strip .tile.on.focus{box-shadow:inset 0 0 0 2px #000}
 
 /* SRC */
 .src{overflow-y:auto;touch-action:pan-y}                                                                  /* five 80 px rows + 8 px gaps = 432 px fit the 470 px view; more rows scroll by touch */

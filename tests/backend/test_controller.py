@@ -80,7 +80,7 @@ async def test_startup_applies_config_volume_and_speaker_gates(ctrl):
 
 async def test_snapshot_matches_contract(ctrl):
     s = ctrl.snapshot()
-    assert set(s) == {"version", "now", "volume", "output", "dsp", "display", "standby", "services", "spotify", "bluetooth", "nas", "youtube", "usb", "update", "network", "roomcorr", "devices", "hardware"}
+    assert set(s) == {"version", "now", "volume", "output", "dsp", "display", "sleep", "standby", "services", "spotify", "bluetooth", "nas", "youtube", "usb", "update", "network", "roomcorr", "devices", "hardware"}
     assert set(s["now"]) == {"source", "title", "artist", "album", "duration", "position", "updated_at", "playing", "cover_url"}
     assert s["volume"] == {"db": -40.0, "min_db": -80.0, "max_db": -6.0, "muted": False, "output": "speakers"}
     assert s["output"] == {"mode": "sub_off", "headphones": False, "label": "STEREO"}
@@ -380,3 +380,62 @@ async def test_no_toast_method_or_event_is_left(ctrl):
 async def test_notice_with_a_variable_part_sends_the_template_for_the_shell_to_translate(ctrl):
     ctrl.notice("SPOTIFY IS PLAYING ON KITCHEN", "SPOTIFY IS PLAYING ON {device}", device="KITCHEN")
     assert (await events(ctrl, "notice"))[-1]["data"] == {"text": "SPOTIFY IS PLAYING ON KITCHEN", "key": "SPOTIFY IS PLAYING ON {device}", "params": {"device": "KITCHEN"}}
+
+
+# ---- sleep timer (sleep.set)
+async def test_sleep_timer_set_cancel_and_snapshot(ctrl):
+    assert ctrl.snapshot()["sleep"] == {"minutes": 0, "remaining_s": 0}
+    assert await ctrl.handle_cmd(None, "sleep.set", {"minutes": 30}) == {"minutes": 30}
+    assert ctrl.snapshot()["sleep"] == {"minutes": 30, "remaining_s": 1800}
+    ctrl.test_clock.t += 600
+    assert ctrl.snapshot()["sleep"] == {"minutes": 30, "remaining_s": 1200}      # the shell reload reads this: the timer lives in the backend
+    await ctrl.handle_cmd(None, "sleep.set", {"minutes": 0})
+    assert ctrl.snapshot()["sleep"] == {"minutes": 0, "remaining_s": 0}
+    with pytest.raises(Exception):
+        await ctrl.handle_cmd(None, "sleep.set", {"minutes": -5})
+
+
+async def test_sleep_timer_pauses_playback_when_it_runs_out(ctrl):
+    calls = []
+
+    async def fake(action):
+        calls.append(action)
+    ctrl.transport = fake
+    ctrl.now["playing"] = True
+    await ctrl.handle_cmd(None, "sleep.set", {"minutes": 15})
+    ctrl.test_clock.t += 14 * 60
+    await ctrl.tick()
+    assert calls == [] and ctrl.snapshot()["sleep"]["minutes"] == 15
+    ctrl.test_clock.t += 61
+    await ctrl.tick()
+    assert calls == ["pause"] and ctrl.snapshot()["sleep"] == {"minutes": 0, "remaining_s": 0}
+    assert any(m["data"]["text"] == "SLEEP TIMER: STOPPED" for m in await events(ctrl, "notice"))
+    await ctrl.tick()
+    assert calls == ["pause"]                                    # fires once
+
+
+async def test_sleep_timer_cancelled_does_not_pause_and_idle_source_is_left_alone(ctrl):
+    calls = []
+
+    async def fake(action):
+        calls.append(action)
+    ctrl.transport = fake
+    ctrl.now["playing"] = True
+    await ctrl.handle_cmd(None, "sleep.set", {"minutes": 15})
+    await ctrl.handle_cmd(None, "sleep.set", {"minutes": 0})
+    ctrl.test_clock.t += 3600
+    await ctrl.tick()
+    assert calls == []
+    ctrl.now["playing"] = False
+    await ctrl.handle_cmd(None, "sleep.set", {"minutes": 15})
+    ctrl.test_clock.t += 1000
+    await ctrl.tick()
+    assert calls == []                                           # nothing playing: nothing to pause
+
+
+async def test_sleep_timer_mutes_a_usb_input(ctrl):
+    ctrl.now["source"] = "usb"
+    await ctrl.handle_cmd(None, "sleep.set", {"minutes": 15})
+    ctrl.test_clock.t += 901
+    await ctrl.tick()
+    assert ctrl.volume.muted and ctrl.camilla.main_mute

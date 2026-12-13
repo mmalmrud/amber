@@ -290,6 +290,8 @@ export const SV = {
   // ui-pages
   'EQ ON': 'EQ PÅ', 'CUSTOM': 'EGET', 'DETAILS': 'DETALJER', 'CALIBRATION FILE (OPTIONAL): {name}': 'KALIBRERINGSFIL (VALFRI): {name}',
   'ABOUT {n} MIN': 'CA {n} MIN', 'NEW: {list}': 'NYTT: {list}',
+  // ui-home
+  'SLEEP TIMER': 'SOVTIMER', 'SLEEP {time}': 'SOV {time}', 'SLEEP TIMER: STOPPED': 'SOVTIMER: STOPPADE',
   // ui-now
   'CHOOSE A SOURCE': 'VÄLJ KÄLLA',
 };
