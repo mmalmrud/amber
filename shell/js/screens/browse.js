@@ -33,7 +33,7 @@ const covers = new Map();                                   // "url|g" -> dither
 export function createBrowse(ctx) {
   let stack = [], serial = 0, cur = null, focusItems = [], root = null, list = null, crumbEl = null, input = null, revBtn = null, headEls = [], headN = 0, sheet = null, obs = null, more = null;
   let searchTimer = 0, searchToken = 0;
-  const api = { build, update, sig, back, openRoot, open, search, sheetOpen: () => !!sheet, get stack() { return stack; } };
+  const api = { build, update, sig, back, openRoot, openSearch, open, search, sheetOpen: () => !!sheet, get stack() { return stack; } };
   ctx.browse = api;
 
   const frame = o => ({ id: String(++serial), items: [], sections: null, header: null, next: null, loading: false, error: null, signin: false,
@@ -51,6 +51,13 @@ export function createBrowse(ctx) {
     if (stack.length && (stack[0].source || srcOf(stack[0].path)) === source) return show(stack.at(-1));          // resume where we left
     // YOUTUBE has no library to browse: its root is the search
     stack = [caps.search ? frame({ kind: 'search', source, q: '', groups: null, recent: [], label: 'SEARCH' }) : frame({ kind: 'page', path: caps.root, label: caps.name, rev: revGet(caps.root) })];       // labels: English, shown through tr()
+    show(stack[0]);
+  }
+  // SRC header SEARCH: a fresh search frame (its BACK returns to SRC), whatever was browsed before
+  function openSearch(source) {
+    if (!CAPS[source]?.ready) return say(t('{name} NOT CONFIGURED', { name: (CAPS[source]?.name || source).toUpperCase() }));
+    leave();
+    stack = [frame({ kind: 'search', source, q: '', groups: null, recent: [], label: 'SEARCH' })];
     show(stack[0]);
   }
   function open(item) {
@@ -393,10 +400,14 @@ export function createBrowse(ctx) {
     if (!f.q.trim()) {
       if (f.recent?.length) {
         kids.push(section(t('RECENT SEARCHES'), true));
-        for (const q of f.recent) {
+        const chips = [];
+        for (const q of f.recent) {                                 // recent searches as chips: one tap runs it
           const go = () => { f.q = q; input.value = q; clearTimeout(searchTimer); runSearch(q, true); };
-          kids.push(pressRow('q', q, go));
+          const el = h('button', { class: 'btn chip', 'data-q': q, onclick: go }, q.toUpperCase());
+          focusItems.push({ el, kind: 'press', activate: go });
+          chips.push(el);
         }
+        kids.push(h('div', { class: 'chips' }, chips));
       } else kids.push(note(t('TYPE TO SEARCH {name}', { name: CAPS[f.source].name }), 'd'));
       return;
     }
@@ -406,7 +417,11 @@ export function createBrowse(ctx) {
       g.items.forEach((it, i) => kids.push(rowEl(it, f, i)));
       if (g.more) kids.push(pressRow('all', g.loading ? t('LOADING...') : t('MORE'), () => moreGroup(g), '>'));
     }
-    kids.push(...status(f, f.groups && !f.groups.length ? t('NO RESULTS') : null, banner));
+    kids.push(...status(f, null, banner));
+    if (f.groups && !f.groups.length && !f.loading && !f.error) {        // an empty result is a block, not one thin line
+      kids.push(h('div', { class: 'bcenter nores' }, h('div', {}, t('NO RESULTS')), h('div', { class: 'd' }, t('NOTHING FOUND IN {name} FOR "{q}"', { name: CAPS[f.source].name, q: f.q.trim().toUpperCase().slice(0, 30) })),
+        h('div', { class: 'd' }, t('TRY ANOTHER SPELLING OR SOURCE'))));
+    }
   }
 
   // ------------------------------------------------------------------ actions
