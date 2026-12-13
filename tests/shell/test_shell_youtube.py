@@ -53,9 +53,10 @@ def search(pg, q="jazz"):
     pg.wait_for_selector(".brow")
 
 
-def test_src_row_selects_youtube_and_opens_search(page):
+def test_src_row_opens_youtube_search_without_switching_source(page):
+    before = page.evaluate("window.amberMock.state.now.source")
     search(page)
-    assert page.evaluate("window.amberMock.state.now.source") == "youtube"
+    assert page.evaluate("window.amberMock.state.now.source") == before
     assert page.locator(".stog.on").inner_text() == "YOUTUBE"
     assert [b.inner_text() for b in page.locator(".stog").all()] == ["SPOTIFY", "NAS", "YOUTUBE"]
     assert page.locator(".sfield").bounding_box()["width"] > 150               # three switches still leave room to type

@@ -229,8 +229,9 @@ def test_nas_queue_empty_state(browser, server):
 
 def test_youtube_queue_empty_state(page):
     page.click("[data-tab=src]")
-    page.get_by_text("YOUTUBE").first.click()                       # selects the source and opens its search
+    page.get_by_text("YOUTUBE").first.click()                       # opens its search (the source switches when something plays)
     page.wait_for_selector(".sfield")
+    page.evaluate("window.amberMock.handlers['source.select']({source: 'youtube'})")
     page.click("[data-tab=now]")
     page.wait_for_timeout(350)
     open_queue(page)

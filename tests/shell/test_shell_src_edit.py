@@ -53,7 +53,7 @@ def srow(pg, name):
 
 def test_edit_on_every_source(page):
     for name in TITLES:
-        assert srow(page, name).locator(".edit").inner_text() == "EDIT", name
+        assert srow(page, name).locator(".edit").inner_text() == "SETTINGS", name
     assert page.locator(".srow").count() == 5 and page.locator(".edit").count() == 5
 
 
@@ -112,7 +112,7 @@ def test_touch_targets_are_at_least_64px(page):
     for name in TITLES:
         box = srow(page, name).locator(".edit").bounding_box()
         assert box["height"] >= 64 and box["width"] >= 64, name
-        assert abs(box["width"] - 96) < 1 and abs(box["height"] - 64) < 1
+        assert abs(box["width"] - 150) < 1 and abs(box["height"] - 64) < 1
     for i in range(4):
         row = page.locator(".srow").nth(i).bounding_box()
         assert row["width"] > 800 and row["height"] >= 64
@@ -135,6 +135,7 @@ def test_active_row_has_black_edit(page):
 def test_row_and_edit_are_separate_focus_items_in_order(page):
     seen = []
     page.keyboard.press("Enter")                                            # a push enters NAV and shows the cursor
+    page.keyboard.press("ArrowRight")                                       # past the SEARCH header button to the first source row
     for _ in range(8):
         seen.append(page.evaluate("""() => { const f = document.querySelector('.focus'); if (!f) return null;
             const r = f.closest('.srow'); return [r.innerText.split('\\n')[0].trim().replace('> ', ''), f.classList.contains('edit') ? 'EDIT' : 'ROW']; }"""))

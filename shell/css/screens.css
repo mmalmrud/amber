@@ -50,8 +50,9 @@
 
 /* SRC */
 .src{overflow-y:auto;touch-action:pan-y}                                                                  /* five 80 px rows + 8 px gaps = 432 px fit the 470 px view; more rows scroll by touch */
-.src .srow{display:flex;align-items:center;flex:none;height:80px;border:2px solid var(--b)}     /* the row border; .on (the active source) fills it amber */
-.src .row{flex:1;min-width:0;height:76px;width:auto;border:0;background:transparent;color:inherit;font-size:36px;padding:0 24px}
+#view>.src.stack{gap:6px;padding:6px 24px}                      /* 64 header line + five 72 rows + gaps + padding = 466: fits the 470 px view without scrolling */
+.src .srow{display:flex;align-items:center;flex:none;height:72px;border:2px solid var(--b)}     /* the row border; .on (the active source) fills it amber */
+.src .row{flex:1;min-width:0;height:68px;width:auto;border:0;background:transparent;color:inherit;font-size:36px;padding:0 24px}
 .src .row.d{color:var(--d)}
 .src .row.focus{box-shadow:inset 0 0 0 2px var(--a)}
 .src .srow.on .row.focus{box-shadow:inset 0 0 0 2px #000}
@@ -61,6 +62,15 @@
 .src .srow.on .edit{border-color:#000;color:#000}
 .src .srow.on .edit.focus{box-shadow:0 0 0 1px #000;border-color:#000!important}      /* .focus is !important: needs it to stay black on amber */
 .src .row.warn small{color:var(--a)}
+.src .shead{display:flex;align-items:center;gap:12px;flex:none;height:64px}
+.src .shead .srch{width:150px;height:64px;font-size:30px;padding:0;flex:none}
+.src .edit{width:150px;font-size:22px}
+.src .rt{display:flex;align-items:center;gap:20px;min-width:0}
+.src .rt small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.src .st{text-shadow:none;flex:none;font-weight:normal;font-size:22px;letter-spacing:1px;margin-right:16px;color:var(--d)}
+.src .st-play,.src .st-ok{color:var(--a)}
+.src .srow.on .st{color:#000}
+.src .st-bad{text-decoration:underline}
 
 /* DSP */
 .eq{display:flex;gap:16px;flex:none}
@@ -133,7 +143,11 @@
 .sfield::placeholder{color:var(--b)}
 .stoggle{display:flex;gap:8px;flex:none}
 .stog{width:128px;min-width:0;height:64px;font-size:26px;padding:0}
-.stog.d{color:var(--b);border-color:var(--b)}
+.stog.d{color:var(--d);border-style:dashed}       /* not configured: dashed, text at the readable dim colour (was border colour, 2.1:1) */
+.schips{display:flex;flex-wrap:wrap;gap:10px;padding:8px 12px}
+.schip{height:56px;min-width:0;padding:0 18px;font-size:26px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bcenter.nores{height:260px;font-size:34px}
+.bcenter.nores .d{font-size:24px}
 .blist{position:relative;flex:1;min-height:0}
 .bsec{height:36px;line-height:36px;padding:0 16px;font-size:22px;letter-spacing:1px;border-bottom:1px solid var(--b)}
 .brow{height:72px;display:flex;align-items:center;gap:14px;padding:0 16px 0 16px;border:2px solid transparent;border-bottom-color:var(--b);cursor:pointer;touch-action:pan-y;-webkit-touch-callout:none}

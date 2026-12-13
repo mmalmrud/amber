@@ -576,7 +576,7 @@ Watched-reboot checklist (white flash and boot):
   rise limit apply), applied through `set_volume`, and Soloist is set back to 100; events with v == 100 are ignored (no loop). A Soloist
   found below 100 % at first connect is reset to 100 without touching the DSP.
 - **Shell**: SRC > SPOTIFY selects the source and opens the browser; NOW shows "CAST TO <name> FROM THE SPOTIFY APP" while nothing is loaded
-  (or "SPOTIFY ENGINE OFFLINE" / "PAIR: CHOOSE '<NAME>' IN A SPOTIFY APP ONCE", S5). Covers are loaded straight from Spotify's CDN with `crossOrigin=anonymous`.
+  (or "SPOTIFY ENGINE NOT RUNNING" / "PAIR: CHOOSE '<NAME>' IN A SPOTIFY APP ONCE", S5). Covers are loaded straight from Spotify's CDN with `crossOrigin=anonymous`.
 
 ## YouTube (yt-dlp + mpv)
 
@@ -994,8 +994,9 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   uses the MPD queue. There is no mixed queue. The action sheet only offers what the source supports (`CAPS` in
   `shell/js/screens/browse.js`): Spotify has PLAY NOW, PLAY NEXT, ADD TO QUEUE, PLAY FROM HERE (tracks inside an album/playlist) and,
   for albums/playlists/artists, SHUFFLE. Remove and reorder do not exist for Spotify (no API) and are hidden; NAS sets `edit: true`.
-- **Shell.** `SRC > SPOTIFY` selects the source and opens `spotify:home`; the NAS row is greyed ("NAS NOT CONFIGURED") until a server is configured and a tap on it opens the ADD NAS wizard directly; once a server exists it opens the NAS browser (`nas:home`).
-  SRC rows (80 px with 8 px gaps, so all five fit the 470 px view; the list is a `.scroll` container for more): a `.srow` container (carries the row border, amber when active) holds the source button and, for NAS, SPOTIFY and BLUETOOTH, a 96x64 EDIT
+- **SRC screen (F18, F29).** A header line (64 px: a SEARCH button, with the F28 strip beside it inside `.shead`) above five 72 px rows (6 px gaps) fits the view without scrolling. The SEARCH button (opens a fresh search on the active source if it can search, else the first ready of SPOTIFY, NAS, YOUTUBE; `browse.openSearch`) sits above the rows. Every row carries a one-word live status (`sourceStatus` in `screens/src.js`): PLAYING, READY, NOT CONNECTED, NOT SET UP, UNAVAILABLE (not OFFLINE: the Swedish OFFLINE means no network, while these are missing engines or tools; the Spotify hint line under the name reads SPOTIFY ENGINE NOT RUNNING). The button at the row's right edge is SETTINGS (150x64, was EDIT; it opens the same sub-screens). Opening SPOTIFY, NAS or YOUTUBE only browses: the source switches when playback starts (`browse.play` selects it in the backend); BLUETOOTH still selects on tap. Search: recent queries are chips (`.schips .schip`), an empty result is a `.nores` block (what was searched and a hint), and an unconfigured source's toggle is dashed at the dim text colour.
+- **Shell.** `SRC > SPOTIFY` opens `spotify:home` (it no longer selects the source); the NAS row is greyed ("NAS NOT CONFIGURED") until a server is configured and a tap on it opens the ADD NAS wizard directly; once a server exists it opens the NAS browser (`nas:home`).
+  SRC rows (72 px with 6 px gaps, so a header line and all five fit the 470 px view; the list is a `.scroll` container for more): a `.srow` container (carries the row border, amber when active) holds the source button and, for NAS, SPOTIFY and BLUETOOTH, a 96x64 EDIT
   button at the right edge (every source has one, YOUTUBE's holds the mode and resolution). EDIT opens `ctx.go('src', id)`: SRC / SPOTIFY SETTINGS, SRC / BLUETOOTH SETTINGS or SRC / NAS SETTINGS
   (the server list and the ADD NAS flow, `screens/nas.js`); BACK, Backspace and encoder long-press return to the SRC list. Encoder focus order: row, its EDIT, next row. SYS has six rows
   (no SPOTIFY / BLUETOOTH). Header: BACK
