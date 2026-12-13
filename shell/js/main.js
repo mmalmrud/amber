@@ -116,6 +116,7 @@ function wipe() {
   w.animate([{ transform: 'translateX(0)', opacity: 1 }, { transform: 'translateX(954px)', opacity: 1 }, { transform: 'translateX(954px)', opacity: 0 }], { duration: 280, easing: 'ease-out' });
   v.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 280, easing: 'ease-out' });
 }
+if (params.get('mock')) window.__amber = ctx;                    // the tests drive commands (and their error paths) through it
 $('kbd').addEventListener('click', () => ctx.cmd('osk.toggle').catch(ctx.fail));
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => go(b.dataset.tab, b.dataset.tab === route.tab ? null : null)));
 

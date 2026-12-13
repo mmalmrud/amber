@@ -123,11 +123,11 @@
 .dspsub .stack{gap:4px}
 .inactive{opacity:.45}
 .dis{opacity:.45}
-.cliprow{padding:0 0 0 16px}
-.cliprow .cl{display:flex;flex-direction:column;justify-content:center;min-width:0;line-height:28px;font-size:var(--fs-m)}
+.cliprow{display:flex;align-items:center;justify-content:space-between;gap:12px;height:56px;width:100%;padding:0 0 0 4px}      /* information: no border */
+.cliprow .cl{display:flex;flex-direction:column;justify-content:center;min-width:0;line-height:28px;font-size:var(--fs-m);white-space:nowrap}
 .cliprow .cl2{font-size:var(--fs-s);color:var(--d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cliprow .cl2.hot{color:var(--a)}
-.cliprow .rbtn{height:calc(100% + 4px);margin:-2px 0;min-width:130px;border:0;border-left:2px solid var(--b);font-size:var(--fs-m);flex:none}
+.cliprow .rbtn{height:56px;min-width:130px;padding:0 14px;white-space:nowrap;font-size:var(--fs-m);flex:none}
 .dsp .note{margin-top:6px;min-height:26px}
 .sheet.top{top:0;bottom:auto;border-top:0;border-bottom:2px solid var(--a)}
 .sheet .sfield{width:100%;margin-top:4px}

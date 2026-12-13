@@ -181,7 +181,7 @@ function nasPage(path, offset, st) {
     if (a1 === '64') return { title: 'Albums', next_offset: null, items: [nasMk('album', `nas:dlna:${sid}:64$1`, 'Blue Train', 'John Coltrane')] };
     return { title: 'Blue Train', next_offset: null, header: nasMk('album', `nas:dlna:${sid}:64$1`, 'Blue Train', 'John Coltrane'), items: DLNA_TRACKS(sid) };
   }
-  if (kind === 'server') return { title: srv.name, next_offset: null, items: [nasMk('folder', `nas:artists:${sid}`, 'ARTISTS', 'FROM THE LIBRARY TAGS'), nasMk('folder', `nas:albums:${sid}`, 'ALBUMS', 'FROM THE LIBRARY TAGS'), nasMk('folder', `nas:dir:${sid}:`, 'FOLDERS', 'AS THEY ARE ON THE SHARE')] };
+  if (kind === 'server') return { title: srv.name, next_offset: null, items: [nasMk('folder', `nas:artists:${sid}`, 'ARTISTS', 'FROM THE LIBRARY TAGS', { label: true }), nasMk('folder', `nas:albums:${sid}`, 'ALBUMS', 'FROM THE LIBRARY TAGS', { label: true }), nasMk('folder', `nas:dir:${sid}:`, 'FOLDERS', 'AS THEY ARE ON THE SHARE', { label: true })] };
   if (kind === 'artists') return { title: 'ARTISTS', next_offset: null, items: Object.keys(LIB).sort().map(n => nasMk('artist', `nas:artist:${sid}:${ENC(n)}`, n, '')) };
   if (kind === 'albums') return { title: 'ALBUMS', next_offset: null, items: Object.entries(LIB).flatMap(([ar, als]) => Object.keys(als).map(al => nasAlbum(sid, ar, al))) };
   if (kind === 'artist') return { title: a1, next_offset: null, header: nasMk('artist', `nas:artist:${sid}:${ENC(a1)}`, a1, ''), items: Object.keys(LIB[a1] || {}).map(al => nasAlbum(sid, a1, al)) };
@@ -211,10 +211,10 @@ function browsePage(path, offset, mockState) {
   const unav = mockState.unavailable;
   if (what === 'home') {
     const secs = [{ title: 'RECENTLY PLAYED', path: 'spotify:recent', items: [albumItem(0), playlistItem(PLAYLISTS[0], 0), albumItem(4), albumItem(1), artistItem(3), albumItem(2)] },
-      { title: 'YOUR PLAYLISTS', path: 'spotify:playlists', items: favItems(mockState.favs).length ? favItems(mockState.favs) : [{ id: 'spotify:playlists', uri: 'spotify:playlists', type: 'folder', name: 'ADD FAVOURITE PLAYLISTS', subtitle: 'CHOOSE WHICH PLAYLISTS SHOW HERE', image: null, browsable: true, playable: false }] },
+      { title: 'YOUR PLAYLISTS', path: 'spotify:playlists', items: favItems(mockState.favs).length ? favItems(mockState.favs) : [{ id: 'spotify:playlists', uri: 'spotify:playlists', type: 'folder', name: 'ADD FAVOURITE PLAYLISTS', label: true, subtitle: 'CHOOSE WHICH PLAYLISTS SHOW HERE', image: null, browsable: true, playable: false }] },
       ...(unav.includes('saved_albums') ? [] : [{ title: 'SAVED ALBUMS', path: 'spotify:saved_albums', items: ALBUMS.map((_, i) => albumItem(i)) }]),
-      { title: 'LIBRARY', items: [{ id: 'spotify:saved_tracks', uri: 'spotify:saved_tracks', type: 'folder', name: 'LIKED SONGS', subtitle: 'YOUR SAVED TRACKS', image: null, browsable: true, playable: false },
-        { id: 'spotify:artists', uri: 'spotify:artists', type: 'folder', name: 'FOLLOWED ARTISTS', subtitle: 'ARTISTS YOU FOLLOW', image: null, browsable: true, playable: false }] }];
+      { title: 'LIBRARY', items: [{ id: 'spotify:saved_tracks', uri: 'spotify:saved_tracks', type: 'folder', name: 'LIKED SONGS', label: true, subtitle: 'YOUR SAVED TRACKS', image: null, browsable: true, playable: false },
+        { id: 'spotify:artists', uri: 'spotify:artists', type: 'folder', name: 'FOLLOWED ARTISTS', label: true, subtitle: 'ARTISTS YOU FOLLOW', image: null, browsable: true, playable: false }] }];
     return { title: 'SPOTIFY', items: [], next_offset: null, sections: secs, unavailable: unav };
   }
   if (what === 'playlists') return { title: 'PLAYLISTS', items: favItems(mockState.favs), next_offset: null, view: 'tiles', add_path: 'spotify:playlists_all', unavailable: unav };

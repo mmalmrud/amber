@@ -180,8 +180,8 @@ class NasProvider:
         if s["type"] == "dlna":
             return await self._container(sid, "0", offset, title=s["name"])
         e = enc(sid)
-        items = [_folder(f"nas:artists:{e}", "ARTISTS", "FROM THE LIBRARY TAGS"), _folder(f"nas:albums:{e}", "ALBUMS", "FROM THE LIBRARY TAGS"),
-                 _folder(f"nas:dir:{e}:", "FOLDERS", "AS THEY ARE ON THE SHARE")]
+        items = [_folder(f"nas:artists:{e}", "ARTISTS", "FROM THE LIBRARY TAGS", label=True), _folder(f"nas:albums:{e}", "ALBUMS", "FROM THE LIBRARY TAGS", label=True),
+                 _folder(f"nas:dir:{e}:", "FOLDERS", "AS THEY ARE ON THE SHARE", label=True)]
         return make_page(s["name"], items, None, sections=None, note=("SCANNING THE LIBRARY..." if self.nas.scanning else None))
 
     async def _artists(self, sid: str, offset: int) -> dict:

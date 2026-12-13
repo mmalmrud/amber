@@ -880,8 +880,8 @@ and the maximum settings (`tests/backend/test_dsp_apply.py`).
 `state.dsp.clip = {count, last_at}`: samples CamillaDSP reports clipped (`status.clipped_samples`, polled with the other DSP status) summed since the
 backend started or the last `dsp.clip_reset`; `last_at` is the epoch second of the poll that saw the last new ones (`null` = none). A
 counter that goes backwards (CamillaDSP restarted) is taken as a fresh count. `state.dsp.clipped` (bool, 3 s hold) stays for the header
-`CLIP` chip. `dsp.clip_reset` zeroes both ours and CamillaDSP's counter. The DSP screen shows `HEADROOM x dB` and `CLIP: NONE` /
-`CLIP: n · LAST 5S AGO` with a RESET button.
+`CLIP` chip. `dsp.clip_reset` zeroes both ours and CamillaDSP's counter. The DSP screen shows `HEADROOM x dB · AUTO` (information: no border, no focus stop, the note line under the screen says it is lowered automatically so EQ boosts do not clip) and `CLIP: NONE` /
+`CLIP: n · LAST 5S AGO` with a RESET CLIP button.
 
 ### Presets
 
@@ -1248,6 +1248,13 @@ the search source toggle's NAS button is disabled; `play_uri` refuses `nas:` pat
   `tr(text)`: exact entry, then a case-insensitive one, then entries with `{placeholders}` matched as patterns (`{name} CONNECTED`). `errText(e)` is "ERR " + `tr(message)`
   (what the screens show for a refused command). A `notice` that has a variable part also sends `key` + `params` (`Controller.notice(text, key, **params)`) and the shell
   prefers `t(key, params)`. A backend message without an entry is shown in English.
+- **Command errors.** `CommandError(key, **params)` (`controller.py`): `key` is the English template (`"unknown preset {name}"`), `str()` the filled text. The error reply
+  carries `error` (filled English) and, when there are params, `key` + `params`; `link.js` puts them on the rejected `Error`, and `errMsg(e)` / `errText(e)` translate with
+  `t(key, params)` (else `tr(message)`; `"<name>: <reason>"` settings errors translate the reason). Every CommandError template has a Swedish entry (test).
+- **Browse tree.** Fixed rows the backend makes (`make_folder`, the NAS ARTISTS / ALBUMS / FOLDERS rows) carry `label: true`: the shell translates their name and subtitle
+  (and the subtitle of a NAS server row, `SAMBA · OFFLINE`); music, artist and folder names are never translated.
+- **DSP presets.** The built-in names (FLAT, WARM, BRIGHT, VOCAL, LOUDNESS) are shown translated (LINJÄR, VARM, LJUS, RÖST, LOUDNESS) and stored unchanged; saved presets are shown as typed.
+- **Missing entries.** In Swedish `i18n.misses` records every `t()` / `tr()` text without an entry; the tests walk the screens and fail on any.
 - **Live switching.** `fx.applySettings()` (called on every `settings` push) calls `setLang()`; a change refreshes the tabs and the chips of `index.html` (`applyStatic()`)
   and fires the `onLang` listeners (`main.js` re-renders the current screen, the top bar and the engine chip). The language is also kept in `localStorage`
   (`amber.lang`) so a reload shows the right language before the settings arrive. Schema labels, value labels and enum values go through `t()` in `dom.js` / `controls.js`

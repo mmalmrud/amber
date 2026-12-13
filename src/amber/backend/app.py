@@ -188,6 +188,8 @@ async def _handle_message(ctrl: Controller, client: Client, text: str) -> None:
         reply = {"type": "reply", "id": mid, "ok": True, "result": result}
     except CommandError as e:
         reply = {"type": "reply", "id": mid, "ok": False, "error": str(e)}
+        if e.params:
+            reply.update(key=e.key, params=e.params)       # the English template and its values, so the shell can translate
     except Exception as e:                       # a bug must not kill the socket
         log.exception("command %s failed", cmd)
         reply = {"type": "reply", "id": mid, "ok": False, "error": f"internal error: {e}"}

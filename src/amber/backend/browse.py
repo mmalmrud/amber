@@ -52,7 +52,7 @@ def make_item(c: dict) -> dict | None:
 def make_folder(path: str, name: str, subtitle: str = "") -> dict:
     """A synthetic browsable row (library shortcuts on the home page)."""
     return {"id": path, "uri": path, "type": "folder", "name": name, "subtitle": subtitle, "image": None,
-            "duration_ms": None, "browsable": True, "playable": False}
+            "duration_ms": None, "browsable": True, "playable": False, "label": True}      # label: name and subtitle are panel text (the shell translates them)
 
 
 def make_items(cs: list[dict] | None) -> list[dict]:
