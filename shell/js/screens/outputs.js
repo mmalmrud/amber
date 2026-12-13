@@ -125,11 +125,11 @@ export function createOutputs(ctx, route) {
     if (outs.length) parts.push(outs.map(outName).join(' + '));
     const bad = d.bridge && d.bridge.state === 'error';
     if (bad) parts.push(t('BRIDGE ERROR') + (d.bridge.reason ? ' · ' + up(tr(d.bridge.reason)) : ''));
-    const st = devStatus(d), item = { kind: 'press' };
+    const st = devStatus(d), item = { kind: 'press' };      // the status is a chip, not a switch: tapping anywhere on the row opens the device page
     const go = () => { listKeep = { scroll: scrollOf().scrollTop, idx: items.indexOf(item) }; ctx.go('sys', 'dev:' + d.id); };
     const el = h('button', { class: 'dvrow' + (d.connected ? '' : ' missing'), 'data-dev': d.id, onclick: go },
       h('div', { class: 'oinfo' }, h('div', { class: 'nm' }, up(d.name)), h('div', { class: 'sub d' + (bad ? ' bad' : '') }, parts.join(' · '))),
-      h('span', { class: 'st chip' + (st === 'ACTIVE' ? ' on' : ''), 'data-st': st }, st === 'ACTIVE' ? t('ON') : t(st)),   // a state chip, not a switch: the row taps through to the device page h('span', { class: 'chev' }, '>'));
+      h('span', { class: 'st chip' + (st === 'ACTIVE' ? ' on' : ''), 'data-st': st }, st === 'ACTIVE' ? t('ON') : t(st)), h('span', { class: 'chev' }, '>'));
     item.el = el; item.activate = go; items.push(item);
     return el;
   }

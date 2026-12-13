@@ -30,7 +30,10 @@ function eqBands(items, ui) {
 
 // Presets come from the dsp.presets definitions (built-ins first, then the saved ones); 'custom' is shown when the bands were edited by hand.
 const NAME_MAX = 16, NAME_OK = /^[A-Z0-9][A-Z0-9 .+_-]*$/;                  // same rules as settings.normalize_preset_name
-const normName = v => String(v).trim().replace(/ +/g, ' ').toUpperCase();
+// The generated name "CUSTOM n" is stored as is but shown with the translated prefix (EGET n in Swedish); typing it back maps it to the stored form.
+const dispName = n => String(n).toUpperCase().replace(/^CUSTOM(?= \d+$)/, () => t('CUSTOM'));
+const storeName = v => { const w = t('CUSTOM'); return w !== 'CUSTOM' && v.startsWith(w + ' ') && /^\d+$/.test(v.slice(w.length + 1)) ? 'CUSTOM' + v.slice(w.length) : v; };
+const normName = v => storeName(String(v).trim().replace(/ +/g, ' ').toUpperCase());
 const ago = tm => { const s = Math.max(0, Math.floor(Date.now() / 1000 - tm)); return s < 60 ? s + t('S') : s < 3600 ? Math.floor(s / 60) + t('M') : Math.floor(s / 3600) + t('H'); };
 const fail = ctx => e => ctx.note(errText(e));
 
@@ -40,7 +43,7 @@ function presetRow(ctx, items) {
   const cur = store.state.dsp.preset, list = Object.keys(store.get('dsp.presets') || {}).filter(n => n !== 'custom');
   const pick = name => ctx.cmd('dsp.preset', { name }).catch(fail(ctx));
   const go = d => { const i = list.indexOf(store.state.dsp.preset); pick(list[(i + d + list.length) % list.length]); };
-  const chips = list.map(n => h('button', { class: 'chip' + (n === cur ? ' on' : ''), 'data-preset': n, onclick: () => pick(n) }, String(n).toUpperCase()));
+  const chips = list.map(n => h('button', { class: 'chip' + (n === cur ? ' on' : ''), 'data-preset': n, onclick: () => pick(n) }, dispName(n)));
   if (!list.includes(cur)) chips.push(h('button', { class: 'chip on custom', 'data-preset': 'custom', 'aria-label': 'edited by hand' }, t('CUSTOM') + '*'));
   const row = h('div', { class: 'chips', 'data-row': 'preset', 'aria-label': 'preset' }, chips);
   items.push({ el: row, kind: 'edit', step: go });
@@ -160,7 +163,7 @@ export function createDsp(ctx, route, ui) {
     if (sheet) return;
     const d = store.state.dsp, mine = d.user_presets || [], all = Object.keys(store.get('dsp.presets') || {});
     let n = 1; while (all.includes('CUSTOM ' + n)) n++;
-    const input = h('input', { class: 'sfield upper', type: 'text', maxlength: NAME_MAX, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-label': 'preset name', value: mine.includes(d.preset) ? d.preset : 'CUSTOM ' + n });
+    const input = h('input', { class: 'sfield upper', type: 'text', maxlength: NAME_MAX, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-label': 'preset name', value: dispName(mine.includes(d.preset) ? d.preset : 'CUSTOM ' + n) });
     const msg = h('div', { class: 'note smsg' }, '');
     const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'confirm-save' }, t('SAVE')), cancel = h('button', { class: 'btn big sbtn', onclick: close }, t('CANCEL'));
     const problem = () => {

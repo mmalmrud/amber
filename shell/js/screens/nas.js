@@ -174,6 +174,11 @@ export function createNas(ctx, route) {
   function detailsView(items) {
     const f = flow, discovered = f.type === 'dlna' && f.d.udn;
     const stack = [head(items, `${t('SRC / NAS')} / ${NAME[f.type]}`)];
+    // TEST / SAVE sit ABOVE the fields (right under the header): the on-screen keyboard covers the bottom of the screen, so they are never cut off while typing.
+    const test = () => testIt(), save = () => saveIt();
+    testBtn = h('button', { class: 'btn big sbtn', 'data-act': 'test', onclick: test }, t('TEST'));
+    okBtn = h('button', { class: 'btn big sbtn btok', 'data-act': 'save', onclick: save }, t('SAVE'));
+    items.push({ el: testBtn, kind: 'press', activate: test }, { el: okBtn, kind: 'press', activate: save });
     const rows = [];
     rows.push(fieldRow(items, 'name', t('NAME'), { hint: t('OPTIONAL'), max: 32, upper: true }));
     if (f.type === 'dlna') {
@@ -186,14 +191,10 @@ export function createNas(ctx, route) {
         rows.push(fieldRow(items, 'password', t('PASSWORD'), { password: true, max: 128 }));
       } else rows.push(fieldRow(items, 'path', t('EXPORT'), { hint: '/export/music', pick: true, max: 200 }));
     }
-    const test = () => testIt(), save = () => saveIt();
-    testBtn = h('button', { class: 'btn big sbtn', 'data-act': 'test', onclick: test }, t('TEST'));
-    okBtn = h('button', { class: 'btn big sbtn btok', 'data-act': 'save', onclick: save }, t('SAVE'));
-    items.push({ el: testBtn, kind: 'press', activate: test }, { el: okBtn, kind: 'press', activate: save });
     const msg = h('div', { class: 'note smsg' + (f.bad ? ' bad' : ''), 'data-row': 'msg' }, f.busy ? t('WORKING...') : f.msg);
     const note = f.type === 'smb' ? t('THE PASSWORD IS KEPT ON THIS DEVICE ONLY (A FILE ONLY THIS USER CAN READ) · A DEDICATED READ-ONLY ACCOUNT IS BEST')
       : f.type === 'nfs' ? t('THE SERVER MUST EXPORT THE FOLDER TO THIS DEVICE · IT IS MOUNTED READ ONLY') : discovered ? `${up(f.d.host)} · ${up(f.d.udn).slice(0, 40)}` : t('THE DEVICE DESCRIPTION URL OF THE MEDIA SERVER (SEE ITS ADMIN PAGE)');
-    const view = h('div', { class: 'outs osub nasv scroll' }, ...stack, h('div', { class: 'stack' }, rows), msg, h('div', { class: 'sgrid' }, testBtn, okBtn), h('div', { class: 'note' }, note));
+    const view = h('div', { class: 'outs osub nasv scroll' }, ...stack, h('div', { class: 'sgrid nasact' }, testBtn, okBtn), msg, h('div', { class: 'stack' }, rows), h('div', { class: 'note' }, note));
     syncButtons();
     return view;
   }
