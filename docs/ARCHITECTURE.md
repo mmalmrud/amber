@@ -966,7 +966,7 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   uses the MPD queue. There is no mixed queue. The action sheet only offers what the source supports (`CAPS` in
   `shell/js/screens/browse.js`): Spotify has PLAY NOW, PLAY NEXT, ADD TO QUEUE, PLAY FROM HERE (tracks inside an album/playlist) and,
   for albums/playlists/artists, SHUFFLE. Remove and reorder do not exist for Spotify (no API) and are hidden; NAS sets `edit: true`.
-- **Shell.** `SRC > SPOTIFY` selects the source and opens `spotify:home`; the NAS row is greyed ("NAS NOT CONFIGURED") until a server is configured, then it opens the NAS browser (`nas:home`).
+- **Shell.** `SRC > SPOTIFY` selects the source and opens `spotify:home`; the NAS row is greyed ("NAS NOT CONFIGURED") until a server is configured and a tap on it opens the ADD NAS wizard directly; once a server exists it opens the NAS browser (`nas:home`).
   SRC rows (80 px with 8 px gaps, so all five fit the 470 px view; the list is a `.scroll` container for more): a `.srow` container (carries the row border, amber when active) holds the source button and, for NAS, SPOTIFY and BLUETOOTH, a 96x64 EDIT
   button at the right edge (every source has one, YOUTUBE's holds the mode and resolution). EDIT opens `ctx.go('src', id)`: SRC / SPOTIFY SETTINGS, SRC / BLUETOOTH SETTINGS or SRC / NAS SETTINGS
   (the server list and the ADD NAS flow, `screens/nas.js`); BACK, Backspace and encoder long-press return to the SRC list. Encoder focus order: row, its EDIT, next row. SYS has six rows

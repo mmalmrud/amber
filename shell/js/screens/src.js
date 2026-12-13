@@ -42,7 +42,7 @@ export function createSrc(ctx, route) {
         const bt = store.state?.bluetooth;
         const sub = usb ? usbSummary(store.state) : id === 'youtube' && store.state?.youtube?.available === false ? t('YT-DLP / MPV MISSING') : id === 'spotify' && hint ? hint : id === 'bluetooth' ? (!bt?.available ? t('NOT AVAILABLE') : btConnected(store.state) ? t('CONNECTED: {name}', { name: String(btConnected(store.state).name).toUpperCase() }) : bt.pairing?.active ? t('PAIRING...') : sub0) : id === 'youtube' || id === 'usb' ? t(sub0) : sub0;
         const pick = () => {
-          if (nasOff) return ctx.note(t('NAS NOT CONFIGURED · TAP EDIT TO ADD A SERVER'));
+          if (nasOff) return nasScreen.add();                       // NAS not configured: the tap opens the ADD NAS wizard
           if (usbOff) return ctx.note(NO_INPUTS);
           if (usb) return ctx.go('src', 'usb');                       // USB: pick the input in the list (it selects the source when played)
           ctx.cmd('source.select', { source: id }).catch(e => (ctx.fail || (() => {}))(e));
