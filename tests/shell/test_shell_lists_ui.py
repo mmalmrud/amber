@@ -181,3 +181,14 @@ def test_one_header_everywhere(page):
     assert len({tuple(v) for v in seen.values()}) == 1, seen
     assert seen["bt"][2:] == [124, 64]
     assert page.evaluate("getComputedStyle(document.querySelector('.crumb')).fontSize") == "28px"
+
+
+def test_header_buttons_are_encoder_stops_and_the_cursor_starts_on_the_first_row(page):
+    enter_spotify(page)
+    page.wait_for_function("window.amberMock.grabbed()")
+    page.keyboard.press("ArrowDown")                                       # first turn reveals the cursor: on the first row, not on BACK
+    page.wait_for_function("document.querySelector('.brow.focus')")
+    page.keyboard.press("ArrowUp")
+    page.wait_for_function("document.querySelector('.bhead .btn.focus')?.textContent === 'SEARCH'")
+    page.keyboard.press("ArrowUp")
+    page.wait_for_function("document.querySelector('.bk.focus')")

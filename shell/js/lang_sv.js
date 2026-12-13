@@ -227,20 +227,20 @@ export const SV = {
   'Crossover slope': 'Filterbranthet', 'Sub level': 'Subnivå', 'Sub delay': 'Subfördröjning', 'Sub polarity inverted': 'Sub inverterad',
   'High-pass mains at the crossover': 'Högpassa huvudhögtalarna vid delningen', 'Room correction': 'Rumskorrigering', 'Target': 'Målkurva',
   'FLAT': 'LINJÄR', 'WARM (+2 DB BASS)': 'VARM (+2 DB BAS)', 'FULL BASS (+4 DB)': 'FULL BAS (+4 DB)', 'Max boost': 'Max höjning', 'Low limit': 'Nedre gräns', 'High limit': 'Övre gräns',
-  'Positions': 'Platser', 'Sweep level': 'Sweep-nivå', 
+  'Positions': 'Platser', 'Sweep level': 'Sweep-nivå',
   'Preset': 'Förval', 'Parametric EQ (5 bands)': 'Parametrisk EQ (5 band)',
   'Bass shelf': 'Basfilter', 'Treble shelf': 'Diskantfilter', 'Balance (+ = right)': 'Balans (+ = höger)', 'Meter reference': 'Mätarreferens', 'Meter feed tap': 'Mätarmatning',
   'PRE': 'FÖRE', 'POST': 'EFTER', 'Sample rate': 'Samplingsfrekvens', 'FAST': 'SNABB', 'BALANCED': 'BALANSERAD',
   'HIGH': 'HÖG', 'Dither': 'Dither', 'TPDF': 'TPDF', 'SHAPED': 'FORMAD', 'Output bit depth': 'Bitdjup ut', 'Final limiter': 'Slutbegränsare', 'Limiter ceiling': 'Begränsartak',
-  'Max volume': 'Max volym', 'Start volume': 'Startvolym', 'Encoder step': 'Rattens steg', 'Headphone volume cap': 'Hörlursvolym, tak', 
+  'Max volume': 'Max volym', 'Start volume': 'Startvolym', 'Encoder step': 'Rattens steg', 'Headphone volume cap': 'Hörlursvolym, tak',
   'Language / Språk': 'Språk / Language', 'ENGLISH': 'ENGLISH', 'SVENSKA': 'SVENSKA', 'Brightness': 'Ljusstyrka', 'Glow': 'Glöd', 'LOW': 'LÅG', 'MEDIUM': 'MEDEL', 'Scanlines': 'Rasterlinjer',
   'Motion': 'Rörelse', 'FULL': 'FULL', 'REDUCED': 'REDUCERAD', 'Cover art': 'Omslagsbild', 'AMBER DITHER': 'BÄRNSTEN, DITHER', 'AMBER DUOTONE': 'BÄRNSTEN, TVÅTON', 'FULL COLOUR': 'FULLFÄRG',
-  'Dim after': 'Dämpa efter', 'Dim level': 'Dämpningsnivå', 'Blank screen': 'Släckt skärm', 'DIM': 'DÄMPA', 'Screen off after': 'Skärm av efter', 
+  'Dim after': 'Dämpa efter', 'Dim level': 'Dämpningsnivå', 'Blank screen': 'Släckt skärm', 'DIM': 'DÄMPA', 'Screen off after': 'Skärm av efter',
   'Main speakers output': 'Huvudhögtalarutgång', 'Subwoofer output': 'Subwooferutgång', 'Headphones output': 'Hörlursutgång', 'Extra speaker outputs': 'Extra högtalarutgångar',
   'Pairing window': 'Parningsfönster',
-  
-  'YouTube default mode': 'YouTube-standardläge', 
-  'Automatic updates': 'Automatiska uppdateringar', 
+
+  'YouTube default mode': 'YouTube-standardläge',
+  'Automatic updates': 'Automatiska uppdateringar',
 
   // ---- ui-chrome: short setting labels with their explanation as a note (config/schema.json label / note), the high-contrast setting
   'Resampler': 'Omsamplare', 'Only used if the rates differ': 'Används bara om frekvenserna skiljer', 'Standby after': 'Standby efter',

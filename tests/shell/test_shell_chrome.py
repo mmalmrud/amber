@@ -337,8 +337,11 @@ def test_back_is_in_the_ring_on_sys_sub_screens(page):
     for i in (1, 3, 4, 5, 6):
         tab(page, "sys")
         page.locator(".sysmenu .row").nth(i).click()
+        page.wait_for_selector("#view .subhead")                  # the sub-screen is built before the push (no race with the render)
         page.wait_for_timeout(350)
         knob(page, "encoder_push")
+        page.wait_for_selector("#view .focus")
         assert "BACK" in page.locator("#view .focus").inner_text(), i
         knob(page, "encoder", delta=1)
+        page.wait_for_selector("#view .focus")
         assert page.locator("#view .focus").count() == 1

@@ -31,13 +31,13 @@ function revSet(path, on) {
 const covers = new Map();                                   // "url|g" -> dithered canvas (so re-rendered lists do not reload)
 
 export function createBrowse(ctx) {
-  let stack = [], serial = 0, cur = null, focusItems = [], root = null, list = null, crumbEl = null, input = null, revBtn = null, sheet = null, obs = null, more = null;
+  let stack = [], serial = 0, cur = null, focusItems = [], root = null, list = null, crumbEl = null, input = null, revBtn = null, headEls = [], headN = 0, sheet = null, obs = null, more = null;
   let searchTimer = 0, searchToken = 0;
   const api = { build, update, sig, back, openRoot, open, search, sheetOpen: () => !!sheet, get stack() { return stack; } };
   ctx.browse = api;
 
   const frame = o => ({ id: String(++serial), items: [], sections: null, header: null, next: null, loading: false, error: null, signin: false,
-    loaded: false, scroll: 0, idx: 0, ...o });
+    loaded: false, scroll: 0, idx: null, ...o });
   const signedIn = () => store.state?.spotify?.signed_in;
   const say = msg => ctx.note(msg);
   const fail = e => (ctx.fail ? ctx.fail(e) : say(errText(e)));
@@ -101,6 +101,7 @@ export function createBrowse(ctx) {
       });
       head = subhead(ctx, [], '', () => api.back(false), input, h('div', { class: 'stoggle' }, tog));
       head.querySelector('.crumb').remove();
+      headEls = [head.querySelector('.bk'), ...head.querySelectorAll('.stog')];
       if (!cur.q && !cur.recentLoaded) loadRecent();
       if (!cur.q && !cur.autofocused) { cur.autofocused = true; setTimeout(() => input?.isConnected && input.focus(), 60); }
     } else {
@@ -108,6 +109,7 @@ export function createBrowse(ctx) {
       head = subhead(ctx, [], crumbText(), () => api.back(false), revBtn,
         h('button', { class: 'btn big', onclick: () => api.search(srcOf(cur.path)) }, t('SEARCH')));
       crumbEl = head.querySelector('.crumb');
+      headEls = [head.querySelector('.bk'), revBtn, head.lastElementChild];
     }
     root = h('div', { class: 'br' }, head, list);
     if (cur?.kind === 'page' && !cur.loaded && !cur.loading) load(cur);
@@ -116,7 +118,7 @@ export function createBrowse(ctx) {
     // Restore scroll and cursor once the router has attached this view and called focus.set(). A microtask runs right after that, before any
     // input event; a requestAnimationFrame here could fire after the first encoder turns and snap the cursor back (flaky encoder test).
     const f0 = cur;
-    queueMicrotask(() => { if (cur === f0 && list.isConnected) { list.scrollTop = f0.scroll; focus.setIndex(f0.idx); } });
+    queueMicrotask(() => { if (cur === f0 && list.isConnected) { list.scrollTop = f0.scroll; focus.setIndex(f0.idx ?? headN); } });
     return root;
   }
   function head2() {                                           // search source toggle changed: repaint it
@@ -149,9 +151,9 @@ export function createBrowse(ctx) {
   // so the remaining pages are loaded first (up to MAX_REVERSE rows) and the list shows LOADING... meanwhile.
   function toggleRev(f) {
     f.rev = !f.rev; revSet(f.path, f.rev);
-    if (list) { list.scrollTop = 0; f.scroll = 0; f.idx = 0; }
+    if (list) { list.scrollTop = 0; f.scroll = 0; f.idx = null; }
     if (f.rev && f.next != null && !f.loading && !f.error) load(f, true);
-    renderBody(); if (list) focus.setIndex(0);
+    renderBody(); if (list) focus.setIndex(headN);
   }
   const reversible = f => f.kind === 'page' && !f.sections && !f.signin && f.items.length > 1;
 
@@ -326,18 +328,21 @@ export function createBrowse(ctx) {
 
   function renderBody(initial, top) {
     if (!cur || !list || (!initial && !list.isConnected)) return;          // a late response for a screen we have left
-    const f = cur, keep = top ? 0 : list.scrollTop, keepIdx = top ? 0 : focus.index();       // `top`: new content (a new search) starts at the top
+    const f = cur, keep = top ? 0 : list.scrollTop, keepIdx = top ? null : focus.index();       // `top`: new content (a new search) starts at the top
     obs?.disconnect(); more?.disconnect();
     obs = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { obs.unobserve(e.target); paintCover(e.target); } }), { root: list, rootMargin: '240px' });
     more = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && f === cur && !f.loading && f.next != null && !f.error) load(f, true); }, { root: list, rootMargin: '320px' });
     focusItems.length = 0;
+    if (revBtn) revBtn.hidden = !reversible(f);
+    for (const el of headEls) if (el && !el.hidden) focusItems.push({ el, kind: 'press', activate: () => el.click() });
+    headN = focusItems.length;      // the header buttons, in reading order, before the rows
     const kids = [];
     if (f.kind === 'search') searchBody(f, kids); else pageBody(f, kids);
     list.replaceChildren(...kids);
     list.scrollTop = keep;
     if (revBtn) { revBtn.hidden = !reversible(f); revBtn.classList.toggle('on', !!f.rev); }
     if (sheet) return;                                        // the action sheet owns the encoder until it closes (closeSheet restores)
-    focus.set(focusItems); focus.setIndex(keepIdx); ctx.syncInput?.();
+    focus.set(focusItems); focus.setIndex(keepIdx ?? headN); ctx.syncInput?.();
   }
 
   function pageBody(f, kids) {
