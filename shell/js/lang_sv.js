@@ -341,6 +341,8 @@ export const SV = {
   'seconds must be {lo}..{hi}': 'SEKUNDER MÅSTE VARA {lo}..{hi}',
   'seek is not available for Bluetooth': 'SPOLNING FINNS INTE FÖR BLUETOOTH',
   'seek is only available for Spotify': 'SPOLNING FINNS BARA FÖR SPOTIFY',
+  'seek is only available for Spotify, YouTube and NAS': 'SPOLNING FINNS BARA FÖR SPOTIFY, YOUTUBE OCH NAS',
+  'Spotify is connecting: try again in a moment': 'SPOTIFY ANSLUTER: FÖRSÖK IGEN OM EN STUND',
   'shuffle must be true or false': 'SLUMPA MÅSTE VARA SANT ELLER FALSKT',
   'source must be one of {list}': 'KÄLLAN MÅSTE VARA EN AV {list}',
   'system.poweroff needs confirm:true': 'AVSTÄNGNING MÅSTE BEKRÄFTAS',
