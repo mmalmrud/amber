@@ -161,12 +161,16 @@ export function createQueue(ctx) {
     if (caps.move && it.index > 0) a.push({ label: t('MOVE UP'), cmd: 'queue.move', args: { from: it.index, to: it.index - 1 } });
     if (caps.move && it.index < last) a.push({ label: t('MOVE DOWN'), cmd: 'queue.move', args: { from: it.index, to: it.index + 1 } });
     if (caps.remove) a.push({ label: t('REMOVE'), cmd: 'queue.remove', args: { id: it.id, index: it.index } });
+    for (const x of a) x.title = it.name;
     return a;
   }
   async function run(act) {
     closeSheet();
     try {
       await ctx.cmd(act.cmd, { source: source(), ...act.args });
+      if (act.cmd === 'queue.jump') ctx.toast(t('PLAYING {name}', { name: String(act.title || '').toUpperCase() }));
+      else if (act.cmd === 'queue.remove') ctx.toast(t('REMOVED FROM QUEUE'));
+      else if (act.cmd === 'queue.clear') ctx.toast(t('QUEUE CLEARED'));
       if (act.go) ctx.go('now');
     } catch (e) { fail(e); }
   }

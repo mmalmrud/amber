@@ -265,6 +265,7 @@ export function createBrowse(ctx) {
     try {
       await ctx.cmd('browse.favourite', { uri: item.uri, on, ...favMeta(item) });
       favChanged();
+      ctx.toast(on ? t('ADDED TO FAVOURITES') : t('REMOVED FROM FAVOURITES'));
       return true;
     } catch (e) { fail(e); return false; }
   }
@@ -381,7 +382,7 @@ export function createBrowse(ctx) {
 
   function detail(f) {
     const hd = f.header, canPlay = CAPS[srcOf(hd.uri)]?.ready;
-    const play = shuffle => () => runAction({ args: { uri: hd.uri, action: 'now', shuffle }, go: true });
+    const play = shuffle => () => runAction({ args: { uri: hd.uri, action: 'now', shuffle }, go: true }, hd);
     const pb = h('button', { class: 'btn big on', onclick: play(false) }, t('PLAY')), sb = h('button', { class: 'btn big', onclick: play(true) }, t('SHUFFLE'));
     const fav = hd.type === 'playlist' && typeof hd.favourite === 'boolean';
     const toggle = async () => { const on = !hd.favourite; if (await setFav(hd, on)) { hd.favourite = on; if (f === cur) renderBody(); } };
@@ -451,7 +452,7 @@ export function createBrowse(ctx) {
     say(t('SIGN IN AGAIN (NEW PERMISSION)'));
     if (cur) { cur.reauth = true; if (!sheet) renderBody(); }
   }
-  async function runAction(act) {
+  async function runAction(act, item) {
     closeSheet();
     if (act.fav) { if (await setFav(act.fav, false) && cur) load(cur); return; }
     try {
@@ -460,10 +461,11 @@ export function createBrowse(ctx) {
       if (a === 'next' || a === 'queue') {
         if (r.needs_reauth) needReauth();
         // several tracks are added in the background (the backend reply is immediate; it sends QUEUED n OF m and ADDED n TRACKS notices)
-        ctx.note(r.duplicate ? t('ALREADY ADDING THESE TRACKS') : r.capped ? t('ADDING FIRST {n} TRACKS ONLY', { n: r.added }) : r.added > 1 ? t('ADDING {n} TRACKS TO QUEUE', { n: r.added }) : a === 'next' ? t('PLAYING NEXT') : t('ADDED TO QUEUE'));
+        ctx.toast(r.duplicate ? t('ALREADY ADDING THESE TRACKS') : r.capped ? t('ADDING FIRST {n} TRACKS ONLY', { n: r.added }) : r.added > 1 ? t('ADDING {n} TRACKS TO QUEUE', { n: r.added }) : a === 'next' ? t('PLAYING NEXT') : t('ADDED TO QUEUE'));
       } else {
         if (r.needs_reauth) needReauth();
         if (r.mode === 'alone' && a === 'from_here') say(t('PLAYING THE TRACK ALONE'));
+        ctx.toast(t('PLAYING {name}', { name: String(item?.name || '').toUpperCase() }));
         if (act.go) { cur.idx = focus.index(); ctx.go('now'); }
       }
     } catch (e) { fail(e); }
@@ -476,8 +478,8 @@ export function createBrowse(ctx) {
     const items = [], close = () => closeSheet();
     const x = h('button', { class: 'btn sx', 'aria-label': 'close', onclick: close }, 'X');
     const btns = acts.map(a => {
-      const b = h('button', { class: 'btn big sbtn', onclick: () => runAction(a) }, a.label);
-      items.push({ el: b, kind: 'press', activate: () => runAction(a) });
+      const b = h('button', { class: 'btn big sbtn', onclick: () => runAction(a, item) }, a.label);
+      items.push({ el: b, kind: 'press', activate: () => runAction(a, item) });
       return b;
     });
     items.push({ el: x, kind: 'press', activate: close });

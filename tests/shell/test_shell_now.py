@@ -77,7 +77,7 @@ def box(pg, sel):
 def test_hero_text_sizes_and_fit(open_now):
     pg = open_now()
     fs = lambda sel: float(pg.evaluate("s => parseFloat(getComputedStyle(document.querySelector(s)).fontSize)", sel))
-    assert (fs(".now .title"), fs(".now .artist"), fs(".now .album"), fs(".volbox")) == (72, 44, 30, 40)
+    assert (fs(".now .title"), fs(".now .artist"), fs(".now .album"), fs(".volbox")) == (72, 44, 32, 44)
     set_track(pg, "A VERY LONG TITLE THAT SCROLLS ACROSS THE WHOLE INFO COLUMN FOR SURE", "AN EQUALLY LONG ARTIST NAME THAT MUST BE ELLIPSIZED NOT SCROLLED", "AN ALBUM NAME " * 5)
     pg.wait_for_function("document.querySelector('.now .title').classList.contains('go')", timeout=8000)      # only the title scrolls
     for sel in (".artist", ".album"):

@@ -43,7 +43,7 @@ export function createUpdate(ctx, route) {
     const ok = () => { run(); ctx.go('sys', 'update'); };
     const b1 = h('button', { class: 'btn big', 'data-act': 'cancel', onclick: cancel }, t('CANCEL')), b2 = h('button', { class: 'btn big on', 'data-act': 'confirm', onclick: ok }, label);
     items.push({ el: b1, kind: 'press', activate: cancel }, { el: b2, kind: 'press', activate: ok });
-    return h('div', { class: 'confirm' }, h('div', { class: 'box' }, h('div', {}, title), h('div', { class: 'd', style: 'font-size:26px' }, text), h('div', { class: 'seg' }, b1, b2)));
+    return h('div', { class: 'confirm' }, h('div', { class: 'box' }, h('div', {}, title), h('div', { class: 'd', style: 'font-size:var(--fs-m)' }, text), h('div', { class: 'seg' }, b1, b2)));
   }
 
   function build(items) {
