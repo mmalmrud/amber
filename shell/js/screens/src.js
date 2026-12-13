@@ -8,6 +8,7 @@ import { createNas, nasSummary, nasServers } from './nas.js';
 import { usbList, usbSettings, usbSummary, usbSig, usbInputs, NO_INPUTS } from './usb.js';
 import { CAPS } from './browse.js';
 import { t, tr, N_ } from '../i18n.js';
+import { createStrip, stripSig } from './strip.js';
 
 const SOURCES = [
   ['nas', N_('NAS LIBRARY'), 'MPD'], ['spotify', 'SPOTIFY', N_('READY')],
@@ -50,7 +51,7 @@ export function createSrc(ctx, route) {
     leave: () => nasScreen.leave(),
     sheetOpen: () => nasScreen.sheetOpen(),
     // the settings sub-screens re-render live: they depend on the settings values, the Spotify account/engine, the services and Bluetooth
-    sig: () => JSON.stringify([route.sub, store.state?.now.source, spotifyHint(store.state), store.state?.bluetooth?.available, store.state?.youtube?.available, store.state?.bluetooth?.pairing?.active, btConnected(store.state)?.name,
+    sig: () => JSON.stringify([stripSig(), route.sub, store.state?.now.source, spotifyHint(store.state), store.state?.bluetooth?.available, store.state?.youtube?.available, store.state?.bluetooth?.pairing?.active, btConnected(store.state)?.name,
       route.sub && !isNas() ? [store.settings?.values, store.state?.spotify, store.state?.services, store.state?.bluetooth, store.state?.youtube] : null, store.state?.nas?.servers?.length, isNas() ? nasScreen.sig() : null, nasSummary(store.state), route.sub && route.sub.startsWith('usb') ? store.settings?.values?.usb : null, usbSig(store.state)]),
     build(items) {
       if (isNas()) return nasScreen.build(items);
@@ -60,8 +61,7 @@ export function createSrc(ctx, route) {
       const go = () => (searchSrc ? ctx.browse.openSearch(searchSrc) : ctx.note(t('NOTHING TO SEARCH: SET UP A SOURCE FIRST')));
       const sb = h('button', { class: 'btn big srch', onclick: go }, t('SEARCH'));
       items.push({ el: sb, kind: 'press', activate: go });
-      // F28 (ui-home) mounts its recents/favourites tile strip here: `.sstrip`, between the header and the rows.
-      return h('div', { class: 'src stack scroll' }, h('div', { class: 'shead' }, sb, h('span', { class: 'd' }, searchSrc ? t('IN {name}', { name: CAPS[searchSrc].name }) : '')), SOURCES.map(([id, name, sub0]) => {
+      return h('div', { class: 'src stack scroll' }, h('div', { class: 'shead' }, sb, h('span', { class: 'd' }, searchSrc ? t('IN {name}', { name: CAPS[searchSrc].name }) : '')), createStrip(ctx, items), SOURCES.map(([id, name, sub0]) => {
         const nas = id === 'nas', nasOff = nas && !nasServers(store.state).length;      // NAS: enabled once a server is configured (EDIT adds one)
         const usb = id === 'usb', usbOff = usb && !usbInputs(store.state).length;        // USB: greyed while no capture card is connected
         const bt = store.state?.bluetooth;
