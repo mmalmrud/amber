@@ -181,7 +181,7 @@ function nasPage(path, offset, st) {
     if (a1 === '64') return { title: 'Albums', next_offset: null, items: [nasMk('album', `nas:dlna:${sid}:64$1`, 'Blue Train', 'John Coltrane')] };
     return { title: 'Blue Train', next_offset: null, header: nasMk('album', `nas:dlna:${sid}:64$1`, 'Blue Train', 'John Coltrane'), items: DLNA_TRACKS(sid) };
   }
-  if (kind === 'server') return { title: srv.name, next_offset: null, items: [nasMk('folder', `nas:artists:${sid}`, 'ARTISTS', 'FROM THE LIBRARY TAGS'), nasMk('folder', `nas:albums:${sid}`, 'ALBUMS', 'FROM THE LIBRARY TAGS'), nasMk('folder', `nas:dir:${sid}:`, 'FOLDERS', 'AS THEY ARE ON THE SHARE')] };
+  if (kind === 'server') return { title: srv.name, next_offset: null, items: [nasMk('folder', `nas:artists:${sid}`, 'ARTISTS', 'FROM THE LIBRARY TAGS', { label: true }), nasMk('folder', `nas:albums:${sid}`, 'ALBUMS', 'FROM THE LIBRARY TAGS', { label: true }), nasMk('folder', `nas:dir:${sid}:`, 'FOLDERS', 'AS THEY ARE ON THE SHARE', { label: true })] };
   if (kind === 'artists') return { title: 'ARTISTS', next_offset: null, items: Object.keys(LIB).sort().map(n => nasMk('artist', `nas:artist:${sid}:${ENC(n)}`, n, '')) };
   if (kind === 'albums') return { title: 'ALBUMS', next_offset: null, items: Object.entries(LIB).flatMap(([ar, als]) => Object.keys(als).map(al => nasAlbum(sid, ar, al))) };
   if (kind === 'artist') return { title: a1, next_offset: null, header: nasMk('artist', `nas:artist:${sid}:${ENC(a1)}`, a1, ''), items: Object.keys(LIB[a1] || {}).map(al => nasAlbum(sid, a1, al)) };
@@ -211,10 +211,10 @@ function browsePage(path, offset, mockState) {
   const unav = mockState.unavailable;
   if (what === 'home') {
     const secs = [{ title: 'RECENTLY PLAYED', path: 'spotify:recent', items: [albumItem(0), playlistItem(PLAYLISTS[0], 0), albumItem(4), albumItem(1), artistItem(3), albumItem(2)] },
-      { title: 'YOUR PLAYLISTS', path: 'spotify:playlists', items: favItems(mockState.favs).length ? favItems(mockState.favs) : [{ id: 'spotify:playlists', uri: 'spotify:playlists', type: 'folder', name: 'ADD FAVOURITE PLAYLISTS', subtitle: 'CHOOSE WHICH PLAYLISTS SHOW HERE', image: null, browsable: true, playable: false }] },
+      { title: 'YOUR PLAYLISTS', path: 'spotify:playlists', items: favItems(mockState.favs).length ? favItems(mockState.favs) : [{ id: 'spotify:playlists', uri: 'spotify:playlists', type: 'folder', name: 'ADD FAVOURITE PLAYLISTS', label: true, subtitle: 'CHOOSE WHICH PLAYLISTS SHOW HERE', image: null, browsable: true, playable: false }] },
       ...(unav.includes('saved_albums') ? [] : [{ title: 'SAVED ALBUMS', path: 'spotify:saved_albums', items: ALBUMS.map((_, i) => albumItem(i)) }]),
-      { title: 'LIBRARY', items: [{ id: 'spotify:saved_tracks', uri: 'spotify:saved_tracks', type: 'folder', name: 'LIKED SONGS', subtitle: 'YOUR SAVED TRACKS', image: null, browsable: true, playable: false },
-        { id: 'spotify:artists', uri: 'spotify:artists', type: 'folder', name: 'FOLLOWED ARTISTS', subtitle: 'ARTISTS YOU FOLLOW', image: null, browsable: true, playable: false }] }];
+      { title: 'LIBRARY', items: [{ id: 'spotify:saved_tracks', uri: 'spotify:saved_tracks', type: 'folder', name: 'LIKED SONGS', label: true, subtitle: 'YOUR SAVED TRACKS', image: null, browsable: true, playable: false },
+        { id: 'spotify:artists', uri: 'spotify:artists', type: 'folder', name: 'FOLLOWED ARTISTS', label: true, subtitle: 'ARTISTS YOU FOLLOW', image: null, browsable: true, playable: false }] }];
     return { title: 'SPOTIFY', items: [], next_offset: null, sections: secs, unavailable: unav };
   }
   if (what === 'playlists') return { title: 'PLAYLISTS', items: favItems(mockState.favs), next_offset: null, view: 'tiles', add_path: 'spotify:playlists_all', unavailable: unav };
@@ -614,7 +614,7 @@ export function createMock(store) {
     'volume.set': a => { dev.volCalls.push({ cmd: 'set', db: a.db }); st.volume.db = Math.max(st.volume.min_db, Math.min(st.volume.max_db, a.db)); vol(); push(); },
     'volume.step': a => { dev.volCalls.push({ cmd: 'step', steps: a.steps }); handlers['volume.set']({ db: st.volume.db + a.steps }); },
     'volume.mute': a => { st.volume.muted = !!a.on; vol(); push(); },
-    'transport.seek': a => { if (!['spotify', 'youtube'].includes(st.now.source)) throw new Error('seek is only available for Spotify'); dev.seekCalls.push(a.position); st.now.position = a.position; sync(true); },
+    'transport.seek': a => { if (!['spotify', 'youtube', 'nas'].includes(st.now.source)) throw new Error('seek is only available for Spotify, YouTube and NAS'); dev.seekCalls.push(a.position); st.now.position = a.position; sync(true); },
     'transport.toggle': () => { st.now.position = pos(); st.now.playing = !st.now.playing; if (st.now.source === 'bluetooth') st.bluetooth.playing = st.now.playing; sync(true); },
     'transport.play': () => { st.now.playing = true; sync(); }, 'transport.pause': () => { st.now.playing = false; sync(); },
     'transport.next': () => { if (st.now.source === 'bluetooth') return; loadTrack(ti + 1); st.now.playing = true; sync(true); },
@@ -809,6 +809,14 @@ export function createMock(store) {
     'rc.cal_delete': a => {
       rcCall('cal_delete', a); const c = rcState().cal; c.files = c.files.filter(f => f.name !== a.name);
       if (c.active === a.name) { c.active = null; settings.values.room_correction.cal_file = ''; } rcRefresh(); pushSettings(); push();
+    },
+    // SYS > SYSTEM INFO: dev.statsCalls counts the polls; dev.stats (a test can replace it) is merged over the generated values; ?stats=data lists a second filesystem, ?stats=notemp has no thermal zone.
+    'system.stats': () => {
+      const n = dev.statsCalls = (dev.statsCalls || 0) + 1, q = new URLSearchParams(location.search).get('stats'), G = 1024 ** 3;
+      const out = { cpu: 8 + (n * 7) % 50 + 0.4, temp: q === 'notemp' ? null : 51.3, mem: { total: 7.9 * G, used: (1.6 + (n % 5) / 10) * G, available: 5 * G },
+        storage: [{ name: 'root', path: '/', total: 58 * G, used: 11.4 * G, free: 44 * G }], uptime: 3 * 86400 + 4 * 3600 + 12 * 60 + n * 2, version: 'a44826f' };
+      if (q === 'data') out.storage.push({ name: 'data', path: '/home/amber/amber/data', total: 931 * G, used: 402 * G, free: 529 * G });
+      return Object.assign(out, dev.stats || {});
     },
     'system.poweroff': () => { setTimeout(() => { st.display.power = 'off'; push(); }, 1200); },
   };

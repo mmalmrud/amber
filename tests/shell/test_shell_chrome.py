@@ -254,6 +254,7 @@ def test_sheet_keeps_nav_without_a_timeout(page):
     assert page.inner_text("#st-mode") == "NAV"
     # a confirm page (POWER DOWN) is sticky: still NAV after more than 4 s
     tab(page, "sys")
+    page.locator(".sysmenu .row").nth(7).click()
     page.click("[data-act=poweroff]")
     page.wait_for_selector(".confirm")
     knob(page, "encoder_push")
@@ -303,16 +304,12 @@ def test_long_enum_keeps_arrows_and_the_note_sits_under_the_row(page):
     assert nb["y"] >= row["y"] + row["height"]
 
 
-def test_sys_menu_rows_show_values_and_power_down_is_a_small_top_right_button(page):
+def test_sys_menu_rows_show_values_and_power_down_is_no_longer_on_the_menu(page):
     tab(page, "sys")
     rows = page.locator(".sysmenu .row")
-    assert rows.count() == 7 and all(rows.nth(i).bounding_box()["height"] == 56 for i in range(7))
+    assert rows.count() == 8 and all(rows.nth(i).bounding_box()["height"] == 56 for i in range(8))
     assert "LANGUAGE · ENGLISH" in rows.nth(4).inner_text()
-    b = page.locator("[data-act=poweroff]").bounding_box()
-    assert b["x"] + b["width"] > 900 and b["y"] < 120 and b["width"] < 220 and b["height"] <= 40
-    page.click("[data-act=poweroff]")
-    page.wait_for_selector(".confirm")                            # it still confirms
-    assert "POWER DOWN?" in page.inner_text(".confirm")
+    assert page.locator("[data-act=poweroff]").count() == 0 and "POWER DOWN" not in page.inner_text("#view")
 
 
 # ------------------------------------------------------------------------------------------------ Swedish S01-S11

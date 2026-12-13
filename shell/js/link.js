@@ -14,7 +14,7 @@ export function createLink(store) {
       else if (m.type === 'event') store.event(m.name, m.data);
       else if (m.type === 'reply') {
         const p = pending.get(m.id); if (!p) return; pending.delete(m.id);
-        m.ok ? p.res(m.result) : p.rej(new Error(m.error || 'error'));
+        m.ok ? p.res(m.result) : p.rej(Object.assign(new Error(m.error || 'error'), { key: m.key, params: m.params }));
       }
     };
     ws.onclose = () => {

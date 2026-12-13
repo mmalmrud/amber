@@ -20,7 +20,14 @@ const srcOf = uri => String(uri || '').split(':', 1)[0];
 const IN_CONTEXT = /^(spotify:(album|playlist):[A-Za-z0-9]+|nas:(album|dir|dlna):.+)$/;
 const DETAIL = /^(spotify:(album|playlist|artist):|nas:(album|artist|dir|dlna):)/;
 const ALL = { 'spotify:recent': N_('RECENT'), 'spotify:playlists': N_('PLAYLISTS'), 'spotify:saved_albums': N_('SAVED ALBUMS') };   // home section -> full list (English; shown through t())
-const sub = s => String(s || ' ').replace(/(\d+) tracks$/, (m, n) => t('{n} TRACKS', { n }));      // a playlist's "N tracks" comes ready-made from the backend
+// Fixed texts of the browse tree (the roots and library shortcuts the backend makes: `label: true`, and the NAS server rows, "SAMBA · OFFLINE") are
+// translated; names of music, artists, folders and servers are not.
+const fixed = i => !!(i && (i.label || /^nas:server:/.test(i.uri || '')));
+const nm = i => (i?.label ? tr(i.name) : i?.name) || ' ';
+const sub = (s, i) => {
+  const x = String(s || ' ').replace(/(\d+) tracks$/, (m, n) => t('{n} TRACKS', { n })).replace(/^(\d+) ITEMS$/, (m, n) => t('{n} ITEMS', { n }));      // a playlist's "N tracks" comes ready-made from the backend
+  return fixed(i) ? x.split(' · ').map(tr).join(' · ') : x;
+};
 const MAX_REVERSE = 1000;                                   // rows: a longer list is not loaded whole to be reversed
 // REVERSE is remembered per list kind ("spotify:playlist", "nas:dir", ...) in localStorage, not per list.
 const revKey = path => String(path || '').split(':').slice(0, 2).join(':');
@@ -248,7 +255,7 @@ export function createBrowse(ctx) {
     const act = () => (item.browsable ? open(item) : item.unplayable ? say(t('NOT PLAYABLE')) : openSheet(item, f, index));
     const el = h('div', { class: 'brow' + (item.browsable ? ' br-b' : ' br-t') + (item.unplayable ? ' dim' : ''), role: 'button', 'data-uri': item.uri },
       cover(item.image, 56),
-      h('div', { class: 'tx' }, h('div', { class: 'nm' }, item.name || ' '), h('div', { class: 'sb d' }, [sub(item.subtitle).trim(), !item.browsable && item.duration_ms ? mmss(item.duration_ms / 1000) : ''].filter(Boolean).join(' · ') || ' ')),
+      h('div', { class: 'tx' }, h('div', { class: 'nm' }, nm(item)), h('div', { class: 'sb d' }, [sub(item.subtitle, item).trim(), !item.browsable && item.duration_ms ? mmss(item.duration_ms / 1000) : ''].filter(Boolean).join(' · ') || ' ')),
       item.browsable ? h('div', { class: 'rt d' }, '>') : null,
       item.playable && !item.unplayable ? plusBtn(item, f, index) : null);
     bindPress(el, item, f, index, act);
@@ -272,7 +279,7 @@ export function createBrowse(ctx) {
   function tileEl(item, f, index) {
     const act = () => open(item);
     const el = h('div', { class: 'tile', role: 'button', 'data-uri': item.uri },
-      cover(item.image, 144), h('div', { class: 'tn' }, item.name || ' '));
+      cover(item.image, 144), h('div', { class: 'tn' }, nm(item)));
     bindPress(el, item, f, index, act, true);
     focusItems.push({ el, kind: 'press', activate: act, uri: item.uri });
     return el;
@@ -301,7 +308,7 @@ export function createBrowse(ctx) {
     };
     const el = h('div', { class: 'brow pick br-t', role: 'button', 'data-uri': item.uri, 'aria-checked': String(!!item.favourite), onclick: act },
       cover(item.image, 56),
-      h('div', { class: 'tx' }, h('div', { class: 'nm' }, item.name || ' '), h('div', { class: 'sb d' }, sub(item.subtitle))),
+      h('div', { class: 'tx' }, h('div', { class: 'nm' }, nm(item)), h('div', { class: 'sb d' }, sub(item.subtitle, item))),
       h('div', { class: 'rt' }, chk));
     focusItems.push({ el, kind: 'press', activate: act, uri: item.uri });
     return el;
@@ -391,7 +398,7 @@ export function createBrowse(ctx) {
     if (fb) focusItems.push({ el: fb, kind: 'press', activate: toggle });
     const cv = cover(hd.image, 128); cv.classList.add('big');
     return h('div', { class: 'bdetail' }, h('div', { class: 'cover' }, cv),
-      h('div', { class: 'dinfo' }, h('div', { class: 'dn' }, hd.name), h('div', { class: 'ds d' }, sub(hd.subtitle)),
+      h('div', { class: 'dinfo' }, h('div', { class: 'dn' }, nm(hd)), h('div', { class: 'ds d' }, sub(hd.subtitle, hd)),
         h('div', { class: 'spacer' }), canPlay ? h('div', { class: 'dbtn' }, pb, sb, fb) : null));
   }
 

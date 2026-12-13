@@ -111,24 +111,30 @@ class MpdService:
         }
 
     async def command(self, name: str) -> None:
-        """play | pause | toggle | next | prev"""
+        """play | pause | toggle | next | prev. Every await has a timeout: a hung MPD must not hang the caller."""
         if not self.connected:
             return
+        c = self._c
         try:
             if name == "toggle":
-                st = await self._c.status()
+                st = await asyncio.wait_for(c.status(), CALL_TIMEOUT_S)
                 name = "pause" if st.get("state") == "play" else "play"
             if name == "play":
-                await self._c.play()
+                await asyncio.wait_for(c.play(), CALL_TIMEOUT_S)
             elif name == "pause":
-                await self._c.pause(1)
+                await asyncio.wait_for(c.pause(1), CALL_TIMEOUT_S)
             elif name == "next":
-                await self._c.next()
+                await asyncio.wait_for(c.next(), CALL_TIMEOUT_S)
             elif name == "prev":
-                await self._c.previous()
+                await asyncio.wait_for(c.previous(), CALL_TIMEOUT_S)
         except Exception as e:
-            log.warning("MPD command %s failed (%s)", name, e)
-            await self._drop()
+            log.warning("MPD command %s failed (%s)", name, repr(e))
+            if self._c is c:                           # poll may already have replaced the client
+                await self._drop()
+
+    async def seek(self, position: float) -> None:
+        """Seek within the current song (MPD `seekcur`, absolute seconds)."""
+        await self.call("seekcur", f"{max(0.0, float(position)):.3f}")
 
     async def close(self) -> None:
         await self._drop()
@@ -191,6 +197,10 @@ class MockMpd:
         title, artist, album, dur = self.TRACKS[self.index]
         return {"title": title, "artist": artist, "album": album, "duration": dur, "position": pos,
                 "updated_at": time.time(), "playing": self.playing, "cover_url": None}
+
+    async def seek(self, position: float) -> None:
+        self._position()
+        self._pos = max(0.0, float(position))
 
     async def command(self, name: str) -> None:
         self._position()

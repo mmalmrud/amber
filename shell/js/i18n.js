@@ -12,6 +12,7 @@ let pats = null, upper = null;
 
 export const N_ = s => s;                       // marks a text that is translated later (constant tables): the key extractor of the tests sees it
 export const lang = () => cur;
+export const misses = { t: new Set(), tr: new Set() };     // texts asked for in Swedish without an entry (the tests read this after walking the screens)
 export const onLang = fn => { listeners.add(fn); };
 export function setLang(l) {
   l = l === 'sv' ? 'sv' : 'en';
@@ -24,6 +25,7 @@ export function setLang(l) {
 const fill = (s, p) => (p ? s.replace(/\{(\w+)\}/g, (m, k) => (p[k] == null ? m : p[k])) : s);
 export function t(key, params) {
   if (cur === 'en') return fill(key, params);
+  if (SV[key] == null && misses.t.size < 5000) misses.t.add(key);
   return fill(SV[key] ?? key, params);
 }
 
@@ -42,10 +44,16 @@ export function tr(text) {
     });
   }
   for (const p of pats) { const m = p.re.exec(text); if (m) return fill(p.to, Object.fromEntries(p.names.map((n, i) => [n, m[i + 1]]))); }
+  const m = /^([^:]{1,40}): ([\s\S]+)$/.exec(text);          // "<setting or name>: <reason>" (settings validation, "PLAYBACK FAILED: ..."): both parts are translated
+  if (m) { const a = tr(m[1]), r = tr(m[2]); if (a !== m[1] || r !== m[2]) return a + ': ' + r; }
+  if (misses.tr.size < 5000) misses.tr.add(text);
   return text;
 }
+// The text of a refused command: the reply carries `key` (English template) + `params` when the message has a variable part, so it is translated
+// with t(); otherwise (and for errors that never came from the backend) tr() matches the finished text against the table.
+export const errMsg = e => (e?.key ? t(e.key, e.params) : tr(String(e?.message || e)));
 // "ERR <backend message>", translated and cut to n characters
-export const errText = (e, n = 50) => t('ERR') + ' ' + tr(String(e?.message || e)).toUpperCase().slice(0, n);
+export const errText = (e, n = 50) => t('ERR') + ' ' + errMsg(e).toUpperCase().slice(0, n);
 
 // Text of the elements that live in index.html (the tabs, the fixed top-bar chips, KBD).
 const STATIC = { nolink: 'NO LINK TO AMBER · RETRYING', 'st-clip': 'CLIP', 'st-dsp': 'DSP OFFLINE', 'st-mute': 'MUTE', kbd: 'KBD' };

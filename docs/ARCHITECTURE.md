@@ -159,6 +159,8 @@ for numbers, `label` for display. `data/settings.json` = `{"schema_version": N, 
 
 ### WebSocket protocol
 
+Each incoming `cmd` runs as its own task (`app._run_message`), so one command that hangs never blocks later commands on the same connection; the tasks are cancelled when the socket closes, a reply to a closed socket is dropped, and a command still running after 10 s is logged as a warning. Commands may therefore overlap: volume writes (`volume.set`, `volume.step`, `volume.mute`) are serialized by a lock in the controller so the DSP ends at the final state value, the others are independent or absolute. Every MPD await (`call`, `poll`, `command`) has a timeout and drops the connection on expiry.
+
 Server -> client:
 - `{"type":"state","data":{...}}` full snapshot, sent on connect and whenever anything changes
   (throttled to <= 10/s; position is interpolated client-side from `position` + `updated_at`).
@@ -179,7 +181,7 @@ Client -> server: `{"type":"cmd","id":n,"cmd":"<name>","args":{...}}`
 | `volume.step` | `{steps}` | +/- steps of `audio.volume_step_db` |
 | `volume.mute` | `{on}` | |
 | `transport.toggle` / `.play` / `.pause` / `.next` / `.prev` | | current source (MPD; Soloist when the source is `spotify` and Amber is the active Connect device, else ignored; AVRCP to the phone when it is `bluetooth`) |
-| `transport.seek` | `{position}` (s) | Spotify only (Bluetooth: error "seek is not available for Bluetooth") |
+| `transport.seek` | `{position}` (s) | Spotify, YouTube, NAS (MPD `seekcur`, clamped to the duration, then an immediate poll). Bluetooth and USB: error |
 | `spotify.play` | `{uri}` | `spotify:track|album|playlist|episode:<id>` via Soloist; selects source `spotify` (for browse screens) |
 | `spotify.auth_status` / `spotify.login` / `spotify.logout` | | Web API account: `{signed_in, display_name, scopes, unavailable, endpoints}`; login opens the sign-in window on the panel; logout deletes the token file |
 | `browse.open` | `{path, offset?}` | shared browser page `{title, items, next_offset, sections?, header?, unavailable?}`, see Browse below |
@@ -229,7 +231,8 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
 | `app.home` | | hide the keyboard, focus the shell window (encoder long-press does the same; also closes the sign-in window's focus) |
 | `osk.show` / `osk.hide` / `osk.toggle` | | on-screen keyboard (squeekboard) |
 | `system.poweroff` | `{confirm:true}` | mute, stop, `systemctl poweroff` |
-| `system.reboot` | | same steps as poweroff, then `systemctl reboot` (login1, polkit rule `50-amber-power.rules`); the shell asks first (SYS > UPDATE > REBOOT) |
+| `system.reboot` | | same steps as poweroff, then `systemctl reboot` (login1, polkit rule `50-amber-power.rules`); the shell asks first (SYS > UPDATE > REBOOT, and SYS > SYSTEM INFO > REBOOT) |
+| `system.stats` | | read-only resource monitor: `{cpu, temp, mem:{total,used,available}, storage:[{name:root\|data,path,total,used,free}], uptime, version}` (bytes, % 0-100, Celsius, seconds; a value is null when unreadable). `backend/sysstats.py`: CPU is the busy share of `/proc/stat` between this call and the previous one (the first call samples 0.25 s), RAM from `/proc/meminfo` (used = total - MemAvailable), `os.statvfs` for `/` and for the data dir when that is on another filesystem, `thermal_zone0`, `/proc/uptime`. No psutil, no activity() (polling never wakes the screen) |
 | `system.restart` | | reply first, then (0.5 s later) the backend stops itself with SIGTERM; `amber-backend.service` has `Restart=always`, so systemd brings it back (a plain `on-failure` would not restart a clean exit). The shell reconnects |
 | `rc.start` | | enter the room-correction wizard at SETUP (also REDO); starts the mic level meter |
 | `rc.next` | | SETUP -> first sweep; MOVE MIC -> the next position's sweep. Refused while other audio plays, muted, headphones in, standby, no capture device |
@@ -458,8 +461,15 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
 - **Settings layout (F15, F34, F35).** `settingRow()` (controls.js) picks the control: bool = toggle row, string = text sheet, enum of up to 4 values = segmented
   buttons in the row (`.row.sr`, 56 px segments, 8 px gaps, 64 px row), anything else `< value >` with 72x56 arrows. Rows are 56 px. SYS > AUDIO / DISPLAY are one
   column with group headings; a schema `note` (new optional field next to `label`, translated like it) is the explanation shown under the row, labels stay short.
-  The SYS menu rows show their value (`LANGUAGE · ENGLISH`, `48 KHZ · 24 BIT`); POWER DOWN is a small outlined button top right (last in the ring; it still confirms).
+  The SYS menu rows show their value (`LANGUAGE · ENGLISH`, `48 KHZ · 24 BIT`); POWER DOWN is not on the menu any more: it sits with REBOOT at the bottom of SYS > SYSTEM INFO (below).
   Tab widths are flexible (`min-width:128px`), the highlight follows the active tab's box (`placeHl()` in main.js), so `SPELAS NU` is not cramped.
+
+### SYS > SYSTEM INFO (`shell/js/screens/system.js`)
+A very simple resource monitor (menu row `SYSTEM INFO`, Swedish `ENHET`: `SYSTEM` is already the Swedish name of the SYS tab). Meters (label, value, a bar) for CPU (with the
+temperature when the board has one), RAM and storage (`ROOT` = root filesystem (the bar is used/total, not df's used/(used+avail)); `DATA` as a second meter only when the data dir is on its own filesystem), plus UPTIME and
+VERSION. The page polls `system.stats` every 2 s while it is open and writes into the existing elements (the knob focus never moves); `leave()` (BACK, other tab, confirm page) stops
+the timer. REBOOT and POWER DOWN are the last two buttons (ring order: BACK, REBOOT, POWER DOWN). Their confirm pages (`system:reboot`, `poweroff`) return to this page; the
+REBOOT page is `rebootConfirm()` from update.js, shared with SYS > UPDATE. Mock: `?stats=data` (second filesystem), `?stats=notemp`, `dev.stats` overrides, `dev.statsCalls`.
 
 ### SYS > OUTPUTS (`shell/js/screens/outputs.js`)
 
@@ -492,7 +502,7 @@ changes under the same route (browse folders and searches, wizards, scans) do no
 
 ## Chromium windows and keyboard
 
-Keyboard up: squeekboard's exclusive zone shrinks the window (`html.short`, see `fit()`); sheets get compact there (css at the end of screens.css) and scroll inside themselves, so the password field, SHOW, CANCEL and CONNECT stay above it. The white line above the keyboard is most likely the light Adwaita GTK window background of squeekboard's surface (to be confirmed on the Pi): `~/.config/gtk-3.0/gtk.css` paints `window`/`.background` black too (global to GTK3 apps; squeekboard is the only one on the kiosk).
+Keyboard up: squeekboard's exclusive zone shrinks the window (`html.short`, see `fit()`); sheets get compact there (css at the end of screens.css) and scroll inside themselves, so the password field, SHOW, CANCEL and CONNECT stay above it. The white line above the keyboard was a 1 px light Adwaita border on the top edge of squeekboard's layer surface (confirmed on the Pi 2026-12-13): `~/.config/gtk-3.0/gtk.css` removes the border and background of `phosh-layer-surface` and `sq_view`, and paints `window`/`.background` black (global to GTK3 apps; squeekboard is the only one on the kiosk). squeekboard reads gtk.css only when it starts.
 
 - One Chromium browser process, one profile (`data/chromium-profile`): `~/.config/amber/chromium.sh` (installed from
   `system/home/.config/amber/`) adds the profile and the Wayland/IME flags, plus the kiosk flags and `--disable-features=TouchDragAndContextMenu,HardwareMediaKeyHandling` (see "Kiosk browser"); it is used by `shell.sh` (the UI window) and by the backend (the Spotify
@@ -580,6 +590,14 @@ Watched-reboot checklist (white flash and boot):
   `--version`; install atomically only if the build differs and is not older; restart only when idle (backend `/api/state`
   `now.playing` false) or when the running build expires in < 7 days, otherwise `restart_pending` in `install-state.json` (key
   `soloist`: version, build, build_date, expires, checked) is retried by the next run. Expiry = build epoch + 90 days, logged on every run.
+- **Boot race and recovery**: Soloist restores its saved session at start; with no DNS yet it logs "login failed" and never retries.
+  Two guards. (1) The unit has an `ExecStartPre` that waits up to 60 s (`getent hosts apresolve.spotify.com`, 2 s steps) and then
+  starts anyway (a user unit cannot be ordered after `network-online.target`). (2) The backend client: on `auth_state logged_in:false`
+  with a saved session (`saved_session_exists()`: a non-empty directory under `settings/Users/` or `cache/Users/` in `~/.local/share/soloist`; an unpaired Soloist already has many other files) it runs
+  `systemctl --user restart amber-soloist` after 10 s, 30 s, 2 min, then every 10 min; a good login resets the backoff. No saved
+  session = the real "not paired" case: no restarts. While recovering, `state.services.spotify_connecting` is true and `spotify_paired`
+  null; the shell shows "SPOTIFY CONNECTING..." instead of the pairing instruction (shown only when `spotify_paired` is false);
+  Spotify play commands fail with "Spotify is connecting".
 - **Backend** (`backend/spotify.py`): aiohttp websocket client with reconnect backoff (1 s doubling to 30 s), quiet when Soloist is absent.
   Events map to `now` (source `spotify`, title, artist = creators joined by ", ", album, `album_uri`, `context_uri`, `uri`, duration,
   position/`updated_at` from `position_sync` (Soloist's `timestamp_ms` if within 30 s of the Pi clock, else receipt time), `playing`,
@@ -864,8 +882,8 @@ and the maximum settings (`tests/backend/test_dsp_apply.py`).
 `state.dsp.clip = {count, last_at}`: samples CamillaDSP reports clipped (`status.clipped_samples`, polled with the other DSP status) summed since the
 backend started or the last `dsp.clip_reset`; `last_at` is the epoch second of the poll that saw the last new ones (`null` = none). A
 counter that goes backwards (CamillaDSP restarted) is taken as a fresh count. `state.dsp.clipped` (bool, 3 s hold) stays for the header
-`CLIP` chip. `dsp.clip_reset` zeroes both ours and CamillaDSP's counter. The DSP screen shows `HEADROOM x dB` and `CLIP: NONE` /
-`CLIP: n · LAST 5S AGO` with a RESET button.
+`CLIP` chip. `dsp.clip_reset` zeroes both ours and CamillaDSP's counter. The DSP screen shows `HEADROOM x dB · AUTO` (information: no border, no focus stop, the note line under the screen says it is lowered automatically so EQ boosts do not clip) and `CLIP: NONE` /
+`CLIP: n · LAST 5S AGO` with a RESET CLIP button.
 
 ### Presets
 
@@ -1121,8 +1139,8 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   also for changes made from another MPD client).
 - **NOW screen** (`shell/js/screens/now.js`): hero text for 2-3 m (title 72 px, the only line that scrolls; artist 44, album 30, volume 40, all ellipsized) and a 32 px
   progress bar at the bottom of the info column. Volume - / + step at once and repeat while held (280 ms, down to 70 ms, 2 steps after 1.5 s, one command in flight);
-  the volume value is a bar: tap or drag sets `volume.set` (last value wins). Tap or drag on the progress bar sends `transport.seek` on release, only for Spotify and
-  YouTube with a duration (other sources: read-only bar; backend refuses Bluetooth/NAS). The YouTube/USB error takes the album's place. Shuffle/repeat state
+  the volume value is a bar: tap or drag sets `volume.set` (last value wins). Tap or drag on the progress bar sends `transport.seek` on release, only for Spotify,
+  YouTube and NAS with a duration (Bluetooth and USB: read-only bar; the backend refuses them). The YouTube/USB error takes the album's place. Shuffle/repeat state
   (from the queue payload `modes`, NAS only) shows after the source label. Empty NOW (no title): bar and transport hidden, CHOOSE A SOURCE goes to SRC, volume and MUTE stay.
   Command errors go through `ctx.fail`. The visible buttons are the focus items (encoder).
 - **Shell** (`shell/js/screens/queue.js`, route `que`): a sub-screen of NOW (S5; it was a fifth tab in S4). NOW's bottom control band (anchored to the bottom edge)
@@ -1232,6 +1250,13 @@ the search source toggle's NAS button is disabled; `play_uri` refuses `nas:` pat
   `tr(text)`: exact entry, then a case-insensitive one, then entries with `{placeholders}` matched as patterns (`{name} CONNECTED`). `errText(e)` is "ERR " + `tr(message)`
   (what the screens show for a refused command). A `notice` that has a variable part also sends `key` + `params` (`Controller.notice(text, key, **params)`) and the shell
   prefers `t(key, params)`. A backend message without an entry is shown in English.
+- **Command errors.** `CommandError(key, **params)` (`controller.py`): `key` is the English template (`"unknown preset {name}"`), `str()` the filled text. The error reply
+  carries `error` (filled English) and, when there are params, `key` + `params`; `link.js` puts them on the rejected `Error`, and `errMsg(e)` / `errText(e)` translate with
+  `t(key, params)` (else `tr(message)`; `"<name>: <reason>"` settings errors translate the reason). Every CommandError template has a Swedish entry (test).
+- **Browse tree.** Fixed rows the backend makes (`make_folder`, the NAS ARTISTS / ALBUMS / FOLDERS rows) carry `label: true`: the shell translates their name and subtitle
+  (and the subtitle of a NAS server row, `SAMBA · OFFLINE`); music, artist and folder names are never translated.
+- **DSP presets.** The built-in names (FLAT, WARM, BRIGHT, VOCAL, LOUDNESS) are shown translated (LINJÄR, VARM, LJUS, RÖST, LOUDNESS) and stored unchanged; saved presets are shown as typed.
+- **Missing entries.** In Swedish `i18n.misses` records every `t()` / `tr()` text without an entry; the tests walk the screens and fail on any.
 - **Live switching.** `fx.applySettings()` (called on every `settings` push) calls `setLang()`; a change refreshes the tabs and the chips of `index.html` (`applyStatic()`)
   and fires the `onLang` listeners (`main.js` re-renders the current screen, the top bar and the engine chip). The language is also kept in `localStorage`
   (`amber.lang`) so a reload shows the right language before the settings arrive. Schema labels, value labels and enum values go through `t()` in `dom.js` / `controls.js`

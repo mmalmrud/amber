@@ -169,6 +169,24 @@ def test_seek_on_spotify_and_not_on_bluetooth(open_now):
     assert bt.evaluate("window.amberMock.dev.seekCalls") == []
 
 
+def test_seek_on_nas_but_not_on_usb(open_now):
+    nas = open_now("source=nas")
+    set_track(nas, "SONG", source="nas")
+    assert not nas.locator(".pg").evaluate("e => e.classList.contains('ro')")
+    b = box(nas, ".pg")
+    nas.mouse.click(b["x"] + b["width"] * 0.25, b["y"] + 16)
+    nas.wait_for_timeout(300)
+    calls = nas.evaluate("window.amberMock.dev.seekCalls")
+    assert len(calls) == 1 and abs(calls[0] - 50) <= 4, calls
+    usb = open_now("source=usb")
+    set_track(usb, "LINE IN", source="usb")
+    assert usb.locator(".pg").evaluate("e => e.classList.contains('ro')")
+    b = box(usb, ".pg")
+    usb.mouse.click(b["x"] + 40, b["y"] + 16)
+    usb.wait_for_timeout(200)
+    assert usb.evaluate("window.amberMock.dev.seekCalls") == []
+
+
 def test_youtube_error_does_not_overlap_and_replaces_the_album(open_now):
     pg = open_now("source=youtube")
     set_track(pg, "A VIDEO", "CHANNEL", "THE ALBUM", source="youtube")

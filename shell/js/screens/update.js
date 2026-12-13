@@ -11,6 +11,17 @@ export const isUpdate = sub => sub === 'update' || (sub || '').startsWith('updat
 const U = () => store.state?.update || { status: 'idle', current: null, current_date: null, available: null, behind: 0, last_checked: null, error: null };
 const pad = n => String(n).padStart(2, '0');
 
+// A confirm page (title, text, CANCEL and a confirming button); both buttons go back to `back`. Shared with SYS > SYSTEM (REBOOT there).
+export function confirmPage(ctx, items, back, title, text, label, run) {
+  const cancel = () => ctx.go('sys', back);
+  const ok = () => { run(); ctx.go('sys', back); };
+  const b1 = h('button', { class: 'btn big', 'data-act': 'cancel', onclick: cancel }, t('CANCEL')), b2 = h('button', { class: 'btn big on', 'data-act': 'confirm', onclick: ok }, label);
+  items.push({ el: b1, kind: 'press', activate: cancel }, { el: b2, kind: 'press', activate: ok });
+  return h('div', { class: 'confirm' }, h('div', { class: 'box' }, h('div', {}, title), h('div', { class: 'd', style: 'font-size:var(--fs-m)' }, text), h('div', { class: 'seg' }, b1, b2)));
+}
+export const rebootConfirm = (ctx, items, back) => confirmPage(ctx, items, back, t('REBOOT?'), t('AUDIO STOPS AND THE STREAMER RESTARTS (ABOUT A MINUTE)'), t('REBOOT'),
+  () => { ctx.cmd('system.reboot', {}).catch(e => ctx.fail?.(e)); });
+
 export function lastChecked(u, now = new Date()) {
   if (!u.last_checked) return t('NEVER');
   const d = new Date(u.last_checked * 1000), hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
@@ -38,25 +49,18 @@ export function createUpdate(ctx, route) {
     return b;
   }
 
-  function confirmPage(items, title, text, label, run) {
-    const cancel = () => ctx.go('sys', 'update');
-    const ok = () => { run(); ctx.go('sys', 'update'); };
-    const b1 = h('button', { class: 'btn big', 'data-act': 'cancel', onclick: cancel }, t('CANCEL')), b2 = h('button', { class: 'btn big on', 'data-act': 'confirm', onclick: ok }, label);
-    items.push({ el: b1, kind: 'press', activate: cancel }, { el: b2, kind: 'press', activate: ok });
-    return h('div', { class: 'confirm' }, h('div', { class: 'box' }, h('div', {}, title), h('div', { class: 'd', style: 'font-size:var(--fs-m)' }, text), h('div', { class: 'seg' }, b1, b2)));
-  }
+  const confirmUpd = (items, title, text, label, run) => confirmPage(ctx, items, 'update', title, text, label, run);
 
   function build(items) {
     const u = U(), busy = u.status === 'checking' || u.status === 'applying';
     switch (route.sub) {
       case 'update:now':
-        return confirmPage(items, t('UPDATE NOW?'), t('PLAYBACK STOPS WHILE IT INSTALLS AND THE PANEL RELOADS'), t('UPDATE'),
+        return confirmUpd(items, t('UPDATE NOW?'), t('PLAYBACK STOPS WHILE IT INSTALLS AND THE PANEL RELOADS'), t('UPDATE'),
           () => ctx.cmd('update.apply', {}).catch(fail));
       case 'update:reboot':
-        return confirmPage(items, t('REBOOT?'), t('AUDIO STOPS AND THE STREAMER RESTARTS (ABOUT A MINUTE)'), t('REBOOT'),
-          () => { ctx.cmd('system.reboot', {}).catch(e => ctx.fail?.(e)); });
+        return rebootConfirm(ctx, items, 'update');
       case 'update:restart':
-        return confirmPage(items, t('RESTART BACKEND?'), t('PLAYBACK STOPS BRIEFLY AND THE PANEL RECONNECTS'), t('RESTART'),
+        return confirmUpd(items, t('RESTART BACKEND?'), t('PLAYBACK STOPS BRIEFLY AND THE PANEL RECONNECTS'), t('RESTART'),
           () => { ctx.cmd('system.restart', {}).catch(e => ctx.fail?.(e)); });
       default: break;
     }

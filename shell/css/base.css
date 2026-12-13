@@ -89,8 +89,6 @@ button:focus{outline:none}
 ::selection{background:var(--a);color:#000;text-shadow:none}
 .sysmenu .stack{gap:6px}
 .grp+.grp{margin-top:14px}
-.sysbar{display:flex;justify-content:flex-end;height:36px;margin:0 0 4px}
-.sysbar .pwr{height:36px;min-width:0;padding:0 16px;font-size:var(--fs-m);border-color:var(--b);color:var(--d)}
 .row.menu{height:56px;font-size:var(--fs-m)}
 
 /* window shorter than 544 px (on-screen keyboard up): no downscaling, the screen content scrolls under the fixed tab bar */
@@ -116,7 +114,7 @@ html.short #view>*{position:relative;inset:auto;height:470px}
 /* Glow only on headings and text of 26 px and up: the small dim text (22-24 px, VT323's thin strokes) blurs with a 6 px halo. tests/shell/test_shell_chrome.py
    checks that no visible text under 26 px keeps a text-shadow; list a new small class here. */
 #status,.lab,.note,.cliprow .cl,[data-act=details],.info .lbl,.src .edit,.dsp .bandlab,.cliprow .cl2,.bsec,.brow .sb,.bnote,.ds,.qcur .sb,.qtag,.qsrc,.qnote,.btmain .rt,.btscreen .bcenter .d,.odev .l1 .tag,.odev .l2,
-.oinfo .sub,.orow .bdg,.orow .edit,.orow .fixed,.dvrow .st,.nasv .nb,.nasv .ntype span.d,.nasv .nsrv span.d,.nasv .nopt span.d,.nfpick,.qmode,.netcell .lab,.netrow .lk,.netrow .rt,.strip .stile .tl1,.rcsteps,.tile .tn,.sysbar .pwr{text-shadow:none}
+.oinfo .sub,.orow .bdg,.orow .edit,.orow .fixed,.dvrow .st,.nasv .nb,.nasv .ntype span.d,.nasv .nsrv span.d,.nasv .nopt span.d,.nfpick,.qmode,.netcell .lab,.netrow .lk,.netrow .rt,.strip .stile .tl1,.rcsteps,.tile .tn{text-shadow:none}
 /* dividers use the darker hairline, borders and outlines --b (F08: --b is 3.2:1 on black) */
 html .bhead,html .bdetail,html .qcur,html .qsrc,html .btstatus,html .btrow,html .netgrid,html .brow,html .bsec{border-bottom-color:var(--hair)}
 html .sbtrack,html .bandbar .mid,html .cliprow .rbtn{border-color:var(--hair)}

@@ -273,6 +273,12 @@ async def test_save_overwrites_own_preset_but_not_builtin(ctrl):
     assert ctrl.cfg["dsp"]["presets"]["warm"]["bass_db"] == 3
 
 
+async def test_save_refuses_the_swedish_names_of_the_builtins(ctrl):
+    for name in ("LJUS", "ljus", "VARM", "Varm"):
+        with pytest.raises(CommandError, match="built-in"):
+            await ctrl.handle_cmd(None, "dsp.preset_save", {"name": name})
+
+
 @pytest.mark.parametrize("bad", ["", "   ", "X" * 17, "BAD/NAME", "ÅNGSTRÖM", "tab\tname", "-DASH", "A\nB", 5, None])
 async def test_save_rejects_bad_names_all_or_nothing(ctrl, bad):
     before = copy.deepcopy(ctrl._user)

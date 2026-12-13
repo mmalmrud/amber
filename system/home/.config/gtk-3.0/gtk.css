@@ -1,10 +1,11 @@
 /* Amber look for squeekboard (read by GTK3 for every GTK3 app; the sq_* selectors only match squeekboard's widgets, the window rule below is global).
    UNVERIFIED on the Pi: squeekboard 1.43 node names sq_view / sq_button and classes altline, special, wide,
    action, latched, locked. If the keyboard stays light, check the squeekboard data/style.css of the installed version. */
-/* LIKELY cause of the white line above the keyboard (to be confirmed on the Pi): the light Adwaita window background of squeekboard's
-   GtkWindow shows wherever sq_view does not paint. This rule is global: it applies to every GTK3 window of this user (GTK CSS cannot
-   select by application); squeekboard is the only GTK3 app on the kiosk (Chromium draws its own windows), so only it turns black. */
+/* White line above the keyboard (confirmed on the Pi 2026-12-13): a 1 px light Adwaita border (#F5F4F3) on the top edge of squeekboard's
+   layer surface. The phosh-layer-surface / sq_view rule below removes it (tested live: gone with it, there without it). The window rule is
+   global to GTK3 apps (GTK CSS cannot select by application); squeekboard is the only GTK3 app on the kiosk. */
 window, window.background, .background { background-color: #000000; background-image: none; border: 0; box-shadow: none; }
+phosh-layer-surface, sq_view { border: 0; outline: 0; box-shadow: none; background-color: #000000; }
 sq_view, sq_view * { background-color: #000000; }
 sq_view { background-image: none; }
 sq_button {
