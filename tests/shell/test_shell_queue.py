@@ -88,11 +88,11 @@ def test_four_tabs_at_128_px_and_the_status_line_fits(page):
     fits = "() => { const e = document.getElementById('status'); return e.scrollWidth <= e.clientWidth; }"
     assert page.evaluate(fits)                                              # headphones + volume + CLIP
     page.evaluate("async () => (await import('/js/store.js')).store.setConnected(false)")
-    page.wait_for_selector("#st-link:not([hidden])")
-    assert page.evaluate(fits) and page.locator("#st-out").is_hidden()      # NO LINK hides the (stale) status text
+    page.wait_for_selector("#nolink:not([hidden])")
+    assert page.evaluate(fits) and page.locator("#st-out").is_hidden()      # no link: the banner shows and the (stale) status text is hidden
     page.evaluate("() => { const m = window.amberMock; m.state.services.camilladsp = false; m.push(); }")
     page.wait_for_selector("#st-dsp:not([hidden])")
-    assert page.evaluate(fits) and page.locator("#st-dsp").is_visible()     # all three at once: NO LINK, CLIP, DSP OFFLINE
+    assert page.evaluate(fits) and page.locator("#st-dsp").is_visible()     # NO LINK banner, CLIP and DSP OFFLINE at once
     shot(page, "tabs-4")
     page.evaluate("async () => (await import('/js/store.js')).store.setConnected(true)")
     page.evaluate("""() => { const m = window.amberMock; m.state.services.camilladsp = true; m.state.dsp.clipped = true;
@@ -189,7 +189,8 @@ def test_tap_context_row_offers_only_jump_and_queued_row_offers_nothing(page):
 
 def test_encoder_rotates_pushes_and_long_press_goes_back(page):
     open_queue(page)
-    for _ in range(4):                                                     # first turn reveals the cursor, then 3 rows down = first context row
+    encoder(page, "encoder_push")                                          # a push enters NAV and shows the cursor, then 3 rows down = first context row
+    for _ in range(3):
         encoder(page, "encoder", delta=1)
     assert page.locator(".qrow.focus").get_attribute("data-origin") == "context"
     encoder(page, "encoder_push")

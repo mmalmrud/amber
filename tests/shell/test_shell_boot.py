@@ -223,7 +223,7 @@ def test_boot_snapshot_renders_every_tab(browser, site, name):
     pg.wait_for_function("window.__amberReady === true")
     expect = "WIFI 51%" if name == "pi-real" else "OFFLINE"
     pg.wait_for_function("e => document.getElementById('st-net').textContent === e", arg=expect)
-    assert pg.is_hidden("#st-link")
+    assert pg.is_hidden("#nolink")
     for tab in ("src", "dsp", "sys", "now"):
         pg.click(f"[data-tab={tab}]")
         pg.wait_for_selector("#view > *")

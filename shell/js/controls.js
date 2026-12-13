@@ -9,7 +9,7 @@ export const bindControls = c => { ctl = c; };
 
 export function setValue(key, value) {
   store.setLocal(key, value);
-  return ctl.cmd('settings.set', { key, value }).then(level => { noteApply(level); return level; }, e => { ctl.note?.(errText(e)); });
+  return ctl.cmd('settings.set', { key, value }).then(level => { noteApply(level); return level; }, e => { ctl.fail?.(e); });
 }
 
 // ---- RESTART NEEDED / REBOOT NEEDED: a setting with apply restart|reboot takes effect only after that. The banner stays (bottom of the
@@ -35,7 +35,7 @@ let confirmEl = null;
 function closeConfirm() { if (!confirmEl) return; const c = confirmEl; confirmEl = null; c.el.remove(); ctl.refresh?.(); focus.setIndex(c.idx); ctl.syncInput?.(); }
 function confirmApply(lv, word) {
   if (confirmEl) return;
-  const run = () => { closeConfirm(); bar?.remove(); bar = null; needed = null; ctl.cmd('system.' + lv).catch(e => ctl.note?.(errText(e))); };
+  const run = () => { closeConfirm(); bar?.remove(); bar = null; needed = null; ctl.cmd('system.' + lv).catch(e => ctl.fail?.(e)); };
   const cancel = h('button', { class: 'btn big sbtn', 'data-act': 'apply-cancel', onclick: closeConfirm }, t('CANCEL'));
   const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'apply-confirm', onclick: run }, word);
   const el = h('div', { class: 'sheetwrap', 'data-sheet': 'apply' }, h('div', { class: 'scrim', onclick: closeConfirm }),
@@ -100,7 +100,11 @@ export function stepper(key) {
   };
 }
 
-// "LABEL      < value >" row (bool: whole row toggles). Pushes an encoder item into `items`.
+// A setting row, by type: bool = whole row toggles; string = text sheet; enum of up to SEG_MAX choices = segmented buttons in the row (every choice
+// visible, one tap); else "LABEL  < value >" with 72x56 arrows. A schema `note` (the explanation the label used to carry) goes under the row.
+const SEG_MAX = 4;
+// Segments only when the choices fit the row: short names anywhere, long ones (AMBER DUOTONE ...) only on a full-width page (`opts.wide`).
+const segFits = (sc, wide) => { const n = (sc.values || []).reduce((a, x) => a + fmtValue(sc, x).length, 0); return n <= (wide ? 48 : 24); };
 export function settingRow(key, items, opts = {}) {
   const sc = store.schemaFor(key); if (!sc) return null;
   const v = store.get(key), step = stepper(key);
@@ -112,6 +116,10 @@ export function settingRow(key, items, opts = {}) {
   } else if (sc.type === 'string') {
     row = h('button', { class: 'row pad', 'data-edit': 'text', onclick: () => editText(key) }, h('span', { class: 'lbl' + (opts.dim ? ' d' : '') }, label), h('span', { class: 'v' }, String(v ?? '').toUpperCase() || '-'));
     items.push({ el: row, kind: 'press', activate: () => editText(key) });
+  } else if (sc.type === 'enum' && (sc.values || []).length <= SEG_MAX && segFits(sc, opts.wide)) {
+    const seg = h('div', { class: 'seg' }, (sc.values || []).map(val => h('button', { class: 'btn' + (val === v ? ' on' : ''), 'data-val': String(val), onclick: () => setValue(key, val) }, fmtValue(sc, val))));
+    row = h('div', { class: 'row sr' }, h('span', { class: 'lbl' + (opts.dim ? ' d' : '') }, label), seg);
+    items.push({ el: row, kind: 'edit', step });
   } else {
     const bar = sc.unit === '%' && sc.min != null ? blocks(pct(v, sc.min, sc.max), 6) + ' ' : '';
     row = h('div', { class: 'row' }, h('span', { class: 'lbl' + (opts.dim ? ' d' : '') }, label),
@@ -122,7 +130,7 @@ export function settingRow(key, items, opts = {}) {
     items.push({ el: row, kind: 'edit', step });
   }
   row.dataset.key = key;
-  return row;
+  return sc.note ? h('div', { class: 'sitem' }, row, h('div', { class: 'note' }, t(String(sc.note)).toUpperCase())) : row;
 }
 
 // Segmented buttons for small enums (also bool).

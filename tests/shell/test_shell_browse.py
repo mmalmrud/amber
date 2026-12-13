@@ -176,14 +176,13 @@ def test_encoder_rotates_highlight_pushes_and_long_press_goes_back(page):
     The old version raced a requestAnimationFrame in the browse screen that reset the cursor after the first key presses."""
     enter_spotify(page)
     page.wait_for_function("window.amberMock.grabbed()")
-    page.keyboard.press("ArrowDown")                                       # first turn reveals the cursor
+    page.keyboard.press("ArrowDown")                                       # the first press enters NAV and shows the cursor
     page.keyboard.press("ArrowDown")
     page.wait_for_function("document.querySelector('.brow.focus')?.dataset.uri === 'spotify:playlist:chill'")
     for _ in range(6):
         page.keyboard.press("ArrowDown")
     assert page.evaluate("(() => { const f = document.querySelector('.brow.focus'), l = document.querySelector('.blist').getBoundingClientRect(), r = f.getBoundingClientRect(); return r.top >= l.top && r.bottom <= l.bottom; })()")
-    page.keyboard.press("ArrowUp")
-    for _ in range(8):
+    for _ in range(7):                                                     # back to the first row (one more would reach the tabs)
         page.keyboard.press("ArrowUp")
     page.keyboard.press("Enter")                                           # push on a browsable row drills in
     page.wait_for_selector(".bdetail")

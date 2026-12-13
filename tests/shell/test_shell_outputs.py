@@ -83,7 +83,7 @@ def calls(pg):
 
 
 def focus_seq(pg, n):
-    pg.keyboard.press("ArrowRight")                                          # the first turn only reveals the cursor
+    pg.keyboard.press("Enter")                                               # a push enters NAV and shows the cursor
     seq = []
     for _ in range(n):
         seq.append(pg.evaluate("""() => { const f = document.querySelector('.focus'); if (!f) return null;
@@ -96,7 +96,7 @@ def test_sys_row_and_subtitle(opened):
     pg = opened("mock=1&outputs=extra", go=False)
     pg.click("[data-tab=sys]")
     names = pg.locator("#view .row > span:first-child").all_inner_texts()
-    assert [n.replace("> ", "") for n in names] == ["ROOM CORRECTION", "OUTPUT MODE", "OUTPUTS", "AUDIO SETTINGS", "DISPLAY & IDLE", "NETWORK", "UPDATE", "POWER DOWN"]
+    assert [n.replace("> ", "") for n in names] == ["ROOM CORRECTION", "OUTPUT MODE", "OUTPUTS", "AUDIO SETTINGS", "DISPLAY & IDLE", "NETWORK", "UPDATE"]
     assert "3 DEVICES · 1 EXTRA" in pg.locator("#view .row", has_text="> OUTPUTS").inner_text()
     pg2 = opened("mock=1", go=False)
     pg2.click("[data-tab=sys]")
@@ -106,7 +106,7 @@ def test_sys_row_and_subtitle(opened):
 def test_menu_scrolls_to_power_down_with_the_encoder(opened):
     pg = opened("mock=1", go=False)
     pg.click("[data-tab=sys]")
-    pg.keyboard.press("ArrowRight")
+    pg.keyboard.press("Enter")                                               # NAV; POWER DOWN (top right) is the last item of the ring
     for _ in range(7):
         pg.keyboard.press("ArrowRight")
     assert "POWER DOWN" in pg.locator("#view .focus").inner_text()
@@ -562,7 +562,8 @@ def test_list_focus_order(opened):
 
 def test_list_encoder_enters_a_device_and_back_leaves(opened):
     pg = opened("mock=1&outputs=extra")
-    for _ in range(3):                                                                 # reveal the cursor on BACK, then DAC8X, then CODEC
+    pg.keyboard.press("Enter")                                                         # NAV, cursor on BACK, then DAC8X, then CODEC
+    for _ in range(2):
         pg.keyboard.press("ArrowRight")
     assert pg.evaluate("document.querySelector('.focus').dataset.dev") == CODEC
     pg.keyboard.press("Enter")

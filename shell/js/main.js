@@ -14,7 +14,7 @@ import { createBrowse } from './screens/browse.js';
 import { createQueue } from './screens/queue.js';
 import { createBluetooth } from './screens/bluetooth.js';
 import { attachBars } from './scrollbar.js';
-import { t, tr, onLang } from './i18n.js';
+import { t, tr, onLang, errText } from './i18n.js';
 
 // A long touch must never open Chromium's context menu (kiosk panel): block it everywhere, before any other handler.
 window.addEventListener('contextmenu', e => e.preventDefault(), true);
@@ -22,7 +22,6 @@ window.addEventListener('contextmenu', e => e.preventDefault(), true);
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const TABS = ['now', 'src', 'dsp', 'sys'];
-const TAB_PITCH = 136;                                  // 128 px tab + 8 px gap
 const TAB_OF = { browse: 'src', bt: 'src', que: 'now' };   // browse/search and the Bluetooth screen live under SRC, the queue is a sub-screen of NOW
 const route = { tab: 'now', sub: null };
 const ui = { busy: false, afterBusy: null };
@@ -37,15 +36,23 @@ const ctx = {
   // note(text): a short message in the top bar's status area (3.5 s), for events no screen shows by itself. Errors that belong to
   // a screen go inline there.
   note: text => showNote(text),
+  // fail(e): a user command failed. Shows `ERR <message>` as a top-bar note for 6 s (longer than a notice: it is something to read). Silent while
+  // the link is down: the NO LINK banner already says so. Use as `.catch(e => (ctx.fail || (() => {}))(e))`.
+  fail: e => { if (store.connected) showNote(errText(e), 6000); },
   openQueue: () => go('que'),                     // the queue screen: a sub-screen of NOW (from NOW's QUEUE button)
   queueFrom: { tab: 'now', sub: null },          // where the queue was opened from (its BACK / encoder long-press returns there)
 };
 const noteEl = $('note'); let noteT;
-function showNote(text) {
+function showNote(text, ms = 3500) {
   noteEl.textContent = String(text || ''); noteEl.hidden = !noteEl.textContent; header();
-  clearTimeout(noteT); noteT = setTimeout(() => { noteEl.hidden = true; noteEl.textContent = ''; header(); }, 3500);
+  clearTimeout(noteT); noteT = setTimeout(() => { noteEl.hidden = true; noteEl.textContent = ''; header(); }, ms);
 }
 bindControls(ctx);
+// The tabs are the head of the encoder ring (NAV mode): the item is the active tab, pushing it lets the turn cycle the tabs (kind 'edit').
+focus.setTabs({ get el() { return document.querySelector('.tab.active'); }, kind: 'edit',
+  step: d => { const i = TABS.indexOf(TAB_OF[route.tab] || route.tab); go(TABS[(i + Math.sign(d) + TABS.length) % TABS.length]); } });
+// NAV never times out while a sheet / confirm page is open or a wizard asks for it (view.navSticky()).
+focus.setSticky(() => !!document.querySelector('.sheetwrap, .confirm') || !!views[route.tab]?.navSticky?.());
 const input = setupInput(ctx);
 ctx.syncInput = () => input.sync();            // screens that fill their list after load tell the input layer to (un)grab the encoder
 link.onopen = () => input.resend();
@@ -83,17 +90,23 @@ function go(tab, sub = null) {
   else if (sub !== route.sub) focus.reset();
   route.tab = tab; route.sub = sub;
   const hl = TAB_OF[tab] || tab;
-  $('tabhl').style.transform = `translateX(${TABS.indexOf(hl) * TAB_PITCH}px)`;
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === hl));
+  placeHl();
   render(true);
   if (changedTab && motion() === 'full' && document.body.dataset.power !== 'off') wipe();
+}
+// The tab highlight follows the active tab's real box: tab widths are flexible (a long Swedish name such as SPELAS NU widens its tab).
+function placeHl() {
+  const b = document.querySelector('.tab.active'), hl = $('tabhl');
+  if (!b) return;
+  hl.style.width = b.offsetWidth + 'px'; hl.style.transform = `translateX(${b.offsetLeft - 12}px)`;
 }
 function wipe() {
   const w = $('wipe'), v = $('view');
   w.animate([{ transform: 'translateX(0)', opacity: 1 }, { transform: 'translateX(954px)', opacity: 1 }, { transform: 'translateX(954px)', opacity: 0 }], { duration: 280, easing: 'ease-out' });
   v.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 280, easing: 'ease-out' });
 }
-$('kbd').addEventListener('click', () => ctx.cmd('osk.toggle').catch(() => {}));
+$('kbd').addEventListener('click', () => ctx.cmd('osk.toggle').catch(ctx.fail));
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => go(b.dataset.tab, b.dataset.tab === route.tab ? null : null)));
 
 // Header status: while the volume changes (encoder, buttons, backend `volume` event) #st-vol shows VOL <dB> / MUTE in the top bar, in
@@ -113,9 +126,17 @@ function netText(n) {
   return t('OFFLINE');
 }
 function setText(el, s) { if (el.textContent !== s) { el.textContent = s; el.title = s; } }
+// NAV / VOL chip: NAV (filled) while the knob moves the cursor; VOL for 1.5 s when it goes back to the volume.
+const stMode = $('st-mode'); let modeT;
+focus.onMode(m => {
+  clearTimeout(modeT);
+  stMode.hidden = false; stMode.dataset.mode = m; setText(stMode, t(m === 'nav' ? 'NAV' : 'VOL')); header();
+  if (m === 'vol') modeT = setTimeout(() => { stMode.hidden = true; header(); }, 1500);
+});
 function header() {
   const s = store.state;
-  $('st-link').hidden = store.connected;
+  $('nolink').hidden = store.connected;                                    // no link: a banner over the dimmed, inert view (css #content.nolink)
+  $('content').classList.toggle('nolink', !store.connected);
   if (!s) return;
   $('st-clip').hidden = !s.dsp.clipped;
   const dspDown = s.services?.camilladsp === false;                      // CamillaDSP is not reachable: the volume shown would be a guess
@@ -140,7 +161,7 @@ function engineWarning(s) {
 }
 
 // A language change re-renders everything that is on screen (tabs and chips from index.html are refreshed by i18n.js itself).
-onLang(() => { if (!store.state) return; header(); engineWarning(store.state); if (!stVol.hidden) setText(stVol, volText()); render(true); });
+onLang(() => { placeHl(); if (stMode.dataset.mode) setText(stMode, t(stMode.dataset.mode === 'nav' ? 'NAV' : 'VOL')); if (!store.state) return; header(); engineWarning(store.state); if (!stVol.hidden) setText(stVol, volText()); render(true); });
 let hp = null, started = false;
 store.sub(kind => {
   if (kind === 'settings') applySettings();

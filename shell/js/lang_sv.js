@@ -4,8 +4,8 @@
 // tests/shell/test_i18n.py checks that every key used by the code, the settings schema and the backend messages is in this table.
 export const SV = {
   // ---- tabs and the fixed top-bar chips (index.html)
-  'NOW': 'SPELAS NU', 'SRC': 'KÄLLA', 'DSP': 'LJUD', 'SYS': 'SYSTEM',
-  'NO LINK': 'INGEN LÄNK', 'CLIP': 'CLIP', 'DSP OFFLINE': 'DSP AV', 'KBD': 'TANG', 'on-screen keyboard': 'tangentbord på skärmen',
+  'NOW': 'SPELAS NU', 'SRC': 'KÄLLA', 'DSP': 'TON', 'SYS': 'SYSTEM',
+  'NO LINK TO AMBER · RETRYING': 'INGEN LÄNK TILL AMBER · FÖRSÖKER IGEN', 'NAV': 'NAV', 'VOL': 'VOL', 'CLIP': 'CLIP', 'DSP OFFLINE': 'DSP AV', 'KBD': 'TGB', 'on-screen keyboard': 'tangentbord på skärmen',
   'MUTE': 'TYST', 'VOL {db}': 'VOL {db}', 'ETH': 'ETH', 'WIFI': 'WIFI', 'WIFI {n}%': 'WIFI {n}%', 'OFFLINE': 'INGET NÄT',
   'ENGINE EXPIRED': 'MOTOR UTGÅNGEN', 'ENGINE {n}D': 'MOTOR {n}D', 'ENGINE CHECK FAILED': 'MOTORKONTROLL MISSLYCKADES',
 
@@ -38,14 +38,14 @@ export const SV = {
   '1 DAY AGO': 'FÖR 1 DAG SEDAN', '{n} DAYS AGO': 'FÖR {n} DAGAR SEDAN',
   'THE ACCOUNT ONLY FEEDS BROWSING · PLAYBACK RUNS THROUGH THE ENGINE (SOLOIST, UPDATED WEEKLY, BUILDS EXPIRE AFTER 90 DAYS)':
     'KONTOT GER BARA BLÄDDRING · UPPSPELNINGEN GÅR VIA MOTORN (SOLOIST, UPPDATERAS VARJE VECKA, VERSIONER GÅR UT EFTER 90 DAGAR)',
-  'SPOTIFY ENGINE OFFLINE': 'SPOTIFY-MOTORN ÄR AV', "PAIR: CHOOSE '{name}' IN A SPOTIFY APP ONCE": "PARA: VÄLJ '{name}' I EN SPOTIFY-APP EN GÅNG",
+  'SPOTIFY ENGINE OFFLINE': 'SPOTIFY-MOTORN ÄR AV', "PAIR: CHOOSE '{name}' IN A SPOTIFY APP ONCE": "PARKOPPLA: VÄLJ '{name}' I EN SPOTIFY-APP EN GÅNG",
   'CAST TO {name} FROM THE SPOTIFY APP': 'SPELA TILL {name} FRÅN SPOTIFY-APPEN',
 
   // ---- SRC
   'NAS LIBRARY': 'NAS-BIBLIOTEK', 'MPV · COLOR VIDEO': 'MPV · FÄRGVIDEO', 'CAPTURE CARDS': 'LJUDKORT',
   'YT-DLP / MPV MISSING': 'YT-DLP / MPV SAKNAS', 'YT-DLP OR MPV MISSING': 'YT-DLP ELLER MPV SAKNAS',
   'NAS NOT CONFIGURED · TAP EDIT TO ADD A SERVER': 'NAS EJ INSTÄLLD · TRYCK ÄNDRA FÖR ATT LÄGGA TILL EN SERVER',
-  'PAIR A PHONE: SRC > BLUETOOTH': 'PARA EN TELEFON: KÄLLA > BLUETOOTH',
+  'PAIR A PHONE: SRC > BLUETOOTH': 'PARKOPPLA EN TELEFON: KÄLLA > BLUETOOTH',
 
   // ---- NOW and queue
   'NOW PLAYING': 'SPELAS NU', 'QUEUE': 'KÖ', 'SHOW VIDEO': 'VISA VIDEO', 'LEVEL': 'NIVÅ', 'NOTHING PLAYING': 'INGET SPELAS',
@@ -67,7 +67,7 @@ export const SV = {
   'NOT AVAILABLE FOR THIS ACCOUNT': 'INTE TILLGÄNGLIG FÖR DET HÄR KONTOT', 'NOTHING HERE': 'INGET HÄR',
   'PLAY': 'SPELA', 'FAVOURITE: ON': 'FAVORIT: PÅ', 'FAVOURITE: OFF': 'FAVORIT: AV', 'RECENT SEARCHES': 'SENASTE SÖKNINGAR',
   'TYPE TO SEARCH {name}': 'SKRIV FÖR ATT SÖKA I {name}', 'PLAY AUDIO ONLY': 'SPELA ENDAST LJUD', 'PLAY NEXT': 'SPELA NÄSTA',
-  'ADD TO QUEUE': 'LÄGG I KÖN', 'PLAY FROM HERE': 'SPELA FRÅN HÄR', 'PLAY NOW': 'SPELA NU', 'REMOVE FROM FAVOURITES': 'TA BORT FRÅN FAVORITER',
+  'ADD TO QUEUE': 'LÄGG I KÖN', 'PLAY FROM HERE': 'SPELA FRÅN HÄR', 'PLAY NOW': 'SPELA DIREKT', 'REMOVE FROM FAVOURITES': 'TA BORT FRÅN FAVORITER',
   'ADDING FIRST {n} TRACKS ONLY': 'LÄGGER BARA TILL DE {n} FÖRSTA LÅTARNA', 'ADDING {n} TRACKS TO QUEUE': 'LÄGGER TILL {n} LÅTAR I KÖN', 'ADDED {n} TRACKS TO QUEUE': '{n} LÅTAR LADES I KÖN',
   'ALREADY ADDING THESE TRACKS': 'DE HÄR LÅTARNA LÄGGS REDAN TILL', 'QUEUED {done} OF {total}': '{done} AV {total} LAGDA I KÖN',
   'QUEUED {done} OF {total} - SPOTIFY RATE LIMIT': '{done} AV {total} LAGDA I KÖN - SPOTIFY-GRÄNS NÅDD', 'QUEUED {done} OF {total} - SPOTIFY NOT CONNECTED': '{done} AV {total} LAGDA I KÖN - SPOTIFY ÄR INTE ANSLUTET',
@@ -76,7 +76,7 @@ export const SV = {
 
   // ---- DSP
   'PRESET: {name}': 'FÖRVAL: {name}', 'CLIPPING': 'KLIPPNING', 'CLIP: NONE': 'CLIP: INGEN', 'CLIP: {n} · LAST {ago}': 'CLIP: {n} · SENAST {ago}',
-  'HEADROOM {db} dB': 'HEADROOM {db} dB', 'NOTHING TO DELETE': 'INGET ATT RADERA', 'BUILT-IN PRESETS STAY': 'INBYGGDA FÖRVAL KAN INTE TAS BORT',
+  'HEADROOM {db} dB': 'TAKHÖJD {db} dB', 'NOTHING TO DELETE': 'INGET ATT RADERA', 'BUILT-IN PRESETS STAY': 'INBYGGDA FÖRVAL KAN INTE TAS BORT',
   'BYPASS': 'BYPASS', 'DSP ON': 'DSP PÅ', 'SAVE AS': 'SPARA SOM', 'NO SUB IN STEREO MODE': 'INGEN SUB I STEREOLÄGE',
   'CROSSOVER / SUB': 'DELNINGSFILTER / SUB', 'N/A: STEREO': 'EJ TILLÄMPLIG: STEREO', 'DSP: {state}': 'DSP: {state}',
   'BYPASS: EQ AND SHELVES OFF, LEVEL MATCHED': 'BYPASS: EQ OCH SHELF-FILTER AV, NIVÅANPASSAD', 'BASS MANAGEMENT': 'BASHANTERING',
@@ -90,7 +90,7 @@ export const SV = {
   'WINDOWS SHARES · SYNOLOGY · QNAP · ROUTERS · SMB': 'WINDOWS-DELNINGAR · SYNOLOGY · QNAP · ROUTRAR · SMB',
   'LINUX AND UNIX FILE SERVERS': 'LINUX- OCH UNIX-FILSERVRAR', 'UPNP MEDIA SERVERS · MINIDLNA · PLEX · JELLYFIN': 'UPNP-MEDIASERVRAR · MINIDLNA · PLEX · JELLYFIN',
   'NAS NOT CONFIGURED': 'NAS EJ INSTÄLLD', '{n} SERVER': '{n} SERVER', '{n} SERVERS': '{n} SERVRAR', '{n} OFFLINE': '{n} EJ NÅBAR',
-  'SCANNING': 'SÖKER IGENOM', 'SRC / NAS SERVERS': 'KÄLLA / NAS-SERVRAR', 'RESCAN': 'SÖK OM', 'ONLINE': 'NÅBAR', '+ ADD NAS': '+ LÄGG TILL NAS',
+  'SCANNING': 'SÖKER IGENOM', 'SRC / NAS SERVERS': 'KÄLLA / NAS-SERVRAR', 'RESCAN': 'SKANNA OM', 'ONLINE': 'NÅBAR', '+ ADD NAS': '+ LÄGG TILL NAS',
   'NO NAS SERVERS YET · ADD ONE: SAMBA (SMB), NFS OR DLNA': 'INGA NAS-SERVRAR ÄNNU · LÄGG TILL: SAMBA (SMB), NFS ELLER DLNA',
   'SCANNING THE LIBRARY · NEW MUSIC SHOWS UP WHEN IT IS DONE': 'SÖKER IGENOM BIBLIOTEKET · NY MUSIK DYKER UPP NÄR DET ÄR KLART',
   'SMB AND NFS SHARES ARE MOUNTED BY MPD (READ ONLY) · DLNA SERVERS ARE BROWSED OVER THE NETWORK · PASSWORDS STAY ON THIS DEVICE':
@@ -119,9 +119,9 @@ export const SV = {
   'ETHERNET': 'ETHERNET', 'SYS / NETWORK': 'SYSTEM / NÄTVERK', 'NETWORK MANAGER NOT AVAILABLE': 'NÄTVERKSHANTERAREN ÄR INTE TILLGÄNGLIG',
   'WI-FI AND ETHERNET CANNOT BE MANAGED FROM HERE': 'WI-FI OCH ETHERNET KAN INTE HANTERAS HÄRIFRÅN', 'WI-FI': 'WI-FI', 'NO ADAPTER': 'INGEN ADAPTER',
   'STATE': 'TILLSTÅND', 'NETWORK': 'NÄTVERK', 'SIGNAL': 'SIGNAL', 'METHOD': 'METOD', 'GATEWAY': 'GATEWAY', 'TURN WI-FI OFF?': 'STÄNG AV WI-FI?',
-  'WI-FI OFF': 'WI-FI AV', 'WI-FI: {state}': 'WI-FI: {state}', 'SCAN': 'SÖK', 'DISCONNECT': 'KOPPLA FRÅN', 'DISCONNECT {name}?': 'KOPPLA FRÅN {name}?',
+  'WI-FI OFF': 'WI-FI AV', 'WI-FI: {state}': 'WI-FI: {state}', 'SCAN': 'SKANNA', 'DISCONNECT': 'KOPPLA FRÅN', 'DISCONNECT {name}?': 'KOPPLA FRÅN {name}?',
   'IP CONFIG': 'IP-INSTÄLLNING', 'WI-FI IS OFF': 'WI-FI ÄR AV', 'TURN IT ON TO SEE NETWORKS': 'SLÅ PÅ DET FÖR ATT SE NÄTVERK',
-  'NO NETWORKS FOUND': 'INGA NÄTVERK HITTADES', 'TAP SCAN TO TRY AGAIN': 'TRYCK SÖK FÖR ATT FÖRSÖKA IGEN', 'SAVED': 'SPARAT', 'LOCK': 'LÅST', 'OPEN': 'ÖPPET',
+  'NO NETWORKS FOUND': 'INGA NÄTVERK HITTADES', 'TAP SCAN TO TRY AGAIN': 'TRYCK SKANNA FÖR ATT FÖRSÖKA IGEN', 'SAVED': 'SPARAT', 'LOCK': 'LÅST', 'OPEN': 'ÖPPET',
   'NO PORT': 'INGEN PORT', 'NO CABLE': 'INGEN KABEL', 'DISCONNECT ETHERNET?': 'KOPPLA FRÅN ETHERNET?', 'WAITING FOR AN ADDRESS (DHCP)': 'VÄNTAR PÅ EN ADRESS (DHCP)',
   'CONNECT': 'ANSLUT', 'SWITCH TO {name}?': 'BYTA TILL {name}?', 'SWITCH': 'BYT', '8-63 CHARACTERS': '8-63 TECKEN',
   'PASSWORD MUST BE 8-63 CHARACTERS': 'LÖSENORDET MÅSTE VARA 8-63 TECKEN', 'PASSWORD FOR {name}': 'LÖSENORD FÖR {name}', 'PREFIX': 'PREFIX',
@@ -134,14 +134,14 @@ export const SV = {
   'PAIRING — VISIBLE AS {name} {time}': 'PARKOPPLAR — SYNLIG SOM {name} {time}', 'NO PHONE CONNECTED': 'INGEN TELEFON ANSLUTEN',
   'BLUETOOTH NOT AVAILABLE': 'BLUETOOTH ÄR INTE TILLGÄNGLIGT', 'SOURCE › BLUETOOTH': 'KÄLLA › BLUETOOTH',
   'CONNECTED · TAP TO DISCONNECT': 'ANSLUTEN · TRYCK FÖR ATT KOPPLA FRÅN', 'TAP TO CONNECT': 'TRYCK FÖR ATT ANSLUTA',
-  'NO PAIRED PHONES': 'INGA PARADE TELEFONER', "TAP PAIR, THEN CHOOSE {name} IN THE PHONE'S BLUETOOTH SETTINGS": 'TRYCK PARA OCH VÄLJ SEDAN {name} I TELEFONENS BLUETOOTH-INSTÄLLNINGAR',
+  'NO PAIRED PHONES': 'INGA PARADE TELEFONER', "TAP PAIR, THEN CHOOSE {name} IN THE PHONE'S BLUETOOTH SETTINGS": 'TRYCK PARKOPPLA OCH VÄLJ SEDAN {name} I TELEFONENS BLUETOOTH-INSTÄLLNINGAR',
   'CANCEL {time}': 'AVBRYT {time}', 'PAIR': 'PARKOPPLA', 'SRC / BLUETOOTH SETTINGS': 'KÄLLA / BLUETOOTH-INSTÄLLNINGAR',
   'ON/OFF NEEDS A BACKEND RESTART · AUTO SOURCE: A PHONE THAT STARTS PLAYING TAKES OVER (LAST STARTED WINS) · PAIR IN SRC > BLUETOOTH':
-    'PÅ/AV KRÄVER ATT BACKEND STARTAS OM · AUTOKÄLLA: EN TELEFON SOM BÖRJAR SPELA TAR ÖVER (SENAST STARTADE VINNER) · PARA UNDER KÄLLA > BLUETOOTH',
+    'PÅ/AV KRÄVER ATT BACKEND STARTAS OM · AUTOKÄLLA: EN TELEFON SOM BÖRJAR SPELA TAR ÖVER (SENAST STARTADE VINNER) · PARKOPPLA UNDER KÄLLA > BLUETOOTH',
 
   // ---- SYS menu and sub-screens
   'ROOM CORRECTION': 'RUMSKORRIGERING', 'OUTPUT MODE': 'UTGÅNGSLÄGE', 'OUTPUTS': 'UTGÅNGAR', 'AUDIO SETTINGS': 'LJUDINSTÄLLNINGAR', 'FORMAT · LIMITS': 'FORMAT · GRÄNSER',
-  'DISPLAY & IDLE': 'SKÄRM & VILA', 'LANGUAGE · GLOW · TIMERS': 'SPRÅK · GLÖD · TIMRAR', 'UPDATE': 'UPPDATERA', 'POWER DOWN': 'STÄNG AV',
+  'DISPLAY & IDLE': 'SKÄRM & VILA', 'LANGUAGE': 'SPRÅK', 'BIT': 'BIT', 'UPDATE': 'UPPDATERA', 'POWER DOWN': 'STÄNG AV',
   'CHECKING': 'KONTROLLERAR', 'INSTALLING': 'INSTALLERAR', 'UP TO DATE': 'UPPDATERAD', 'VERSION · AUTO': 'VERSION · AUTO',
   'SYS / OUTPUT MODE': 'SYSTEM / UTGÅNGSLÄGE', 'CHANNEL MAP': 'KANALKARTA', '1-2 MAINS': '1-2 HUVUD', 'FULL RANGE L/R': 'FULLT FREKVENSOMRÅDE V/H',
   '3-4 VU METERS': '3-4 VU-METRAR', 'METER FEED': 'MÄTARMATNING', '5-6 SUB': '5-6 SUB', 'SUB OUT': 'SUB-UT', '7-8 PHONES': '7-8 HÖRLURAR', 'FIXED': 'FAST',
@@ -215,9 +215,9 @@ export const SV = {
   // ---- SYS > USB / YouTube
   'NO USB AUDIO INPUTS': 'INGA USB-LJUDINGÅNGAR', 'PLAYING': 'SPELAR', 'IN USE BY ROOM CORRECTION': 'ANVÄNDS AV RUMSKORRIGERINGEN', 'PLAYING: {name}': 'SPELAR: {name}',
   '{n} INPUT': '{n} INGÅNG', '{n} INPUTS': '{n} INGÅNGAR', 'ROOM CORRECTION HAS THIS INPUT · FINISH IT FIRST': 'RUMSKORRIGERINGEN ANVÄNDER DEN HÄR INGÅNGEN · AVSLUTA DEN FÖRST',
-  'SRC / USB': 'KÄLLA / USB', 'SRC / USB SETTINGS': 'KÄLLA / USB-INSTÄLLNINGAR', 'SWITCH TO IT ON SIGNAL': 'BYT TILL DEN VID SIGNAL',
+  'SRC / USB': 'KÄLLA / USB', 'SRC / USB SETTINGS': 'KÄLLA / USB-INSTÄLLNINGAR', 'SWITCH TO IT ON SIGNAL': 'VÄXLA TILL DEN VID SIGNAL',
   'TRIM IS A PLAYBACK GAIN (THE NOW LEVEL SHOWS IT) · SWITCH ON SIGNAL (OFF BY DEFAULT) LISTENS TO THE INPUT AND TAKES OVER WHEN THE RAW INPUT LEVEL, BEFORE TRIM, STAYS ABOVE THE THRESHOLD FOR THE HOLD TIME AND NOTHING ELSE IS PLAYING · ROOM CORRECTION AND A USB INPUT CANNOT USE ONE CARD AT THE SAME TIME':
-    'TRIMNING ÄR EN UPPSPELNINGSFÖRSTÄRKNING (NIVÅN PÅ SPELAS NU VISAR DEN) · BYT VID SIGNAL (AV SOM STANDARD) LYSSNAR PÅ INGÅNGEN OCH TAR ÖVER NÄR RÅNIVÅN, FÖRE TRIMNING, ÄR ÖVER TRÖSKELN UNDER HÅLLTIDEN OCH INGET ANNAT SPELAS · RUMSKORRIGERING OCH EN USB-INGÅNG KAN INTE ANVÄNDA SAMMA KORT SAMTIDIGT',
+    'TRIMNING ÄR EN UPPSPELNINGSFÖRSTÄRKNING (NIVÅN PÅ SPELAS NU VISAR DEN) · VÄXLA VID SIGNAL (AV SOM STANDARD) LYSSNAR PÅ INGÅNGEN OCH TAR ÖVER NÄR RÅNIVÅN, FÖRE TRIMNING, ÄR ÖVER TRÖSKELN UNDER HÅLLTIDEN OCH INGET ANNAT SPELAS · RUMSKORRIGERING OCH EN USB-INGÅNG KAN INTE ANVÄNDA SAMMA KORT SAMTIDIGT',
   'SRC / YOUTUBE SETTINGS': 'KÄLLA / YOUTUBE-INSTÄLLNINGAR', 'DEFAULT MODE': 'STANDARDLÄGE', 'MAX RESOLUTION': 'MAX UPPLÖSNING', 'VIDEO': 'VIDEO', 'AUDIO': 'LJUD',
   'VIDEO PLAYS FULL SCREEN, ENCODER LONG-PRESS RETURNS HERE (SOUND KEEPS PLAYING) · LOWER RESOLUTIONS DECODE EASIER ON THE PI 5 · APPLIES TO THE NEXT VIDEO':
     'VIDEON SPELAS PÅ HELA SKÄRMEN, LÅNGTRYCK PÅ RATTEN GÅR TILLBAKA HIT (LJUDET FORTSÄTTER) · LÄGRE UPPLÖSNING ÄR LÄTTARE ATT AVKODA PÅ PI 5 · GÄLLER NÄSTA VIDEO',
@@ -227,20 +227,31 @@ export const SV = {
   'Crossover slope': 'Filterbranthet', 'Sub level': 'Subnivå', 'Sub delay': 'Subfördröjning', 'Sub polarity inverted': 'Sub inverterad',
   'High-pass mains at the crossover': 'Högpassa huvudhögtalarna vid delningen', 'Room correction': 'Rumskorrigering', 'Target': 'Målkurva',
   'FLAT': 'LINJÄR', 'WARM (+2 DB BASS)': 'VARM (+2 DB BAS)', 'FULL BASS (+4 DB)': 'FULL BAS (+4 DB)', 'Max boost': 'Max höjning', 'Low limit': 'Nedre gräns', 'High limit': 'Övre gräns',
-  'Positions': 'Platser', 'Sweep level': 'Sweep-nivå', 'Measurement microphone (ALSA card id, empty = auto)': 'Mätmikrofon (ALSA-id, tomt = auto)',
-  'Microphone calibration file': 'Mikrofonens kalibreringsfil', 'DSP bypass (level matched)': 'DSP-bypass (nivåanpassad)', 'Preset': 'Förval', 'Parametric EQ (5 bands)': 'Parametrisk EQ (5 band)',
+  'Positions': 'Platser', 'Sweep level': 'Sweep-nivå', 
+  'Preset': 'Förval', 'Parametric EQ (5 bands)': 'Parametrisk EQ (5 band)',
   'Bass shelf': 'Basfilter', 'Treble shelf': 'Diskantfilter', 'Balance (+ = right)': 'Balans (+ = höger)', 'Meter reference': 'Mätarreferens', 'Meter feed tap': 'Mätarmatning',
-  'PRE': 'FÖRE', 'POST': 'EFTER', 'Sample rate': 'Samplingsfrekvens', 'Resampler (only if rates differ)': 'Omsamplare (vid behov)', 'FAST': 'SNABB', 'BALANCED': 'BALANSERAD',
+  'PRE': 'FÖRE', 'POST': 'EFTER', 'Sample rate': 'Samplingsfrekvens', 'FAST': 'SNABB', 'BALANCED': 'BALANSERAD',
   'HIGH': 'HÖG', 'Dither': 'Dither', 'TPDF': 'TPDF', 'SHAPED': 'FORMAD', 'Output bit depth': 'Bitdjup ut', 'Final limiter': 'Slutbegränsare', 'Limiter ceiling': 'Begränsartak',
-  'Max volume': 'Max volym', 'Start volume': 'Startvolym', 'Encoder step': 'Rattens steg', 'Headphone volume cap': 'Hörlursvolym, tak', 'Headphone start level': 'Hörlursstart',
+  'Max volume': 'Max volym', 'Start volume': 'Startvolym', 'Encoder step': 'Rattens steg', 'Headphone volume cap': 'Hörlursvolym, tak', 
   'Language / Språk': 'Språk / Language', 'ENGLISH': 'ENGLISH', 'SVENSKA': 'SVENSKA', 'Brightness': 'Ljusstyrka', 'Glow': 'Glöd', 'LOW': 'LÅG', 'MEDIUM': 'MEDEL', 'Scanlines': 'Rasterlinjer',
   'Motion': 'Rörelse', 'FULL': 'FULL', 'REDUCED': 'REDUCERAD', 'Cover art': 'Omslagsbild', 'AMBER DITHER': 'BÄRNSTEN, DITHER', 'AMBER DUOTONE': 'BÄRNSTEN, TVÅTON', 'FULL COLOUR': 'FULLFÄRG',
-  'Dim after': 'Dämpa efter', 'Dim level': 'Dämpningsnivå', 'Blank screen': 'Släckt skärm', 'DIM': 'DÄMPA', 'Screen off after': 'Skärm av efter', 'Soft standby after': 'Mjuk standby efter',
+  'Dim after': 'Dämpa efter', 'Dim level': 'Dämpningsnivå', 'Blank screen': 'Släckt skärm', 'DIM': 'DÄMPA', 'Screen off after': 'Skärm av efter', 
   'Main speakers output': 'Huvudhögtalarutgång', 'Subwoofer output': 'Subwooferutgång', 'Headphones output': 'Hörlursutgång', 'Extra speaker outputs': 'Extra högtalarutgångar',
-  'Bluetooth audio input (A2DP sink)': 'Bluetooth-ljudingång (A2DP)', 'Bluetooth device name': 'Bluetooth-enhetsnamn', 'Pairing window': 'Parningsfönster',
-  'Switch to Bluetooth when a phone starts playing': 'Byt till Bluetooth när en telefon börjar spela', "Phone volume slider follows and controls Amber's volume": 'Telefonens volymreglage följer och styr Ambers volym',
-  'YouTube default mode': 'YouTube-standardläge', 'YouTube max resolution': 'YouTube-maxupplösning', 'USB input signal threshold': 'USB-ingångens signaltröskel',
-  'USB input signal hold time': 'USB-ingångens signalhålltid', 'Automatic updates': 'Automatiska uppdateringar', 
+  'Pairing window': 'Parningsfönster',
+  
+  'YouTube default mode': 'YouTube-standardläge', 
+  'Automatic updates': 'Automatiska uppdateringar', 
+
+  // ---- ui-chrome: short setting labels with their explanation as a note (config/schema.json label / note), the high-contrast setting
+  'Resampler': 'Omsamplare', 'Only used if the rates differ': 'Används bara om frekvenserna skiljer', 'Standby after': 'Standby efter',
+  'Soft standby: the screen is off and playback stops': 'Mjuk standby: skärmen släcks och uppspelningen stoppas', 'Headphone start': 'Hörlursstart',
+  'DSP bypass': 'DSP-bypass', 'Level matched': 'Nivåanpassad', 'Microphone': 'Mikrofon', 'ALSA card id, empty = automatic': 'ALSA-id, tomt = automatiskt',
+  'Calibration file': 'Kalibreringsfil', 'Optional': 'Valfri', 'Bluetooth name': 'Bluetooth-namn', 'Auto-switch to Bluetooth': 'Autoväxla till Bluetooth',
+  'Switch when a phone starts playing': 'Växla när en telefon börjar spela', 'Phone volume control': 'Telefonens volymstyrning',
+  "The phone's volume slider follows and controls Amber's volume": 'Telefonens volymreglage följer och styr Ambers volym',
+  'YouTube resolution': 'YouTube-upplösning', 'Highest resolution played': 'Högsta upplösning som spelas', 'USB signal threshold': 'USB-signaltröskel', 'USB signal hold': 'USB-signalhåll',
+  'Bluetooth input': 'Bluetooth-ingång', 'A2DP sink: a phone plays through Amber': 'A2DP: en telefon spelar via Amber',
+  'High contrast': 'Hög kontrast', 'Glow and scanlines off, brighter borders': 'Glöd och rasterlinjer av, ljusare ramar',
 
   // ---- messages that come ready-made from the backend (Controller.notice, error replies, page titles and notes); matched by tr()
   '{name} DISCONNECTED': '{name} FRÅNKOPPLAD', '{name} CONNECTED': '{name} ANSLUTEN', 'SPOTIFY IS PLAYING ON {device}': 'SPOTIFY SPELAR PÅ {device}',
