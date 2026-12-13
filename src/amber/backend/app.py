@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import collections
+import asyncio
 import json
 import html
 import logging
@@ -130,18 +131,47 @@ async def ws_handler(request: web.Request) -> web.WebSocketResponse:
     await ws.prepare(request)
     client = Client(ws)
     ctrl.clients.add(client)
+    tasks: set[asyncio.Task] = set()
     try:
         await ws.send_str(json.dumps({"type": "state", "data": ctrl.snapshot()}))
         await ws.send_str(json.dumps({"type": "settings", "data": ctrl.settings_payload()}))
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
                 continue
-            await _handle_message(ctrl, client, msg.data)
+            t = asyncio.create_task(_run_message(ctrl, client, msg.data))   # one slow command must not block the socket
+            tasks.add(t)
+            t.add_done_callback(tasks.discard)
     finally:
+        for t in list(tasks):
+            t.cancel()
         ctrl.clients.discard(client)
         if client.grab:
             ctrl.changed()
     return ws
+
+
+SLOW_CMD_S = 10.0
+
+
+async def _run_message(ctrl: Controller, client: Client, text: str) -> None:
+    """Run one incoming message as its own task: warn when it takes over SLOW_CMD_S, survive a closed socket.
+    Commands may overlap; volume writes are serialized in the controller, the rest are independent or absolute."""
+    work = asyncio.ensure_future(_handle_message(ctrl, client, text))
+    try:
+        while True:
+            done, _ = await asyncio.wait({work}, timeout=SLOW_CMD_S)
+            if done:
+                break
+            log.warning("command still running after %.0f s: %s", SLOW_CMD_S, text[:200])
+        if not work.cancelled():
+            work.result()
+    except asyncio.CancelledError:
+        work.cancel()
+        raise
+    except (ConnectionResetError, RuntimeError) as e:          # the socket closed before the reply
+        log.debug("reply not sent, socket closed (%s)", e)
+    except Exception:
+        log.exception("message handling failed")
 
 
 async def _handle_message(ctrl: Controller, client: Client, text: str) -> None:
