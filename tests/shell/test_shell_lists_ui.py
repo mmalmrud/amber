@@ -70,7 +70,9 @@ def test_src_five_rows_fit_and_list_scrolls(page):
     page.wait_for_timeout(350)
     rows = page.evaluate("[...document.querySelectorAll('.src .srow')].map(e => { const r = e.getBoundingClientRect(); return [r.top, r.bottom, r.height]; })")
     assert len(rows) == 5 and all(r[2] == 80 for r in rows)
-    assert rows[-1][1] <= 544 and rows[1][0] - rows[0][1] == 8
+    assert rows[1][0] - rows[0][1] == 8                              # the SEARCH header sits above, so the fifth row is reached by scrolling
+    page.evaluate("document.querySelector('.src').scrollTop = 9999")
+    assert page.evaluate("document.querySelectorAll('.srow')[4].getBoundingClientRect().bottom") <= 544
     assert page.evaluate("getComputedStyle(document.querySelector('.src')).overflowY") == "auto"
     assert page.errors == []
 

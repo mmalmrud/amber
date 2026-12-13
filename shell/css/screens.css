@@ -76,8 +76,9 @@
 .src .row.warn small{color:var(--a)}
 .src .shead{display:flex;align-items:center;gap:16px;margin-bottom:12px}
 .src .shead .srch{width:200px;height:64px;font-size:30px;padding:0;flex:none}
-.src .shead .d{font-size:24px}
 .src .edit{width:150px;font-size:22px}
+.src .rt{display:flex;align-items:center;gap:20px;min-width:0}
+.src .rt small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .src .st{flex:none;font-weight:normal;font-size:22px;letter-spacing:1px;margin-right:16px;color:var(--d)}
 .src .st-play,.src .st-ok{color:var(--a)}
 .src .srow.on .st{color:#000}
@@ -155,8 +156,8 @@
 .stoggle{display:flex;gap:8px;flex:none}
 .stog{width:128px;min-width:0;height:64px;font-size:26px;padding:0}
 .stog.d{color:var(--d);border-style:dashed}       /* not configured: dashed, text at the readable dim colour (was border colour, 2.1:1) */
-.chips{display:flex;flex-wrap:wrap;gap:10px;padding:8px 12px}
-.chip{height:56px;min-width:0;padding:0 18px;font-size:26px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.schips{display:flex;flex-wrap:wrap;gap:10px;padding:8px 12px}
+.schip{height:56px;min-width:0;padding:0 18px;font-size:26px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bcenter.nores{height:260px;font-size:34px}
 .bcenter.nores .d{font-size:24px}
 .blist{position:relative;flex:1;min-height:0}

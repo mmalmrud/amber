@@ -134,7 +134,7 @@ def test_selecting_another_source_stops_the_usb_input(open_src):
     play_first(pg)
     pg.click("[data-tab=src]")
     pg.wait_for_timeout(300)
-    pg.locator(".srow", has_text="SPOTIFY").locator(".row").click()
+    pg.evaluate("window.amberMock.handlers['source.select']({source: 'spotify'})")      # SPOTIFY's row only browses now
     pg.wait_for_timeout(400)
     st = pg.evaluate("window.amberMock.state")
     assert st["now"]["source"] == "spotify" and st["usb"]["state"] == "idle" and st["usb"]["level_db"] is None
