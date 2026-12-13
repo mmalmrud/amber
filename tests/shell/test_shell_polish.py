@@ -1,0 +1,136 @@
+"""UI polish: shared pressed state on every tappable, dim-mode colours that stay amber (mock mode, 960x544)."""
+import colorsys
+import functools
+import http.server
+import re
+import threading
+from pathlib import Path
+
+import pytest
+
+pw = pytest.importorskip("playwright.sync_api")
+from browser_helper import launch_chromium  # noqa: E402
+
+SHELL = Path(__file__).resolve().parents[2] / "shell"
+
+
+@pytest.fixture(scope="module")
+def server():
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(SHELL))
+    handler.log_message = lambda *a, **k: None
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with pw.sync_playwright() as p:
+        b = launch_chromium(p)
+        yield b
+        b.close()
+
+
+@pytest.fixture()
+def page(browser, server):
+    pg = browser.new_page(viewport={"width": 960, "height": 544})
+    pg.errors = []
+    pg.on("pageerror", lambda e: pg.errors.append(str(e)))
+    pg.set_default_timeout(8000)
+    pg.goto(server + "/index.html?mock=1&outputs=extra")
+    pg.wait_for_selector(".now .title")
+    yield pg
+    assert pg.errors == []
+    pg.close()
+
+
+def tab(pg, name):
+    pg.click(f"[data-tab={name}]")
+    pg.wait_for_timeout(350)
+
+
+def press_cycle(pg, sel, end="pointerup"):
+    """pointerdown puts .pressed on the tappable and a border/line you can see; pointerup / pointercancel takes it off again."""
+    loc = pg.locator(sel).first
+    loc.dispatch_event("pointerdown")
+    assert loc.evaluate("e => e.classList.contains('pressed')"), sel
+    lit = loc.evaluate("e => { const c = getComputedStyle(e); return [c.borderTopColor, c.boxShadow]; }")
+    assert "rgb(255, 176, 0)" in lit[0] or "rgb(255, 176, 0)" in lit[1], (sel, lit)
+    loc.dispatch_event(end)
+    assert not loc.evaluate("e => e.classList.contains('pressed')"), (sel, end)
+
+
+def test_pressed_state_on_now_controls(page):
+    for sel in (".transport .tb", ".transport .vb", ".transport .mutebtn", ".transport .qbtn"):
+        press_cycle(page, sel)
+    press_cycle(page, "[data-tab=src]", "pointercancel")
+
+
+def test_pressed_state_on_rows_chips_tabs_segments(page):
+    tab(page, "sys")
+    press_cycle(page, ".sysmenu .row")
+    page.locator(".sysmenu .row").nth(4).click()               # SETTINGS display: segmented rows
+    page.wait_for_timeout(350)
+    press_cycle(page, ".row .seg .btn")
+    press_cycle(page, ".row .arr, .row .btn", "pointercancel")
+
+
+def test_pressed_state_on_dsp_chip_and_sheet_buttons(page):
+    tab(page, "dsp")
+    press_cycle(page, ".dsp .chip")
+    page.click("[data-act=save]")
+    page.wait_for_selector(".sheet.top .sfield")
+    press_cycle(page, ".sheet.top .sbtn:not(.btok)")
+    press_cycle(page, "[data-act=confirm-save]", "pointercancel")
+
+
+def test_pressed_state_on_list_rows_and_sheet_item(page):
+    tab(page, "src")
+    page.get_by_text("SPOTIFY").first.click()
+    page.wait_for_selector(".brow")
+    page.wait_for_timeout(350)
+    press_cycle(page, ".brow")
+    press_cycle(page, ".brow", "pointercancel")
+
+
+def test_only_one_pressed_at_a_time(page):
+    page.locator(".transport .tb").first.dispatch_event("pointerdown")
+    page.locator("[data-tab=src]").dispatch_event("pointerdown")
+    assert page.evaluate("document.querySelectorAll('.pressed').length") == 1
+
+
+def hue(rgb):
+    return colorsys.rgb_to_hsv(*(c / 255 for c in rgb))[0] * 360
+
+
+def parse(color):
+    c = color.strip()
+    if c.startswith("#"):
+        return tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
+    return tuple(int(x) for x in re.findall(r"\d+", c)[:3])
+
+
+@pytest.mark.parametrize("contrast", [False, True])
+def test_dim_mode_keeps_amber_hues(page, contrast):
+    page.evaluate("c => { if (c) document.documentElement.dataset.contrast = 'high'; document.body.dataset.power = 'dim'; }", contrast)
+    page.evaluate("document.getElementById('app').style.setProperty('--dimmask', '.65')")
+    for name in ("--a", "--d", "--b", "--hair"):
+        raw = page.evaluate(f"getComputedStyle(document.getElementById('app')).getPropertyValue('{name}')")
+        rgb = parse(raw)
+        dimmed = tuple(round(c * .35) for c in rgb)                     # what the black #dim layer leaves
+        assert 24 <= hue(dimmed) <= (39 if name == '--a' else 35), (name, raw, dimmed, hue(dimmed))
+    # the actual painted NOW volume-bar stripe colour (a pixel of the screenshot) is orange, not olive
+    page.wait_for_timeout(1300)                                         # the #dim layer fades in over 1 s
+    box = page.locator(".volbox").bounding_box()
+    page.evaluate("document.querySelector('.volbox i').style.clipPath = 'none'")
+    png = page.screenshot(clip=box)
+    import base64
+    px = page.evaluate("""async b64 => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+      const out = []; for (let i = 10; i < 150; i++) { const d = x.getImageData(i, 30, 1, 1).data; if (d[0] > 20) out.push([d[0], d[1], d[2]]); }
+      return out; }""", base64.b64encode(png).decode())
+    assert px
+    assert all(24 <= hue(p) <= 37 for p in px[:40]), px[:5]
