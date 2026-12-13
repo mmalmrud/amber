@@ -299,3 +299,169 @@ def test_language_is_in_display_settings_and_shows_native_names(page):
     assert "LANGUAGE" in first.inner_text() and "ENGLISH" in first.inner_text()
     set_language(page, "sv")
     assert "SVENSKA" in page.locator("[data-key='display.language']").inner_text()
+
+
+# ------------------------------------------------------------------------------------------------ missing translations, found by running the panel
+NAMES = {"SPOTIFY", "YOUTUBE", "BLUETOOTH", "NAS", "USB", "MPV", "DB", "HZ", "DSP", "EQ", "DLNA", "SMB", "NFS", "SAMBA", "HDMI", "WI-FI", "LAN", "VU", "AMBER", "SOLOIST",
+         "CAMILLADSP", "MPD", "FILESERVER", "MINIDLNA", "OK", "N/A", "KHZ", "MS", "GPIO", "IP", "DHCP", "PSK", "SSID", "A2DP", "AVRCP", "TV", "L", "R", "LOUDNESS"}
+
+
+def real_misses(pg):
+    """Texts the panel asked for in Swedish that have no entry: names, numbers, and mixed case text (music metadata, names the user typed) are not counted."""
+    got = pg.evaluate("import('/js/i18n.js').then(m => ({ t: [...m.misses.t], tr: [...m.misses.tr] }))")
+    out = set()
+    for k in got["t"] + got["tr"]:
+        words = re.findall(r"[A-ZÅÄÖa-zåäö]{2,}", re.sub(r"\{\w+\}", "", k))
+        if not words or k != k.upper() and k in got["tr"] and k not in got["t"] and re.search("[a-z]", k):
+            continue                                     # a number, or text from the music library
+        if all(w.upper() in NAMES for w in words):
+            continue
+        out.add(k)
+    return sorted(out)
+
+
+def fail_note(pg, cmd, args=None, err=None):
+    """Run a command that the mock refuses, through the same ctx.fail the screens use; return the top bar text."""
+    pg.evaluate("([c, a, e]) => { const x = window.__amber; (e ? Promise.reject(Object.assign(new Error(e.message), e)) : x.cmd(c, a)).catch(x.fail); }", [cmd, args or {}, err])
+    settle(pg, 120)
+    return pg.inner_text("#note")
+
+
+def test_command_error_carries_its_template():
+    import sys
+    sys.path.insert(0, str(ROOT / "src"))
+    from amber.backend.controller import CommandError
+    e = CommandError("seconds must be {lo}..{hi}", lo=5, hi=9)
+    assert str(e) == "seconds must be 5..9" and e.key == "seconds must be {lo}..{hi}" and e.params == {"lo": "5", "hi": "9"}
+    e = CommandError("unknown preset {name}", name=repr("X"))
+    assert str(e) == "unknown preset 'X'"
+    assert str(CommandError("NO SUCH USB INPUT")) == "NO SUCH USB INPUT" and CommandError("NO SUCH USB INPUT").params == {}
+
+
+def command_error_keys() -> set:
+    """Every English message a CommandError can be raised with (static template, both branches of a conditional)."""
+    import ast
+    out = set()
+    for f in glob.glob(str(ROOT / "src/amber/backend/*.py")):
+        for n in ast.walk(ast.parse(Path(f).read_text())):
+            if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", "")) == "CommandError" and n.args:
+                a = n.args[0]
+                for c in ([a.body, a.orelse] if isinstance(a, ast.IfExp) else [a]):
+                    if isinstance(c, ast.Constant) and isinstance(c.value, str):
+                        out.add(c.value)
+    return out
+
+
+def test_every_command_error_has_a_swedish_entry():
+    missing = sorted(command_error_keys() - {k for k, _ in pairs()})
+    assert not missing, "CommandError texts without a Swedish entry:\n" + "\n".join(missing)
+
+
+def test_swedish_panel_has_no_untranslated_text(page):
+    set_language(page, "sv")
+    # tabs and settings
+    for name in ("now", "src", "dsp", "sys"):
+        tab(page, name)
+    tab(page, "now"); page.click(".qbtn"); settle(page, 300); page.click(".qback")
+    tab(page, "src")
+    for i in range(5):
+        tab(page, "src"); page.locator(".srow .edit").nth(i).click(); settle(page, 300)
+    # DSP: presets in Swedish, the save and delete sheets, the crossover screen
+    tab(page, "dsp")
+    chips = page.evaluate("[...document.querySelectorAll('.chip')].map(c => c.textContent)")
+    assert chips[:5] == ["LINJÄR", "VARM", "LJUS", "RÖST", "LOUDNESS"], chips
+    page.click("[data-act=save]"); settle(page, 200)
+    page.fill(".sfield", "EGET 1"); page.fill(".sfield", "VARM"); settle(page, 100)
+    assert "INBYGGT" in page.inner_text(".smsg")
+    page.fill(".sfield", "MITT"); page.click("[data-act=confirm-save]"); settle(page, 400)
+    assert page.locator(".chip", has_text="MITT").count() == 1
+    page.click("[data-act=delete]"); settle(page, 200)
+    assert "TA BORT MITT?" in page.inner_text(".stitle") or "RADERA MITT?" in page.inner_text(".stitle")
+    page.click("[data-act=confirm-delete]"); settle(page, 300)
+    page.click("[data-row=crossover]"); settle(page, 300)
+    # browse pages: Spotify, NAS and YouTube (the roots and the library shortcuts come from the backend)
+    for row in range(3):
+        tab(page, "src")
+        page.locator(".srow .row").nth(row).click(); settle(page, 700)
+        for _ in range(2):
+            b = page.locator(".brow.br-b")
+            if b.count():
+                b.first.click(); settle(page, 500)
+    # backend errors through ctx.fail: with and without key + params
+    notes = [
+        fail_note(page, "dsp.preset", {"name": "NOPE"}),
+        fail_note(page, "dsp.preset_delete", {"name": "FLAT"}),
+        fail_note(page, "sleep.set", {"minutes": 9999}),
+        fail_note(page, "transport.seek", {"position": 3}),
+        fail_note(page, "usb.play", {"device": "none"}),
+        fail_note(page, "x", err={"message": "unknown source 'x'", "key": "unknown source {source}", "params": {"source": "'x'"}}),
+        fail_note(page, "x", err={"message": "unknown preset 'X'", "key": "unknown preset {name}", "params": {"name": "'X'"}}),
+        fail_note(page, "x", err={"message": "bluetooth.device_name: must be at most 32 characters"}),
+    ]
+    assert notes[5] == "FEL OKÄND KÄLLA 'X'" and notes[6] == "FEL OKÄNT FÖRVAL 'X'", notes
+    assert notes[7] == "FEL bluetooth.device_name: MÅSTE VARA HÖGST 32 TECKEN".upper() or notes[7].endswith("HÖGST 32 TECKEN"), notes
+    assert all(n.startswith("FEL ") for n in notes), notes
+    miss = real_misses(page)
+    assert not miss, "texts without a Swedish entry on the Swedish screens:\n" + "\n".join(miss)
+    assert page.errors == []
+
+
+def test_swedish_browse_pages_have_no_untranslated_text(page, server):
+    """The roots, library shortcuts and sections of the browse tree for NAS, Spotify and YouTube (text made by the backend)."""
+    page.goto(server + "/index.html?mock=1&nas=1")
+    page.wait_for_selector(".now .title", timeout=20000)
+    set_language(page, "sv")
+    tab(page, "src"); page.locator(".srow .row").nth(0).click(); settle(page, 800)
+    seen = [page.inner_text("#view")]
+    for _ in range(3):                                            # NAS > server > ARTISTER / ALBUM / MAPPAR
+        b = page.locator(".brow.br-b")
+        if not b.count():
+            break
+        b.first.click(); settle(page, 600); seen.append(page.inner_text("#view"))
+    for _ in range(2):                                            # back to the server page, then into ALBUM and MAPPAR
+        page.click(".bk"); settle(page, 400)
+    for label in ("ALBUM", "MAPPAR"):
+        page.locator(".brow", has_text=label).first.click(); settle(page, 600); seen.append(page.inner_text("#view"))
+        page.click(".bk"); settle(page, 400)
+    page.click(".bsearch, #view button:has-text('SÖK')"); settle(page, 300)
+    page.fill(".sfield", "blue"); page.keyboard.press("Enter"); settle(page, 800); seen.append(page.inner_text("#view"))
+    tab(page, "src"); page.locator(".srow .row").nth(1).click(); settle(page, 800)             # Spotify home and its library shortcuts
+    seen.append(page.inner_text("#view"))
+    page.locator(".brow", has_text="GILLADE").first.click(); settle(page, 600); seen.append(page.inner_text("#view"))
+    tab(page, "src"); page.locator(".srow .row").nth(3).click(); settle(page, 800)             # YouTube
+    settle(page, 300)                                             # YouTube opens in search mode
+    page.fill(".sfield", "jazz"); page.keyboard.press("Enter"); settle(page, 1200); seen.append(page.inner_text("#view"))
+    text = "\n".join(seen)
+    for w in ("FOLDERS", "FROM THE LIBRARY TAGS", "PLAYLISTS", "LIKED SONGS", "ARTISTS YOU FOLLOW", "VIDEOS", "SEARCH"):
+        assert w not in text, (w, text)
+    assert "MAPPAR" in text and "FRÅN BIBLIOTEKETS TAGGAR" in text and "VIDEOR" in text, text
+    miss = real_misses(page)
+    assert not miss, "texts without a Swedish entry on the Swedish browse pages:\n" + "\n".join(miss)
+
+
+DSP_OVERFLOW = """() => [...document.querySelectorAll('#view button, #view .chip, #view .lab, #view .lbl, #view .cl > div, #view .note, #view .sheet .nm, #view .smsg')]
+  .filter(e => e.offsetParent !== null && e.scrollWidth > e.clientWidth)
+  .map(e => (e.className || e.tagName) + ': ' + e.innerText.trim().slice(0, 40) + ' ' + e.scrollWidth + '>' + e.clientWidth)"""
+
+
+def test_swedish_dsp_buttons_and_labels_do_not_overflow(page):
+    set_language(page, "sv")
+    tab(page, "dsp")
+    assert page.inner_text(".cl > div") == "VOLYMMARGINAL 3.0 dB · AUTO", page.inner_text(".cl > div")
+    assert page.inner_text("[data-act=clip-reset]") == "NOLLSTÄLL KLIPP"
+    assert "AUTOMATISKT" in page.inner_text(".dsp .note")
+    assert page.locator(".cliprow").evaluate("e => getComputedStyle(e).borderTopWidth") == "0px"      # information, not a control
+    assert page.evaluate(DSP_OVERFLOW) == []
+    shot(page, "sv-dsp-main")
+    page.click("[data-act=save]"); settle(page, 200)
+    page.fill(".sfield", "A" * 16); settle(page, 100)
+    assert page.evaluate(DSP_OVERFLOW) == []
+    page.fill(".sfield", ""); settle(page, 100)
+    assert page.evaluate(DSP_OVERFLOW) == []
+    page.fill(".sfield", "MITT"); page.click("[data-act=confirm-save]"); settle(page, 400)
+    page.click("[data-act=delete]"); settle(page, 200)
+    assert page.evaluate(DSP_OVERFLOW) == []
+    page.click("[data-act=confirm-delete]"); settle(page, 300)
+    page.click("[data-row=crossover]"); settle(page, 300)
+    assert page.evaluate(DSP_OVERFLOW) == []
+    shot(page, "sv-dsp-crossover")

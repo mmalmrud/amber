@@ -3,7 +3,7 @@ import { store } from '../store.js';
 import { focus } from '../focus.js';
 import { h, pct, blocks, labelFor, fmtDb } from '../dom.js';
 import { settingRow, segmented, bandSlider, setValue } from '../controls.js';
-import { t, tr, errText } from '../i18n.js';
+import { t, tr, errText, N_ } from '../i18n.js';
 
 const hz = f => (f >= 1000 ? +(f / 1000).toFixed(1) + 'K' : String(f));
 // The one sub-screen header (browse, queue, Bluetooth and every SRC / SYS / DSP settings screen): a 76 px bar with the 124 x 64 BACK
@@ -30,9 +30,17 @@ function eqBands(items, ui) {
 
 // Presets come from the dsp.presets definitions (built-ins first, then the saved ones); 'custom' is shown when the bands were edited by hand.
 const NAME_MAX = 16, NAME_OK = /^[A-Z0-9][A-Z0-9 .+_-]*$/;                  // same rules as settings.normalize_preset_name
-// The generated name "CUSTOM n" is stored as is but shown with the translated prefix (EGET n in Swedish); typing it back maps it to the stored form.
-const dispName = n => String(n).toUpperCase().replace(/^CUSTOM(?= \d+$)/, () => t('CUSTOM'));
-const storeName = v => { const w = t('CUSTOM'); return w !== 'CUSTOM' && v.startsWith(w + ' ') && /^\d+$/.test(v.slice(w.length + 1)) ? 'CUSTOM' + v.slice(w.length) : v; };
+// The built-in presets are shown with a translated name (FLAT = LINJÄR); the stored name never changes. The generated name "CUSTOM n" is stored as is but
+// shown with the translated prefix (EGET n in Swedish); typing a translated name back maps it to the stored one. Names the user saved are never translated.
+const BUILTIN = [N_('FLAT'), N_('WARM'), N_('BRIGHT'), N_('VOCAL'), N_('LOUDNESS')];
+const dispName = n => {
+  const u = String(n).toUpperCase();
+  return BUILTIN.includes(u) && !(store.state?.dsp?.user_presets || []).includes(n) ? t(u) : u.replace(/^CUSTOM(?= \d+$)/, () => t('CUSTOM'));
+};
+const storeName = v => {
+  const b = BUILTIN.find(x => t(x) === v); if (b) return b;
+  const w = t('CUSTOM'); return w !== 'CUSTOM' && v.startsWith(w + ' ') && /^\d+$/.test(v.slice(w.length + 1)) ? 'CUSTOM' + v.slice(w.length) : v;
+};
 const normName = v => storeName(String(v).trim().replace(/ +/g, ' ').toUpperCase());
 const ago = tm => { const s = Math.max(0, Math.floor(Date.now() / 1000 - tm)); return s < 60 ? s + t('S') : s < 3600 ? Math.floor(s / 60) + t('M') : Math.floor(s / 3600) + t('H'); };
 const fail = ctx => e => ctx.note(errText(e));
@@ -57,12 +65,14 @@ function clipText(d) {
   return t('CLIP: {n} · LAST {ago}', { n: c.count, ago: c.last_at ? t('{t} AGO', { t: ago(c.last_at) }) : '--' });
 }
 function clipRow(ctx, items, d) {
+  // Information, not a control: the headroom is the preamp cut that follows the EQ boost by itself (AUTO), so the row has no border and no focus stop;
+  // only the RESET CLIP button (the clip counter) is a button. The explanation sits in the note line under the body (mainView).
   const line = h('div', { class: 'cl2' + (d.clipped ? ' hot' : '') }, clipText(d));
   const reset = () => ctx.cmd('dsp.clip_reset').catch(fail(ctx));
-  const btn = h('button', { class: 'btn big rbtn' + (d.clip?.count ? '' : ' dis'), 'data-act': 'clip-reset', onclick: reset }, t('RESET'));
+  const btn = h('button', { class: 'btn big rbtn' + (d.clip?.count ? '' : ' dis'), 'data-act': 'clip-reset', onclick: reset }, t('RESET CLIP'));
   items.push({ el: btn, kind: 'press', activate: reset });
-  return h('div', { class: 'row cliprow', 'data-row': 'clip' },
-    h('div', { class: 'cl' }, h('div', {}, t('HEADROOM {db} dB', { db: (d.headroom_db ?? 0).toFixed(1) })), line), btn);
+  return h('div', { class: 'cliprow', 'data-row': 'clip' },
+    h('div', { class: 'cl' }, h('div', {}, t('HEADROOM {db} dB · AUTO', { db: (d.headroom_db ?? 0).toFixed(1) })), line), btn);
 }
 
 function mainView(ctx, items, ui, sheets) {
@@ -86,7 +96,7 @@ function mainView(ctx, items, ui, sheets) {
     h('span', {}, t('CROSSOVER / SUB')), off ? h('span', { class: 'd' }, t('N/A: STEREO')) : h('span', {}, '>'));   // no sub output in stereo mode: shown, not reachable, with the reason
   if (!off) items.push({ el: xo, kind: 'press', activate: goXo });
   right.append(xo);
-  const status = d.state && d.state !== 'running' ? t('DSP: {state}', { state: tr(String(d.state)).toUpperCase() }) : d.bypass ? t('BYPASS: EQ AND SHELVES OFF, LEVEL MATCHED') : '';
+  const status = d.state && d.state !== 'running' ? t('DSP: {state}', { state: tr(String(d.state)).toUpperCase() }) : d.bypass ? t('BYPASS: EQ AND SHELVES OFF, LEVEL MATCHED') : t('HEADROOM IS LOWERED AUTOMATICALLY SO EQ BOOSTS DO NOT CLIP');
   return h('div', { class: 'dsp' }, top, h('div', { class: 'body' }, eq, right), h('div', { class: 'note' }, status));
 }
 
@@ -198,7 +208,7 @@ export function createDsp(ctx, route, ui) {
     if (sheet) return;
     const go = async () => { try { await ctx.cmd('dsp.preset_delete', { name }); close(); } catch (e) { close(); fail(ctx)(e); } };
     const cancel = h('button', { class: 'btn big sbtn', onclick: close }, t('CANCEL')), ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'confirm-delete', onclick: go }, t('DELETE'));
-    const box = h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, t('DELETE {name}?', { name: String(name).toUpperCase() }))), h('div', { class: 'sgrid' }, cancel, ok));
+    const box = h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, t('DELETE {name}?', { name: dispName(name) }))), h('div', { class: 'sgrid' }, cancel, ok));
     mount(box, 0, [{ el: cancel, kind: 'press', activate: close }, { el: ok, kind: 'press', activate: go }]);
   }
   return api;

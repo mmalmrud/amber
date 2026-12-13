@@ -89,7 +89,12 @@ DSP_KEYS = ("dsp.", "sub.", "output.", "vu.", "audio.", "room_correction.", "out
 
 
 class CommandError(Exception):
-    pass
+    """A refused command. `key` is the English template with {name} placeholders and `params` its values (docs/ARCHITECTURE.md
+    "Language"); str() is the filled English text. The reply carries both so the shell can translate the message."""
+
+    def __init__(self, key: str, **params):
+        super().__init__(re.sub(r"\{(\w+)\}", lambda m: str(params.get(m.group(1), m.group(0))), key) if params else key)
+        self.key, self.params = key, {k: str(v) for k, v in params.items()}
 
 
 class Client:
@@ -1192,7 +1197,7 @@ class Controller:
         """browse.play for youtube:video:<id> {action: now|next|queue, audio?: bool (default: settings youtube.default_mode)}."""
         action = a.get("action") or "now"
         if action not in ("now", "next", "queue"):
-            raise CommandError(f"unknown play action {action!r} for YouTube")
+            raise CommandError("unknown play action {action} for YouTube", action=repr(action))
         audio = a.get("audio")
         if audio is not None and not isinstance(audio, bool):
             raise CommandError("audio must be true or false")
@@ -1393,7 +1398,7 @@ class Controller:
             seconds = a.get("seconds")
             if seconds is not None:
                 if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not BT_PAIR_MIN_S <= seconds <= BT_PAIR_MAX_S:
-                    raise CommandError(f"seconds must be {BT_PAIR_MIN_S}..{BT_PAIR_MAX_S}")
+                    raise CommandError("seconds must be {lo}..{hi}", lo=BT_PAIR_MIN_S, hi=BT_PAIR_MAX_S)
             until = await bt.pair_start(seconds)
             if until is None:
                 raise CommandError("BLUETOOTH NOT AVAILABLE")
@@ -1408,10 +1413,10 @@ class Controller:
             if not isinstance(addr, str) or not BT_ADDR.match(addr):
                 raise CommandError("bad Bluetooth address")
             if not await getattr(bt, action)(addr.upper()):
-                raise CommandError(f"COULD NOT {action.upper()}")
+                raise CommandError("COULD NOT CONNECT" if action == "connect" else "COULD NOT DISCONNECT")
             self.changed()
             return None
-        raise CommandError(f"unknown command {cmd}")
+        raise CommandError("unknown command {cmd}", cmd=cmd)
 
     async def _network_cmd(self, cmd: str, a: dict) -> Any:
         net = self.network
@@ -1451,7 +1456,7 @@ class Controller:
                         raise CommandError("PASSWORD MUST BE 8-63 CHARACTERS")
                     await net.connect(ssid, psk)
             else:
-                raise CommandError(f"unknown command {cmd}")
+                raise CommandError("unknown command {cmd}", cmd=cmd)
         except network_mod.NetworkError as e:
             self.changed()
             raise CommandError(str(e)) from e
@@ -1617,7 +1622,7 @@ class Controller:
         except settings.SettingsError as e:
             raise CommandError(str(e)) from e
         except (KeyError, TypeError, ValueError) as e:
-            raise CommandError(f"bad arguments for {cmd}: {e}") from e
+            raise CommandError("bad arguments for {cmd}: {why}", cmd=cmd, why=str(e)) from e
 
     async def _dispatch(self, client: Client | None, cmd: str, a: dict) -> Any:
         if cmd in ("volume.set", "volume.step"):
@@ -1632,7 +1637,7 @@ class Controller:
         if cmd.startswith("transport.") and cmd != "transport.seek":
             action = cmd.split(".", 1)[1]
             if action not in ("toggle", "play", "pause", "next", "prev"):
-                raise CommandError(f"unknown command {cmd}")
+                raise CommandError("unknown command {cmd}", cmd=cmd)
             await self.activity()
             await self.transport(action)
             return None
@@ -1679,7 +1684,7 @@ class Controller:
             return await self._usb_cmd(cmd, a)
         if cmd == "source.select":
             if a["source"] not in SOURCES:
-                raise CommandError(f"unknown source {a['source']!r}")
+                raise CommandError("unknown source {source}", source=repr(a["source"]))
             if a["source"] == "usb":
                 if not self.usb.state()["available"]:
                     raise CommandError("NO USB AUDIO INPUTS")
@@ -1756,12 +1761,12 @@ class Controller:
             except updates_mod.UpdateError as e:
                 raise CommandError(str(e))
             return None
-        raise CommandError(f"unknown command {cmd}")
+        raise CommandError("unknown command {cmd}", cmd=cmd)
 
     async def _spotify_play(self, uri: Any, dry: bool = False) -> None:
         """Validate the uri and Soloist (dry) or also select the source and send Soloist `play`."""
         if not isinstance(uri, str) or not SPOTIFY_URI.match(uri):
-            raise CommandError(f"not a Spotify uri: {uri!r}")
+            raise CommandError("not a Spotify uri: {uri}", uri=repr(uri))
         sp = self.spotify
         if sp is None or not sp.connected:
             raise CommandError("Spotify (Soloist) is not connected")
@@ -1800,7 +1805,7 @@ class Controller:
             raise CommandError(str(e)) from e
         except MpdError as e:
             raise CommandError(str(e)) from e
-        raise CommandError(f"unknown command {cmd}")
+        raise CommandError("unknown command {cmd}", cmd=cmd)
 
     async def _nas_play(self, a: dict) -> dict:
         await self.activity()
@@ -1887,7 +1892,7 @@ class Controller:
         Without `action`, `from_item_id` keeps its old meaning (play that track alone)."""
         action = a.get("action") or ("now" if not a.get("from_item_id") else "from_here")
         if action not in PLAY_ACTIONS:
-            raise CommandError(f"unknown play action {action!r}")
+            raise CommandError("unknown play action {action}", action=repr(action))
         target = a.get("uri") or a.get("path")
         if isinstance(target, str) and target.startswith("youtube:"):
             return await self._youtube_play({**a, "action": action})
@@ -1965,7 +1970,7 @@ class Controller:
             kw.update(offset=offset, fallback_offset=fallback_offset)
         done, reauth = await self._web_player("play", lambda w, d: w.play(d, shuffle=shuffle, **kw))
         if not done and not soloist_fallback:
-            raise CommandError("NEEDS SPOTIFY SIGN-IN" if not self.spotify_web.signed_in else "SPOTIFY DID NOT ACCEPT THAT")
+            raise CommandError("SPOTIFY DID NOT ACCEPT THAT" if self.spotify_web.signed_in else "NEEDS SPOTIFY SIGN-IN")
         if not done:
             await self.spotify.send("play", uri=uri)
             if shuffle is not None:
@@ -2038,7 +2043,7 @@ class Controller:
         if cmd == "spotify.logout":
             web.logout()
             return None
-        raise CommandError(f"unknown command {cmd}")
+        raise CommandError("unknown command {cmd}", cmd=cmd)
 
     async def spotify_callback(self, state: str | None, code: str | None, error: str | None) -> tuple[bool, str]:
         """The OAuth redirect landed on /spotify/callback. Returns (ok, message for the page); then closes the window."""
@@ -2105,7 +2110,7 @@ class Controller:
                "mute": a.get("mute", cur["mute"] if cur else False),
                "source": a.get("source", cur.get("source", "mains") if cur else "mains")}
         if new["source"] not in settings.EXTRA_SOURCES:
-            raise CommandError(f"source must be one of {list(settings.EXTRA_SOURCES)}")
+            raise CommandError("source must be one of {list}", list=str(list(settings.EXTRA_SOURCES)))
         if new["device"] is None or new["channels"] is None:
             raise CommandError("outputs.set_extra needs device and channels for a new output")
         if "trim_db" in new and isinstance(new["trim_db"], int) and not isinstance(new["trim_db"], bool):
@@ -2114,11 +2119,11 @@ class Controller:
             new["delay_ms"] = float(new["delay_ms"])
         dev = self.cfg["devices"].get(new["device"])
         if dev is None:
-            raise CommandError(f"{new['device']!r} is not a known device (plug the card in once so it is registered)")
+            raise CommandError("{device} is not a known device (plug the card in once so it is registered)", device=repr(new["device"]))
         if dev["role"] == "primary":
             raise CommandError("extra outputs go to other cards than the primary; use the fixed outputs for the primary")
         if isinstance(new["channels"], list) and new["channels"] and max(new["channels"]) >= int(dev["channels"]):
-            raise CommandError(f"{dev['name']} has {dev['channels']} output channel(s)")
+            raise CommandError("{name} has {n} output channel(s)", name=dev["name"], n=dev["channels"])
         extra = copy.deepcopy(self.cfg["outputs"]["extra"])
         extra[name] = new
         trial = copy.deepcopy(self.cfg)
@@ -2136,7 +2141,7 @@ class Controller:
     async def remove_extra_output(self, name: str) -> dict:
         extra = copy.deepcopy(self.cfg["outputs"]["extra"])
         if name not in extra:
-            raise CommandError(f"no extra output {name!r}")
+            raise CommandError("no extra output {name}", name=repr(name))
         del extra[name]
         staged = copy.deepcopy(self._user)
         settings.stage_value(staged, "outputs.extra", extra, origin="cli")
@@ -2147,7 +2152,7 @@ class Controller:
     async def set_preset(self, name: str) -> str:
         presets = self.cfg["dsp"]["presets"]
         if name not in presets:
-            raise CommandError(f"unknown preset {name!r}")
+            raise CommandError("unknown preset {name}", name=repr(name))
         p = presets[name]
         staged = copy.deepcopy(self._user)             # all or nothing, one persist for the whole preset
         for key, value in (("dsp.bands", p["bands"]), ("dsp.bass_db", p["bass_db"]),
@@ -2180,10 +2185,10 @@ class Controller:
     async def save_preset(self, raw: Any) -> dict:
         name = settings.normalize_preset_name(raw)
         if name.lower() in {n.lower() for n in self.builtin_presets()}:
-            raise CommandError(f"{name} is a built-in preset and cannot be overwritten")
+            raise CommandError("{name} is a built-in preset and cannot be overwritten", name=name)
         mine = {n: copy.deepcopy(self.cfg["dsp"]["presets"][n]) for n in self.user_presets()}
         if name not in mine and len(mine) >= MAX_USER_PRESETS:
-            raise CommandError(f"at most {MAX_USER_PRESETS} saved presets")
+            raise CommandError("at most {n} saved presets", n=MAX_USER_PRESETS)
         d = self.cfg["dsp"]
         replaced = name in mine
         mine[name] = {"bands": copy.deepcopy(d["bands"]), "bass_db": d["bass_db"], "treble_db": d["treble_db"]}
@@ -2194,9 +2199,9 @@ class Controller:
     async def delete_preset(self, raw: Any) -> dict:
         name = settings.normalize_preset_name(raw)
         if name.lower() in {n.lower() for n in self.builtin_presets()}:
-            raise CommandError(f"{name} is a built-in preset and cannot be deleted")
+            raise CommandError("{name} is a built-in preset and cannot be deleted", name=name)
         if name not in self.user_presets():
-            raise CommandError(f"unknown preset {name!r}")
+            raise CommandError("unknown preset {name}", name=repr(name))
         mine = {n: copy.deepcopy(self.cfg["dsp"]["presets"][n]) for n in self.user_presets() if n != name}
         cur = self.cfg["dsp"]["preset"]
         self._stage_user_presets(mine, "custom" if cur == name else cur)
