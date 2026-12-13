@@ -238,6 +238,7 @@
     "brightness": 70,
     "glow": "medium",
     "scanlines": "low",
+    "high_contrast": false,
     "motion": "full",
     "cover_style": "dither",
     "dim_after_min": 2,

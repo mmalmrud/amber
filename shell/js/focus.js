@@ -1,33 +1,70 @@
-// Encoder focus manager: rotate scrolls focus, push enters edit, rotate edits, push confirms.
+// Encoder focus manager. Two modes: VOL (default: the knob turn is volume, the cursor is hidden) and NAV (a push on a screen with a list enters it:
+// turn moves the cursor, push activates / enters edit, turn edits, push confirms). NAV ends after NAV_MS without a turn or push, on a touch, and
+// never while a sheet or wizard is open (`sticky`). The ring is [tabs item, ...items]: the tabs item lives outside `items`, so the indexes
+// screens keep (focus.index() / setIndex) stay theirs.
 import { clamp } from './dom.js';
 
-let items = [], idx = 0, editing = false, visible = false;
+export const NAV_MS = 4000;
+let items = [], idx = 0, editing = false, visible = false, onTabs = false, tabs = null, nav = false, navT = 0;
+let sticky = () => false;
+const modeSubs = new Set();
 
+const cur = () => (onTabs ? tabs : items[idx]);
 function paint() {
+  document.querySelectorAll('.tab.focus, .tab.editing').forEach(e => e.classList.remove('focus', 'editing'));
   items.forEach((it, i) => {
-    it.el.classList.toggle('focus', visible && i === idx);
-    it.el.classList.toggle('editing', visible && i === idx && editing);
+    const on = visible && !onTabs && i === idx;
+    it.el.classList.toggle('focus', on);
+    it.el.classList.toggle('editing', on && editing);
   });
-  const el = items[idx]?.el;
+  if (tabs && onTabs && visible) { const el = tabs.el; if (el) { el.classList.add('focus'); el.classList.toggle('editing', editing); } }
+  const el = onTabs ? null : items[idx]?.el;
   if (visible && el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+}
+function arm() {
+  clearTimeout(navT);
+  if (!nav) return;
+  navT = setTimeout(() => { if (sticky()) arm(); else focus.exitNav(); }, NAV_MS);
+}
+function setNav(on) {
+  if (on === nav) return;
+  nav = on; clearTimeout(navT);
+  if (on) arm();
+  for (const f of modeSubs) f(on ? 'nav' : 'vol');
 }
 export const focus = {
   set(list) { items = list; idx = clamp(idx, 0, Math.max(0, items.length - 1)); paint(); },
   index() { return idx; },
   setIndex(i) { idx = clamp(i, 0, Math.max(0, items.length - 1)); paint(); },
-  show() { visible = true; paint(); },
   has() { return items.length > 0; },
-  reset() { idx = 0; editing = false; visible = false; },
-  hide() { if (visible) { visible = false; paint(); } },
+  setTabs(item) { tabs = item; },
+  onTabs() { return onTabs; },
+  setSticky(fn) { sticky = fn; },
+  onMode(fn) { modeSubs.add(fn); },
+  nav() { return nav; },
+  // Reveal the cursor and switch to NAV (also what a sheet does when it takes the ring: sheets are sticky, see main.js).
+  show() { onTabs = false; visible = true; setNav(true); paint(); },
+  enterNav() { visible = true; setNav(true); arm(); paint(); },
+  exitNav() { editing = false; visible = false; setNav(false); paint(); },
+  hide() { if (visible || nav) this.exitNav(); },
+  // A new screen: the cursor goes back to its first item. NAV carries over (cursor visible), as does a tabs edit in progress (turn cycles the tabs).
+  reset() { if (onTabs && nav) { idx = 0; return; } idx = 0; editing = false; onTabs = false; visible = nav; },
   cancelEdit() { editing = false; paint(); },
   delta(d) {
-    if (!items.length) return;
-    if (!visible) { visible = true; paint(); return; }   // first turn only reveals the cursor
-    if (editing) items[idx].step?.(d);
-    else { idx = clamp(idx + Math.sign(d), 0, items.length - 1); paint(); }
+    if (!nav) return;
+    arm();
+    if (!visible) { visible = true; paint(); return; }
+    if (editing) { cur()?.step?.(d); return; }
+    const s = Math.sign(d);
+    if (onTabs) { if (s > 0 && items.length) { onTabs = false; idx = 0; } }
+    else if (idx === 0 && s < 0 && tabs) onTabs = true;
+    else idx = clamp(idx + s, 0, items.length - 1);
+    paint();
   },
   push() {
-    const it = items[idx]; if (!it) return;
+    if (!nav) return;
+    arm();
+    const it = cur(); if (!it) return;
     if (!visible) { visible = true; paint(); return; }
     if (editing) { editing = false; paint(); }
     else if (it.kind === 'edit') { editing = true; paint(); }

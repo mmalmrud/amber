@@ -17,11 +17,13 @@ export function applySettings() {
   if (reducedPref.matches && m === 'full') m = 'reduced';
   root.dataset.motion = m;
   root.dataset.glow = g;
+  const hc = !!store.get('display.high_contrast');                       // HIGH CONTRAST: glow and scanlines off, brighter borders (css html[data-contrast=high])
+  if (hc) root.dataset.contrast = 'high'; else delete root.dataset.contrast;
   let b = store.get('display.brightness') ?? 100; if (b <= 1) b *= 100;
   let dl = store.get('display.dim_level') ?? 35; if (dl <= 1) dl *= 100;
   const st = $('app').style;
-  st.setProperty('--glow-a', GLOW[g] ?? .45);
-  st.setProperty('--scan-a', SCAN[s] ?? .12);
+  st.setProperty('--glow-a', hc ? 0 : GLOW[g] ?? .45);
+  st.setProperty('--scan-a', hc ? 0 : SCAN[s] ?? .12);
   st.setProperty('--mask', 1 - clamp(b, 10, 100) / 100);      // software dim layer
   st.setProperty('--dimmask', 1 - clamp(dl, 5, 100) / 100);
 }
