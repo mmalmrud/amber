@@ -483,6 +483,15 @@ changes under the same route (browse folders and searches, wizards, scans) do no
   `gsettings set org.gnome.desktop.input-sources sources "[('xkb','us')]"` and restart squeekboard. Look: `~/.config/gtk-3.0/gtk.css` (black, amber
   keys, monospace). `adwaita-icon-theme` supplies its key icons. Debug: `tools/screenshot.sh` and the backend log.
 
+## Kiosk browser
+
+A touch-only kiosk cannot dismiss Chromium prompts or undo its gestures, so `chromium.sh` and a managed policy remove them. Both windows (UI and Spotify sign-in) share the profile, so both get the same treatment.
+
+- Flags (`system/home/.config/amber/chromium.sh`, each commented there): `--overscroll-history-navigation=0` (no swipe-back off the UI page), `--disable-pinch` (no pinch zoom of the fixed layout), `--disable-background-timer-throttling` + `--disable-renderer-backgrounding` + `--disable-backgrounding-occluded-windows` (the UI window starts at opacity 0 and the sign-in window may cover it; neither may be throttled), `--disable-field-trial-config` (no A/B overrides), `--disable-features=TouchDragAndContextMenu,HardwareMediaKeyHandling` (no long-press menu; Chromium does not claim the media keys, which has a feature but no policy, so a knob or remote that sends them reaches Amber). Only one `--disable-features` may be given (the last wins), so the list is merged.
+- Policy (`system/etc/chromium/policies/managed/amber.json`, installed to `/etc/chromium/policies/managed/amber.json`, root 0644 by the generic system-file copy; Chromium reads the directory live, no restart): `PasswordManagerEnabled`, `AutofillAddressEnabled`, `AutofillCreditCardEnabled` = false (no save/fill bubbles), `DefaultNotificationsSetting` and `DefaultGeolocationSetting` = 2 (block: no permission prompts), `PromotionsEnabled` = false, `PrivacySandboxPromptEnabled` = false, `SpellcheckEnabled` = false, `TranslateEnabled` = false (no translate bar), `BrowserSignin` = 0 (no Chrome sign-in), `EnableMediaRouter` and `ShowCastIconInToolbar` = false (no Cast). `HardwareAccelerationModeEnabled` is left at its default. Check on the Pi at `chrome://policy`.
+- Spotify sign-in is unaffected: cookies and storage are not touched (no incognito, no `DefaultCookiesSetting`, same profile), the OAuth flow is a same-window redirect (`accounts.spotify.com` and back, `Desktop.open_login`), and popups are left at Chromium's default (user-initiated allowed).
+- Shell text inputs carry `spellcheck="false" autocomplete="off" autocapitalize="off"` (`characters` for the upper-case name fields); `tests/shell/test_shell_kiosk.py` checks every input the shell creates.
+
 ## Boot: self-healing shell and no blank first frame
 
 - Order at power-on: backend (system service) first, then the login session (autologin on tty1, sway, `shell.sh`). `shell.sh` waits for `/api/state`
