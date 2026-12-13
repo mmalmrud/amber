@@ -349,7 +349,30 @@ def command_error_keys() -> set:
                 for c in ([a.body, a.orelse] if isinstance(a, ast.IfExp) else [a]):
                     if isinstance(c, ast.Constant) and isinstance(c.value, str):
                         out.add(c.value)
+                    elif ast.unparse(c) != "str(e)":
+                        raise AssertionError(f"{Path(f).name}:{n.lineno}: CommandError({ast.unparse(c)}): use a static template with params")
     return out
+
+
+# CommandError(str(e)) passes the message of a module error through (SettingsError, NetworkError, MpdError, QueueError, UpdateError, SpotifyApiError, BrowseError,
+# RcError, NasError, YoutubeError, DlnaError ...). The shell translates it by matching the finished text, so the texts a user can reach are listed here.
+WRAPPED = [
+    "that track is no longer in the queue", "that video is no longer in the queue", "that move is outside the queue", "not supported for Spotify",
+    "JUMP only works for tracks of the playing album or playlist", "{source} has no queue", "nothing is playing", "MPD is not reachable", "MPD {name} timed out",
+    "MPD {name} failed ({e})", "TOO MANY FAVOURITES", "not a Spotify playlist: {uri}", "AT MOST {MAX_SERVERS} SERVERS", "an update check is already running",
+    "an update is being installed", "an update is already being installed", "no update available: run CHECK FOR UPDATES first",
+    "Spotify session expired; sign in again", "sign in again for the playback permission", "Spotify API unreachable: {e}", "Spotify said: {error}",
+    "Spotify device {name} not found", "sign-in state is unknown or expired; start again", "no authorization code returned", "token endpoint unreachable: {e}",
+    "favourites are not available", "not playable: {uri}", "repeat must be off, all or one", "PORT {port} IS IN USE", "preset name is empty",
+    "preset name must be text", "preset name is longer than {PRESET_NAME_MAX} characters", "NO WI-FI ADAPTER", "NO ETHERNET PORT", "WRONG PASSWORD",
+    "CONNECT TO A WI-FI NETWORK FIRST", "SERVER NOT REACHABLE",
+]
+
+
+def test_passed_through_module_errors_have_swedish_entries():
+    have = {k for k, _ in pairs()}
+    missing = [k for k in WRAPPED if k not in have]
+    assert not missing, "module error texts without a Swedish entry:\n" + "\n".join(missing)
 
 
 def test_every_command_error_has_a_swedish_entry():
@@ -399,7 +422,7 @@ def test_swedish_panel_has_no_untranslated_text(page):
         fail_note(page, "x", err={"message": "bluetooth.device_name: must be at most 32 characters"}),
     ]
     assert notes[5] == "FEL OKÄND KÄLLA 'X'" and notes[6] == "FEL OKÄNT FÖRVAL 'X'", notes
-    assert notes[7] == "FEL bluetooth.device_name: MÅSTE VARA HÖGST 32 TECKEN".upper() or notes[7].endswith("HÖGST 32 TECKEN"), notes
+    assert notes[7] == "FEL BLUETOOTH.DEVICE_NAME: MÅSTE VARA HÖGST 32 TECKEN", notes
     assert all(n.startswith("FEL ") for n in notes), notes
     miss = real_misses(page)
     assert not miss, "texts without a Swedish entry on the Swedish screens:\n" + "\n".join(miss)
