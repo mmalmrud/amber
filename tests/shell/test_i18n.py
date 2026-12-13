@@ -312,7 +312,7 @@ def real_misses(pg):
     out = set()
     for k in got["t"] + got["tr"]:
         words = re.findall(r"[A-ZÅÄÖa-zåäö]{2,}", re.sub(r"\{\w+\}", "", k))
-        if not words or k != k.upper() and k in got["tr"] and k not in got["t"] and re.search("[a-z]", k):
+        if not words or (k != k.upper() and k in got["tr"] and k not in got["t"] and re.search("[a-z]", k)):
             continue                                     # a number, or text from the music library
         if all(w.upper() in NAMES for w in words):
             continue
@@ -396,6 +396,9 @@ def test_swedish_panel_has_no_untranslated_text(page):
     page.click("[data-act=save]"); settle(page, 200)
     page.fill(".sfield", "EGET 1"); page.fill(".sfield", "VARM"); settle(page, 100)
     assert "INBYGGT" in page.inner_text(".smsg")
+    for taken in ("LJUS", "ljus", "BRIGHT", "VARM", "WARM"):               # a built-in's stored name or its Swedish name is refused
+        page.fill(".sfield", taken); settle(page, 100)
+        assert "INBYGGT" in page.inner_text(".smsg"), taken
     page.fill(".sfield", "MITT"); page.click("[data-act=confirm-save]"); settle(page, 400)
     assert page.locator(".chip", has_text="MITT").count() == 1
     page.click("[data-act=delete]"); settle(page, 200)

@@ -4,6 +4,7 @@ import { focus } from '../focus.js';
 import { h, pct, blocks, labelFor, fmtDb } from '../dom.js';
 import { settingRow, segmented, bandSlider, setValue } from '../controls.js';
 import { t, tr, errText, N_ } from '../i18n.js';
+import { SV } from '../lang_sv.js';
 
 const hz = f => (f >= 1000 ? +(f / 1000).toFixed(1) + 'K' : String(f));
 // The one sub-screen header (browse, queue, Bluetooth and every SRC / SYS / DSP settings screen): a 76 px bar with the 124 x 64 BACK
@@ -42,6 +43,8 @@ const storeName = v => {
   const w = t('CUSTOM'); return w !== 'CUSTOM' && v.startsWith(w + ' ') && /^\d+$/.test(v.slice(w.length + 1)) ? 'CUSTOM' + v.slice(w.length) : v;
 };
 const normName = v => storeName(String(v).trim().replace(/ +/g, ' ').toUpperCase());
+// A name equal to a built-in's stored name or to its translation (in any language) cannot be saved: it would look like the built-in in one language.
+const builtinTaken = v => BUILTIN.some(b => b === v || SV[b] === v);
 const ago = tm => { const s = Math.max(0, Math.floor(Date.now() / 1000 - tm)); return s < 60 ? s + t('S') : s < 3600 ? Math.floor(s / 60) + t('M') : Math.floor(s / 3600) + t('H'); };
 const fail = ctx => e => ctx.note(errText(e));
 
@@ -181,7 +184,7 @@ export function createDsp(ctx, route, ui) {
       if (!v) return t('TYPE A NAME');
       if (v.length > NAME_MAX) return t('AT MOST {n} CHARACTERS', { n: NAME_MAX });
       if (!NAME_OK.test(v)) return t('USE A-Z 0-9 SPACE . + - _');
-      if (all.some(x => x.toUpperCase() === v && !mine.includes(x))) return t('BUILT-IN NAME: PICK ANOTHER');
+      if (builtinTaken(String(input.value).trim().replace(/ +/g, ' ').toUpperCase()) || builtinTaken(v) || all.some(x => x.toUpperCase() === v && !mine.includes(x))) return t('BUILT-IN NAME: PICK ANOTHER');
       return '';
     };
     const refresh = () => {
