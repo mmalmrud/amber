@@ -227,7 +227,7 @@ export function createRoom(ctx, route) {
     if (route.sub === 'room:cancel') return cancelPage(items);
     if (route.sub === 'room:cal') return cal(items, r);
     const body = { idle, setup, measure, move, result, applied }[r.step];
-    const inner = r.step === 'design' ? h('div', { class: 'center', 'data-role': 'design' }, t('DESIGNING THE CORRECTION...')) : body ? body(items, r) : h('div', { class: 'center' }, t('NOT AVAILABLE'));
+    const inner = r.step === 'design' ? h('div', {}, h('div', { class: 'center', 'data-role': 'design' }, t('DESIGNING THE CORRECTION...')), h('div', { class: 'seg act' }, button(items, t('CANCEL'), () => ctx.go('sys', 'room:cancel'), { id: 'cancel' }))) : body ? body(items, r) : h('div', { class: 'center' }, t('NOT AVAILABLE'));
     // While a run is in progress the header has no BACK: the action row's CANCEL (or DISCARD / DONE) is the one exit, so two buttons never do different things.
     const head = RUNNING.includes(r.step) ? h('div', { class: 'subhead rchead' }, h('span', { class: 'title' }, t('SYS / ROOM CORRECTION'))) : subhead(ctx, items, t('SYS / ROOM CORRECTION'));
     return h('div', { class: 'scroll rcscreen', 'data-step': r.step }, head,

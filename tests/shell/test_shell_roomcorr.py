@@ -472,3 +472,15 @@ def test_every_run_step_has_a_single_exit_and_big_arrows(browser, server):
     act(pg, "cancel")                                                          # CANCEL with measurements asks first
     pg.wait_for_selector(".confirm")
     pg.close()
+
+
+def test_design_step_has_one_exit(browser, server):
+    pg = open_room(browser, server)
+    act(pg, "start")
+    wait_step(pg, "setup")
+    pg.evaluate("() => { const m = window.amberMock; m.state.roomcorr.step = 'design'; m.push(); }")
+    wait_step(pg, "design")
+    assert pg.locator(".subhead .btn").count() == 0 and pg.locator("[data-act=cancel]").count() == 1
+    act(pg, "cancel")
+    pg.wait_for_selector(".confirm")
+    pg.close()

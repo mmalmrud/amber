@@ -85,7 +85,7 @@
 .dsp .sec .btn.eqtog{margin-right:auto}
 .dsp .body{display:flex;gap:20px;margin-top:8px}
 .dsp .right{flex:1;min-width:0;gap:6px}
-/* 64 px targets on the whole DSP screen (touch): rows, arrows, band bars */
+/* DSP screen touch targets: the crossover sub-screen rows stay 64 px; the main screen's setting rows are 56 px and its chips / secondary row 48 px, to fit the preset strip on 544 px; arrows and band bars stay 64 px wide */
 .dsp .row{height:56px}
 .dspsub .row{height:64px}
 .dsp .row .arr,.dspsub .row .arr{width:64px;height:calc(100% + 4px);margin:-2px 0}
