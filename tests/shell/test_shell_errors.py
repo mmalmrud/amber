@@ -141,7 +141,7 @@ def test_now_and_src_hints(page):
     assert "SPOTIFY ENGINE OFFLINE" in page.locator(".src .row", has_text="SPOTIFY").inner_text()
     mock(page, "s.services.spotify = true; s.services.spotify_paired = false")
     expect = "PAIR: CHOOSE 'AMBER' IN A SPOTIFY APP ONCE"
-    page.wait_for_function("t => document.querySelector('.src .srow:nth-child(2) .row').textContent.includes(t)", arg=expect)
+    page.wait_for_function("t => document.querySelectorAll('.src .srow')[1].querySelector('.row').textContent.includes(t)", arg=expect)
     go_tab(page, "now")
     page.wait_for_function("t => document.querySelector('.artist').textContent === t", arg=expect)
     mock(page, "s.services.spotify_paired = true")

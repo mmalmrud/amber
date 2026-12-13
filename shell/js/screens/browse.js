@@ -403,11 +403,11 @@ export function createBrowse(ctx) {
         const chips = [];
         for (const q of f.recent) {                                 // recent searches as chips: one tap runs it
           const go = () => { f.q = q; input.value = q; clearTimeout(searchTimer); runSearch(q, true); };
-          const el = h('button', { class: 'btn chip', 'data-q': q, onclick: go }, q.toUpperCase());
+          const el = h('button', { class: 'btn schip', 'data-q': q, onclick: go }, q.toUpperCase());
           focusItems.push({ el, kind: 'press', activate: go });
           chips.push(el);
         }
-        kids.push(h('div', { class: 'chips' }, chips));
+        kids.push(h('div', { class: 'schips' }, chips));
       } else kids.push(note(t('TYPE TO SEARCH {name}', { name: CAPS[f.source].name }), 'd'));
       return;
     }

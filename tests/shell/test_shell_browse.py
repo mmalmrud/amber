@@ -69,7 +69,7 @@ def plays(pg):
 def test_nas_entry_is_greyed_and_opens_the_add_wizard(page):
     page.click("[data-tab=src]")
     nas = page.locator(".src .row.nas")
-    assert "NAS NOT CONFIGURED" in nas.inner_text() and "NAS LIBRARY" in nas.inner_text()
+    assert "NOT SET UP" in nas.inner_text() and "NAS LIBRARY" in nas.inner_text()
     nas.click()
     page.wait_for_timeout(300)
     assert page.locator(".brow").count() == 0 and "SRC / NAS" in page.inner_text(".subhead .title")      # the ADD NAS wizard, not a note
@@ -232,7 +232,7 @@ def test_search_debounce_groups_more_and_recent_queries(page):
     page.wait_for_selector(".sfield")
     page.fill(".sfield", "")
     page.wait_for_function("document.querySelector('.blist').innerText.includes('RECENT SEARCHES')")
-    assert page.locator(".brow.q").all_inner_texts()[0].strip() == "miles"
+    assert page.locator(".schips .schip").all_inner_texts()[0].strip() == "MILES"
     assert page.evaluate("window.amberMock.dev.recent") == ["miles"]
     page.fill(".sfield", "zzz")
     page.wait_for_selector("text=NO RESULTS")

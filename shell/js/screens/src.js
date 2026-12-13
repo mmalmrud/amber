@@ -61,11 +61,11 @@ export function createSrc(ctx, route) {
       const sb = h('button', { class: 'btn big srch', onclick: go }, t('SEARCH'));
       items.push({ el: sb, kind: 'press', activate: go });
       // F28 (ui-home) mounts its recents/favourites tile strip here: `.sstrip`, between the header and the rows.
-      return h('div', { class: 'src stack scroll' }, h('div', { class: 'shead' }, sb, h('span', { class: 'd' }, searchSrc ? t('IN {name}', { name: CAPS[searchSrc].name }) : '')), SOURCES.map(([id, name, sub0]) => {
+      return h('div', { class: 'src stack scroll' }, h('div', { class: 'shead' }, sb), SOURCES.map(([id, name, sub0]) => {
         const nas = id === 'nas', nasOff = nas && !nasServers(store.state).length;      // NAS: enabled once a server is configured (EDIT adds one)
         const usb = id === 'usb', usbOff = usb && !usbInputs(store.state).length;        // USB: greyed while no capture card is connected
         const bt = store.state?.bluetooth;
-        const sub = usb ? usbSummary(store.state) : id === 'youtube' && store.state?.youtube?.available === false ? t('YT-DLP / MPV MISSING') : id === 'spotify' && hint ? hint : id === 'bluetooth' ? (!bt?.available ? t('NOT AVAILABLE') : btConnected(store.state) ? t('CONNECTED: {name}', { name: String(btConnected(store.state).name).toUpperCase() }) : bt.pairing?.active ? t('PAIRING...') : sub0) : t(sub0);
+        const sub = usb ? usbSummary(store.state) : id === 'youtube' && store.state?.youtube?.available === false ? t('YT-DLP / MPV MISSING') : id === 'spotify' && hint ? hint : id === 'bluetooth' ? (!bt?.available ? t('NOT AVAILABLE') : btConnected(store.state) ? t('CONNECTED: {name}', { name: String(btConnected(store.state).name).toUpperCase() }) : bt.pairing?.active ? t('PAIRING...') : sub0) : id === 'spotify' ? sub0 : t(sub0);
         const st = sourceStatus(id, { nasOff, usbOff, hint, bt, playing: id === cur && !!store.state?.now?.playing });
         const pick = () => {
           if (nasOff) return nasScreen.add();                       // NAS not configured: the tap opens the ADD NAS wizard
@@ -81,8 +81,7 @@ export function createSrc(ctx, route) {
         const active = id === cur && !nasOff && !usbOff;
         // .srow carries the row border (and the amber fill when active); the source button fills it, EDIT sits at its right edge
         const row = h('button', { class: 'row' + (nasOff || usbOff ? ' d nas' : '') + (id === 'spotify' && hint ? ' warn' : ''), onclick: pick },
-          h('span', {}, (active ? '> ' : '  ') + t(name)), h('small', {}, nas ? nasSummary(store.state) : sub),
-          h('b', { class: 'st st-' + st[0] }, t(st[1])));
+          h('span', {}, (active ? '> ' : '  ') + t(name)), h('span', { class: 'rt' }, nasOff ? null : h('small', {}, nas ? nasSummary(store.state) : sub), h('b', { class: 'st st-' + st[0] }, t(st[1]))));
         items.push({ el: row, kind: 'press', activate: pick });
         const box = h('div', { class: 'srow' + (active ? ' on' : '') }, row);
         if (EDIT[id]) {
