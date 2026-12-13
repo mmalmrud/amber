@@ -427,4 +427,9 @@ export const SV = {
   '{cmd} FAILED': '{cmd} MISSLYCKADES',
   '{source} has no {action} mode': '{source} HAR INGET LÄGE {action}',
   '{path} needs an id': '{path} BEHÖVER ETT ID',
+  'CANNOT LIST EXPORTS': 'KAN INTE LISTA EXPORTER',
+  'PLAYBACK FAILED': 'UPPSPELNINGEN MISSLYCKADES',
+  'server error {why}': 'SERVERFEL {why}',
+  'token endpoint refused ({status}): {err} {desc}': 'TOKENSERVERN NEKADE ({status}): {err} {desc}',
+  'Spotify API {name} failed ({status}) {msg}': 'SPOTIFY API {name} MISSLYCKADES ({status}) {msg}',
 };

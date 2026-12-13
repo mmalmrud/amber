@@ -361,28 +361,60 @@ MODULE_ERRORS = {"QueueError", "MpdError", "UpdateError", "FavouritesError", "Sp
                  "BrowseError", "RcError", "UsbInError", "NetworkError"}
 
 
-def module_error_texts() -> set:
+def _message_templates(a):
+    """The English templates in the first argument of a raise: a literal, an f-string (placeholders become {}), a `.strip()` of one, both branches of a
+    conditional, and the literal head of a `"PREFIX: " + computed` concatenation (returned as ("prefix", head) so the check accepts "PREFIX" or "PREFIX: {}")."""
     import ast
-    out = set()
+    if isinstance(a, ast.Call) and isinstance(a.func, ast.Attribute) and a.func.attr == "strip":
+        return _message_templates(a.func.value)
+    if isinstance(a, ast.IfExp):
+        return _message_templates(a.body) + _message_templates(a.orelse)
+    if isinstance(a, ast.Constant) and isinstance(a.value, str):
+        return [a.value]
+    if isinstance(a, ast.JoinedStr):
+        return ["".join(v.value if isinstance(v, ast.Constant) else "{}" for v in a.values)]
+    if isinstance(a, ast.BinOp) and isinstance(a.op, ast.Add):
+        left = a.left
+        while isinstance(left, ast.BinOp):
+            left = left.left
+        if isinstance(left, ast.Constant) and isinstance(left.value, str):
+            return [("prefix", left.value)]
+    return []
+
+
+def module_error_texts() -> list:
+    import ast
+    out = []
     for f in glob.glob(str(ROOT / "src/amber/backend/*.py")):
         if f.endswith("mpd_fake.py"):                                  # the test double of MPD
             continue
         for n in ast.walk(ast.parse(Path(f).read_text())):
             if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call) and getattr(n.exc.func, "id", getattr(n.exc.func, "attr", "")) in MODULE_ERRORS and n.exc.args:
-                a = n.exc.args[0]
-                for c in ([a.body, a.orelse] if isinstance(a, ast.IfExp) else [a]):
-                    if isinstance(c, ast.Constant) and isinstance(c.value, str):
-                        out.add(c.value)
-                    elif isinstance(c, ast.JoinedStr):
-                        out.add("".join(v.value if isinstance(v, ast.Constant) else "{}" for v in c.values))
+                out += _message_templates(n.exc.args[0])
     return out
+
+
+def test_message_templates_see_concatenations_and_stripped_fstrings():
+    import ast
+    t = lambda src: _message_templates(ast.parse(src, mode="eval").body)  # noqa: E731
+    assert t('"A: " + x.upper()') == [("prefix", "A: ")]
+    assert t('f"token ({s}): {e}".strip()') == ["token ({}): {}"]
+    assert t('"a" if x else "b"') == ["a", "b"]
 
 
 def test_passed_through_module_errors_have_swedish_entries():
     norm = lambda k: re.sub(r"\{\w*\}", "{}", k).upper()  # noqa: E731
     have = {norm(k) for k, _ in pairs()}
-    missing = sorted(k for k in module_error_texts() if norm(k) not in have)
-    assert not missing, "module error texts without a Swedish entry:\n" + "\n".join(missing)
+    missing = []
+    for m in module_error_texts():
+        if isinstance(m, tuple):                                       # "PREFIX: " + computed: the prefix alone, or "PREFIX: {}", has an entry
+            head = m[1]
+            ok = norm(head.rstrip().rstrip(":")) in have or norm(head.rstrip() + " {}") in have
+        else:
+            ok = norm(m) in have
+        if not ok:
+            missing.append(m if isinstance(m, str) else m[1] + "...")
+    assert not missing, "module error texts without a Swedish entry:\n" + "\n".join(sorted(set(missing)))
 
 
 def test_every_command_error_has_a_swedish_entry():

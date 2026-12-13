@@ -44,8 +44,8 @@ export function tr(text) {
     });
   }
   for (const p of pats) { const m = p.re.exec(text); if (m) return fill(p.to, Object.fromEntries(p.names.map((n, i) => [n, m[i + 1]]))); }
-  const m = /^([^:]{1,40}): ([\s\S]+)$/.exec(text);          // "<setting or name>: <reason>" (settings validation): the reason is translated
-  if (m) { const r = tr(m[2]); if (r !== m[2]) return m[1] + ': ' + r; }
+  const m = /^([^:]{1,40}): ([\s\S]+)$/.exec(text);          // "<setting or name>: <reason>" (settings validation, "PLAYBACK FAILED: ..."): both parts are translated
+  if (m) { const a = tr(m[1]), r = tr(m[2]); if (a !== m[1] || r !== m[2]) return a + ': ' + r; }
   if (misses.tr.size < 5000) misses.tr.add(text);
   return text;
 }
