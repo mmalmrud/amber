@@ -502,7 +502,7 @@ changes under the same route (browse folders and searches, wizards, scans) do no
 
 ## Chromium windows and keyboard
 
-Keyboard up: squeekboard's exclusive zone shrinks the window (`html.short`, see `fit()`); sheets get compact there (css at the end of screens.css) and scroll inside themselves, so the password field, SHOW, CANCEL and CONNECT stay above it. The white line above the keyboard is most likely the light Adwaita GTK window background of squeekboard's surface (to be confirmed on the Pi): `~/.config/gtk-3.0/gtk.css` paints `window`/`.background` black too (global to GTK3 apps; squeekboard is the only one on the kiosk).
+Keyboard up: squeekboard's exclusive zone shrinks the window (`html.short`, see `fit()`); sheets get compact there (css at the end of screens.css) and scroll inside themselves, so the password field, SHOW, CANCEL and CONNECT stay above it. The white line above the keyboard was a 1 px light Adwaita border on the top edge of squeekboard's layer surface (confirmed on the Pi 2026-12-13): `~/.config/gtk-3.0/gtk.css` removes the border and background of `phosh-layer-surface` and `sq_view`, and paints `window`/`.background` black (global to GTK3 apps; squeekboard is the only one on the kiosk). squeekboard reads gtk.css only when it starts.
 
 - One Chromium browser process, one profile (`data/chromium-profile`): `~/.config/amber/chromium.sh` (installed from
   `system/home/.config/amber/`) adds the profile and the Wayland/IME flags, plus the kiosk flags and `--disable-features=TouchDragAndContextMenu,HardwareMediaKeyHandling` (see "Kiosk browser"); it is used by `shell.sh` (the UI window) and by the backend (the Spotify
