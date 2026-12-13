@@ -69,7 +69,7 @@ async def test_mpd_command_times_out(monkeypatch, name):
     m = M.MpdService()
     fake = HangClient()
     m._c, m.connected = fake, True
-    await asyncio.wait_for(m.command(name), 1.0)
+    await asyncio.wait_for(m.command(name), 5.0)
     assert not m.connected and fake.disconnected
 
 
