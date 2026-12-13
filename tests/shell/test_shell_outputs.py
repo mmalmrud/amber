@@ -121,8 +121,8 @@ def test_device_list(opened):
     rows = pg.locator(".dvrow")
     assert rows.count() == 3
     t = [rows.nth(i).inner_text().replace("\n", " | ") for i in range(3)]
-    assert "DAC8X" in t[0] and "PRIMARY" in t[0] and "8CH" in t[0] and "ACTIVE" in t[0] and ">" in t[0]
-    assert "BEHRINGER CODEC" in t[1] and "OFF" in t[1] and "ACTIVE" not in t[1]
+    assert "DAC8X" in t[0] and "PRIMARY" in t[0] and "8CH" in t[0] and "ON" in t[0] and ">" in t[0]
+    assert "BEHRINGER CODEC" in t[1] and "OFF" in t[1] and pg.inner_text(f"[data-dev='{CODEC}'] .st") == "OFF"
     assert "HDMI" in t[2] and "OFF" in t[2]
     assert pg.locator(".odev, .orow, [data-out]").count() == 0                      # no output rows on the list any more
     assert pg.evaluate("[...document.querySelectorAll('.dvrow')].every(b => b.tagName === 'BUTTON')")
@@ -653,3 +653,13 @@ def test_other_sys_pages_still_start_at_the_top_on_a_rebuild(opened):
     pg.click("[data-tab=sys]")
     pg.wait_for_selector("#view .sysmenu")
     assert scroll_top(pg) == 0                                                         # a new screen always starts at the top
+
+
+def test_list_rows_carry_an_on_off_chip_and_a_tap_opens_the_device_without_toggling(opened):
+    pg = opened("mock=1")
+    chips = pg.evaluate("() => [...document.querySelectorAll('.dvrow .st')].map(e => [e.textContent, e.classList.contains('on'), e.classList.contains('chip')])")
+    assert chips[0] == ["ON", True, True] and chips[1] == ["OFF", False, True]
+    before = pg.evaluate("() => JSON.stringify(window.amberMock.settings.values.outputs)")
+    pg.click(f"[data-dev='{CODEC}'] .st")                                          # even a tap on the chip opens the page
+    pg.wait_for_selector("[data-key=enabled]")
+    assert pg.evaluate("() => JSON.stringify(window.amberMock.settings.values.outputs)") == before

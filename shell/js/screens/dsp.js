@@ -30,17 +30,22 @@ function eqBands(items, ui) {
 
 // Presets come from the dsp.presets definitions (built-ins first, then the saved ones); 'custom' is shown when the bands were edited by hand.
 const NAME_MAX = 16, NAME_OK = /^[A-Z0-9][A-Z0-9 .+_-]*$/;                  // same rules as settings.normalize_preset_name
-const normName = v => String(v).trim().replace(/ +/g, ' ').toUpperCase();
+// The generated name "CUSTOM n" is stored as is but shown with the translated prefix (EGET n in Swedish); typing it back maps it to the stored form.
+const dispName = n => String(n).toUpperCase().replace(/^CUSTOM(?= \d+$)/, () => t('CUSTOM'));
+const storeName = v => { const w = t('CUSTOM'); return w !== 'CUSTOM' && v.startsWith(w + ' ') && /^\d+$/.test(v.slice(w.length + 1)) ? 'CUSTOM' + v.slice(w.length) : v; };
+const normName = v => storeName(String(v).trim().replace(/ +/g, ' ').toUpperCase());
 const ago = tm => { const s = Math.max(0, Math.floor(Date.now() / 1000 - tm)); return s < 60 ? s + t('S') : s < 3600 ? Math.floor(s / 60) + t('M') : Math.floor(s / 3600) + t('H'); };
 const fail = ctx => e => ctx.note(errText(e));
 
+// Preset chips: every preset is visible and one tap away; the active one is filled. While the bands are edited by hand
+// ("custom") a CUSTOM* chip is filled instead. The encoder treats the whole strip as one control: turning steps through the presets.
 function presetRow(ctx, items) {
-  const cur = store.state.dsp.preset, list = Object.keys(store.get('dsp.presets') || {});
-  const go = d => { const i = list.indexOf(store.state.dsp.preset); ctx.cmd('dsp.preset', { name: list[(i + d + list.length) % list.length] }).catch(fail(ctx)); };
-  const row = h('div', { class: 'row', style: 'padding:0', 'data-row': 'preset' },
-    h('button', { class: 'arr', 'aria-label': 'previous preset', style: 'border-right:2px solid var(--b)', onclick: () => go(-1) }, '<'),
-    h('span', { class: 'pname' }, t('PRESET: {name}', { name: String(cur).toUpperCase() })),
-    h('button', { class: 'arr', 'aria-label': 'next preset', style: 'border-left:2px solid var(--b)', onclick: () => go(1) }, '>'));
+  const cur = store.state.dsp.preset, list = Object.keys(store.get('dsp.presets') || {}).filter(n => n !== 'custom');
+  const pick = name => ctx.cmd('dsp.preset', { name }).catch(fail(ctx));
+  const go = d => { const i = list.indexOf(store.state.dsp.preset); pick(list[(i + d + list.length) % list.length]); };
+  const chips = list.map(n => h('button', { class: 'chip' + (n === cur ? ' on' : ''), 'data-preset': n, onclick: () => pick(n) }, dispName(n)));
+  if (!list.includes(cur)) chips.push(h('button', { class: 'chip on custom', 'data-preset': 'custom', 'aria-label': 'edited by hand' }, t('CUSTOM') + '*'));
+  const row = h('div', { class: 'chips', 'data-row': 'preset', 'aria-label': 'preset' }, chips);
   items.push({ el: row, kind: 'edit', step: go });
   return row;
 }
@@ -65,11 +70,11 @@ function mainView(ctx, items, ui, sheets) {
   const bypass = () => ctx.cmd('dsp.bypass', { on: !store.state.dsp.bypass }).catch(fail(ctx));
   const mine = (d.user_presets || []).includes(d.preset);
   const del = () => (mine ? sheets.del(d.preset) : ctx.note(d.preset === 'custom' ? t('NOTHING TO DELETE') : t('BUILT-IN PRESETS STAY')));
-  const bBtn = h('button', { class: 'btn big' + (d.bypass ? '' : ' on'), 'data-act': 'bypass', onclick: bypass }, d.bypass ? t('BYPASS') : t('DSP ON'));
+  const bBtn = h('button', { class: 'btn big eqtog' + (d.bypass ? '' : ' on'), 'data-act': 'bypass', 'aria-pressed': String(!d.bypass), onclick: bypass }, (d.bypass ? '[ ] ' : '[X] ') + t('EQ ON'));
   const saveBtn = h('button', { class: 'btn big', 'data-act': 'save', onclick: () => sheets.save() }, t('SAVE AS'));
   const delBtn = h('button', { class: 'btn big' + (mine ? '' : ' dis'), 'data-act': 'delete', onclick: del }, t('DELETE'));
-  const top = h('div', { class: 'top' }, presetRow(ctx, items), saveBtn, delBtn, bBtn);
-  items.push({ el: saveBtn, kind: 'press', activate: () => sheets.save() }, { el: delBtn, kind: 'press', activate: del }, { el: bBtn, kind: 'press', activate: bypass });
+  const top = h('div', { class: 'top' }, presetRow(ctx, items), h('div', { class: 'sec' }, bBtn, saveBtn, delBtn));
+  items.push({ el: bBtn, kind: 'press', activate: bypass }, { el: saveBtn, kind: 'press', activate: () => sheets.save() }, { el: delBtn, kind: 'press', activate: del });
   const eq = eqBands(items, ui);
   const tone = ['dsp.bass_db', 'dsp.treble_db', 'dsp.balance_db'].filter(k => store.schemaFor(k));
   const toneRows = tone.map(k => settingRow(k, items));
@@ -158,7 +163,7 @@ export function createDsp(ctx, route, ui) {
     if (sheet) return;
     const d = store.state.dsp, mine = d.user_presets || [], all = Object.keys(store.get('dsp.presets') || {});
     let n = 1; while (all.includes('CUSTOM ' + n)) n++;
-    const input = h('input', { class: 'sfield upper', type: 'text', maxlength: NAME_MAX, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-label': 'preset name', value: mine.includes(d.preset) ? d.preset : 'CUSTOM ' + n });
+    const input = h('input', { class: 'sfield upper', type: 'text', maxlength: NAME_MAX, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-label': 'preset name', value: dispName(mine.includes(d.preset) ? d.preset : 'CUSTOM ' + n) });
     const msg = h('div', { class: 'note smsg' }, '');
     const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'confirm-save' }, t('SAVE')), cancel = h('button', { class: 'btn big sbtn', onclick: close }, t('CANCEL'));
     const problem = () => {

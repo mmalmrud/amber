@@ -103,7 +103,7 @@ def test_setup_step_checks_mic_and_start(browser, server):
     act(pg, "start")
     wait_step(pg, "setup")
     text = pg.inner_text(".rcscreen")
-    assert "1 SETUP" in text and "[X] MIC: MINIDSP UMIK-1" in text and "[ ] CALIBRATION FILE: NONE (UNCALIBRATED)" in text and "[X] OTHER AUDIO STOPPED" in text
+    assert "1 SETUP" in text and "[X] MIC: MINIDSP UMIK-1" in text and "CALIBRATION FILE (OPTIONAL): NONE (UNCALIBRATED)" in text and "[X] OTHER AUDIO STOPPED" in text
     pg.wait_for_function("document.querySelector('[data-role=miclevel]')?.innerText.includes('PEAK -40 DB')")
     assert not pg.is_disabled("[data-act=start]")
     pg.click("[data-check=mic]")                                              # two capture devices: tap = next
@@ -206,11 +206,12 @@ def test_weak_signal_error_offers_redo(browser, server):
     pg.close()
 
 
-def test_cancel_confirm_from_back_and_from_the_encoder_long_press(browser, server):
+def test_cancel_confirm_from_the_action_row_and_from_the_encoder_long_press(browser, server):
     pg = open_room(browser, server)
     act(pg, "start")
     wait_step(pg, "setup")
-    pg.click(".subhead .btn")                                                   # BACK while a run is in progress asks first
+    assert pg.locator(".subhead .btn").count() == 0                            # one exit: no BACK next to CANCEL while a run is in progress
+    pg.evaluate("window.amberMock.event('encoder_long', {})")
     pg.wait_for_selector(".confirm")
     assert "CANCEL ROOM CORRECTION?" in pg.inner_text(".confirm")
     act(pg, "keep")
@@ -274,7 +275,7 @@ def test_with_a_calibration_file_the_setup_check_is_ticked(browser, server):
     pg = open_room(browser, server, "mock=1&rc=cal")
     act(pg, "start")
     wait_step(pg, "setup")
-    assert "[X] CALIBRATION FILE: UMIK1-7012345-0DEG.TXT" in pg.inner_text(".rcscreen")
+    assert "[X] CALIBRATION FILE (OPTIONAL): UMIK1-7012345-0DEG.TXT" in pg.inner_text(".rcscreen")
     pg.close()
 
 
@@ -435,4 +436,51 @@ def test_result_with_no_bands_says_nothing_to_correct(browser, server):
     pg = open_room(browser, server)                                             # a normal result keeps APPLY and A/B
     run_to_result(pg)
     assert pg.locator("[data-act=apply]").count() == 1 and pg.locator("[data-act=ab]").count() == 1 and pg.locator("[data-role=nothing]").count() == 0
+    pg.close()
+
+
+def test_setup_fits_shows_the_calibration_as_optional_and_an_estimate(browser, server):
+    pg = open_room(browser, server)
+    act(pg, "start")
+    wait_step(pg, "setup")
+    pg.wait_for_selector("[data-role=miclevel]")
+    pg.wait_for_timeout(300)
+    top = pg.evaluate("() => document.querySelector('.rcscreen .seg.act').getBoundingClientRect().top")
+    for sel in ("[data-check=mic]", "[data-check=cal]", "[data-check=audio]", "[data-role=miclevel]", "[data-key='room_correction.positions']"):
+        box = pg.evaluate(f"() => {{ const r = document.querySelector(\"{sel}\").getBoundingClientRect(); return [r.top, r.bottom]; }}")
+        assert box[1] <= top and box[0] >= 0, (sel, box, top)                    # nothing sits under START / CANCEL
+    cal = pg.inner_text("[data-check=cal]")
+    assert "OPTIONAL" in cal and "[ ]" not in cal and "[X]" not in cal
+    assert pg.inner_text("[data-role=eta]").strip("· ") == "ABOUT 3 MIN"
+    pg.evaluate("window.amberMock.settings.values.room_correction.positions = 5; window.amberMock.pushSettings()")
+    pg.close()
+
+
+def test_every_run_step_has_a_single_exit_and_big_arrows(browser, server):
+    pg = open_room(browser, server)
+    arr = pg.evaluate("() => { const r = document.querySelector('.rcscreen .row .arr').getBoundingClientRect(); return [r.width, r.height]; }")
+    assert arr[0] >= 72 and arr[1] >= 56, arr
+    run_to_result(pg)
+    assert pg.locator(".subhead .btn").count() == 0 and pg.locator("[data-act=discard]").count() == 1
+    pg.close()
+    pg = open_room(browser, server)
+    act(pg, "start")
+    wait_step(pg, "setup")
+    act(pg, "start")
+    wait_step(pg, "move")
+    assert pg.locator(".subhead .btn").count() == 0
+    act(pg, "cancel")                                                          # CANCEL with measurements asks first
+    pg.wait_for_selector(".confirm")
+    pg.close()
+
+
+def test_design_step_has_one_exit(browser, server):
+    pg = open_room(browser, server)
+    act(pg, "start")
+    wait_step(pg, "setup")
+    pg.evaluate("() => { const m = window.amberMock; m.state.roomcorr.step = 'design'; m.push(); }")
+    wait_step(pg, "design")
+    assert pg.locator(".subhead .btn").count() == 0 and pg.locator("[data-act=cancel]").count() == 1
+    act(pg, "cancel")
+    pg.wait_for_selector(".confirm")
     pg.close()

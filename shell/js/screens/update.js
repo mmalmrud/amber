@@ -74,7 +74,8 @@ export function createUpdate(ctx, route) {
       h('div', { class: 'cols' },
         h('div', {}, h('div', { class: 'lab' }, t('VERSION')),
           h('div', { class: 'stack' }, row(t('INSTALLED'), ver), row(t('LAST CHECK'), lastChecked(u)), auto),
-          h('div', { class: 'note' + (u.status === 'failed' ? ' bad' : ''), 'data-role': 'status' }, statusText(u))),
+          h('div', { class: 'note' + (u.status === 'failed' ? ' bad' : ''), 'data-role': 'status' }, statusText(u)),
+          u.status === 'available' && u.changelog?.length ? h('div', { class: 'note chlog', 'data-role': 'changelog' }, t('NEW: {list}', { list: u.changelog.map(x => String(x).toUpperCase()).join(' · ') })) : null),
         h('div', {}, h('div', { class: 'lab' }, t('UPDATE')), h('div', { class: 'stack' }, check, now),
           h('div', { class: 'lab', style: 'margin-top:12px' }, t('SYSTEM')), h('div', { class: 'seg' }, ...sys))));
   }
