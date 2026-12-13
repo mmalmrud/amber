@@ -130,3 +130,19 @@ def test_reboot_and_restart_need_confirm(browser, server, act, title, cmd):
     assert calls(pg, "systemCalls") == [cmd]
     pg.close()
 
+
+
+def test_changelog_line_shows_the_new_commit_subjects_and_reboot_asks_first(browser, server):
+    pg = open_update(browser, server, "mock=1&update=available")
+    assert pg.locator("[data-role=changelog]").count() == 0                  # nothing known before a check
+    pg.click("[data-act=check]")
+    pg.wait_for_selector("[data-role=changelog]")
+    assert pg.inner_text("[data-role=changelog]") == "NEW: FIX THE NAS ADD FLOW · BIGGER NOW TEXT"
+    h = pg.evaluate("() => { const e = document.querySelector('.updscreen'); return e.scrollHeight <= e.clientHeight + 1; }")
+    assert h
+    pg.click("[data-act=reboot]")                                            # REBOOT goes through a confirmation page, nothing is sent yet
+    assert "REBOOT?" in pg.inner_text(".confirm") and calls(pg, "systemCalls") == []
+    pg.click("[data-act=cancel]")
+    pg.wait_for_selector(".updscreen")
+    assert calls(pg, "systemCalls") == []
+    pg.close()

@@ -129,7 +129,7 @@ export function createOutputs(ctx, route) {
     const go = () => { listKeep = { scroll: scrollOf().scrollTop, idx: items.indexOf(item) }; ctx.go('sys', 'dev:' + d.id); };
     const el = h('button', { class: 'dvrow' + (d.connected ? '' : ' missing'), 'data-dev': d.id, onclick: go },
       h('div', { class: 'oinfo' }, h('div', { class: 'nm' }, up(d.name)), h('div', { class: 'sub d' + (bad ? ' bad' : '') }, parts.join(' · '))),
-      h('span', { class: 'st' + (st === 'ACTIVE' ? ' on' : ''), 'data-st': st }, t(st)), h('span', { class: 'chev' }, '>'));
+      h('span', { class: 'st chip' + (st === 'ACTIVE' ? ' on' : ''), 'data-st': st }, st === 'ACTIVE' ? t('ON') : t(st)),   // a state chip, not a switch: the row taps through to the device page h('span', { class: 'chev' }, '>'));
     item.el = el; item.activate = go; items.push(item);
     return el;
   }
