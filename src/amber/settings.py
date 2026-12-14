@@ -96,15 +96,19 @@ def _dig(tree: dict, key: str) -> Any:
     return cur
 
 
-def restart_values(cfg: dict) -> dict:
-    """{key: value} of every setting whose apply level is `restart`, taken from the merged settings `cfg`."""
+def restart_keys(schema: dict) -> list[str]:
+    """The settings whose apply level is `restart`."""
+    return [k for k, spec in schema["keys"].items() if spec.get("apply") == "restart"]
+
+
+def restart_values(cfg: dict, keys: list[str]) -> dict:
+    """{key: value} of the given settings, taken from the merged settings `cfg`."""
     out = {}
-    for key, spec in load_schema()["keys"].items():
-        if spec.get("apply") == "restart":
-            try:
-                out[key] = copy.deepcopy(_dig(cfg, key))
-            except KeyError:
-                pass
+    for key in keys:
+        try:
+            out[key] = copy.deepcopy(_dig(cfg, key))
+        except KeyError:
+            pass
     return out
 
 

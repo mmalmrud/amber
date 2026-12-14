@@ -110,3 +110,17 @@ def test_swedish(page):
     page.wait_for_selector(".applybar[data-need=restart]")
     page.evaluate("import('/js/i18n.js').then(m => m.setLang('sv'))")
     assert "KRÄVS" in page.inner_text(".applybar span")
+
+
+def test_restart_and_install_notes_clear_independently_and_restart_apply_starts_no_install(page):
+    setv(page, "audio.sample_rate", 96000)
+    page.wait_for_selector(".applybar[data-need=install]")
+    setv(page, "audio.output_bits", 16)
+    page.wait_for_selector(".applybar[data-need=restart]")
+    page.click("[data-act=apply-restart]")
+    page.click("[data-act=apply-confirm]")
+    page.wait_for_selector("#nolink:not([hidden])")
+    assert page.evaluate("window.amberMock.dev.sysCalls") == ["restart"]
+    assert page.evaluate("window.amberMock.dev.updateCalls") in ([], None) or "install" not in str(page.evaluate("window.amberMock.dev.updateCalls"))
+    page.evaluate("() => { window.amberMock.state.audio.pending = {}; window.amberMock.state.audio.rate_pending = null; }")
+    page.wait_for_selector(".applybar", state="detached")

@@ -127,6 +127,7 @@ class Controller:
                  chain_rate: Callable[[], int | None] | None = None):
         self.camilla, self.mpd = camilla, mpd
         # the rate the audio chain is INSTALLED for (PipeWire's clock, the loopback cables): audio.sample_rate only takes effect through install.sh
+        self._chain_rate_val = (chain_rate or (lambda: None))()          # read once: only install.sh changes it, and it restarts the backend
         self._volume_lock = asyncio.Lock()
         self.spotify_web = spotify_web or SpotifyWeb()      # Web API sign-in + browse data (not playback)
         self.spotify_web.on_change = self._spotify_account_changed
@@ -182,8 +183,8 @@ class Controller:
         self._defaults, self._schema = settings.load_defaults(), settings.load_schema()
         self._user = settings.load_user()
         self.cfg = settings.deep_merge(self._defaults, self._user)
-        self._chain_rate_val = (chain_rate or (lambda: None))()          # the rate the chain is installed for; read once: only install.sh changes it, and it restarts the backend
-        self._running_vals = settings.restart_values(self.cfg)           # restart-level settings as this process started with them (a backend restart is what applies them)
+        self._restart_keys = settings.restart_keys(self._schema)
+        self._running_vals = settings.restart_values(self.cfg, self._restart_keys)           # restart-level settings as this process started with them (a backend restart is what applies them)
         saved = state_store.load()
         self.volume = VolumeModel(lambda: self.cfg, speakers_db=None, headphones_db=saved["headphones_db"])
         self.idle = IdleMachine(self._idle_cfg(), clock)
@@ -681,7 +682,7 @@ class Controller:
         """{key: {requested, running}} for each restart-level setting whose value differs from the value this backend started with; switching
         a value back removes it, so the shell's RESTART NEEDED note goes with it."""
         return {k: {"requested": v, "running": self._running_vals[k]}
-                for k, v in settings.restart_values(self.cfg).items() if k in self._running_vals and v != self._running_vals[k]}
+                for k, v in settings.restart_values(self.cfg, self._restart_keys).items() if k in self._running_vals and v != self._running_vals[k]}
 
     def _rc_render_args(self) -> tuple[dict, dict | None]:
         """(cfg, room filters) for rendering: the real settings, or what the room-correction wizard asks for right now
