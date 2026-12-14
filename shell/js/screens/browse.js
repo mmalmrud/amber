@@ -464,6 +464,7 @@ export function createBrowse(ctx) {
     if (cur) { cur.reauth = true; if (!sheet) renderBody(); }
   }
   async function runAction(act, item, btn) {
+    const mine = sheet;
     if (btn && btn.classList.contains('done')) return;
     if (!(act.args && (act.args.action === 'next' || act.args.action === 'queue'))) closeSheet();
     if (act.fav) { if (await setFav(act.fav, false) && cur) load(cur); return; }
@@ -475,7 +476,7 @@ export function createBrowse(ctx) {
         // several tracks are added in the background (the backend reply is immediate; it sends QUEUED n OF m and ADDED n TRACKS notices)
         // the result is not visible: the pressed sheet button turns into the cue ("ADDED"), the sheet closes a moment later
         if (btn) { btn.textContent = r.duplicate ? t('ALREADY ADDING') : r.added > 1 ? t('ADDING {n}', { n: r.added }) : t('ADDED'); btn.classList.add('done'); await new Promise(res => setTimeout(res, 700)); }
-        closeSheet();
+        if (sheet === mine) closeSheet();
       } else {
         if (r.needs_reauth) needReauth();
         if (r.mode === 'alone' && a === 'from_here') say(t('PLAYING THE TRACK ALONE'));
