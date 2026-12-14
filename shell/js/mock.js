@@ -37,7 +37,7 @@ const SCHEMA = {
   'display.dim_after_min': E([0, 1, 2, 5, 10, 15], 'Dim after', { unit: 'min' }), 'display.dim_level': E([10, 20, 35, 50, 70], 'Dim level', { unit: '%' }),
   'display.blank_mode': E(['dim', 'off'], 'Blank screen'),
   'display.off_after_min': E([0, 1, 5, 10, 20, 30, 60], 'Screen off after', { unit: 'min' }),
-  'display.standby_after_min': E([0, 10, 30, 60, 120, 240], 'Standby after', { unit: 'min', note: 'Soft standby: the screen is off and playback stops' }),
+  'display.standby_after_min': E([0, 10, 30, 60, 120, 240], 'Standby after', { unit: 'min', note: 'Screen off and outputs muted after this long without playback' }),
   'hardware.dac_present': { type: 'bool', ui: false, apply: 'restart' },
   'bluetooth.enabled': { type: 'bool', label: 'Bluetooth input', note: 'A2DP sink: a phone plays through Amber', ui: true, apply: 'restart' },
   'bluetooth.device_name': { type: 'string', label: 'Bluetooth name', ui: true, apply: 'live', min_len: 1, max_len: 32 },

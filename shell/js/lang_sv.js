@@ -246,7 +246,7 @@ export const SV = {
 
   // ---- ui-chrome: short setting labels with their explanation as a note (config/schema.json label / note), the high-contrast setting
   'Resampler': 'Omsamplare', 'Only used if the rates differ': 'Används bara om frekvenserna skiljer', 'Standby after': 'Standby efter',
-  'Soft standby: the screen is off and playback stops': 'Mjuk standby: skärmen släcks och uppspelningen stoppas', 'Headphone start': 'Hörlursstart',
+  'Headphone start': 'Hörlursstart',
   'DSP bypass': 'DSP-bypass', 'Level matched': 'Nivåanpassad', 'Microphone': 'Mikrofon', 'ALSA card id, empty = automatic': 'ALSA-id, tomt = automatiskt',
   'Calibration file': 'Kalibreringsfil', 'Optional': 'Valfri', 'Bluetooth name': 'Bluetooth-namn', 'Auto-switch to Bluetooth': 'Autoväxla till Bluetooth',
   'Switch when a phone starts playing': 'Växla när en telefon börjar spela', 'Phone volume control': 'Telefonens volymstyrning',
@@ -445,5 +445,7 @@ export const SV = {
   'Spotify API {name} failed ({status}) {msg}': 'SPOTIFY API {name} MISSLYCKADES ({status}) {msg}',
   // impl-queue
   'JUMP STOPPED HALFWAY: SPOTIFY LOST CONTACT': 'HOPPET AVBRÖTS: SPOTIFY TAPPADE KONTAKTEN',
+  // impl-standby
+  'Screen off and outputs muted after this long without playback': 'Skärmen släcks och utgångarna tystas efter så här lång tid utan uppspelning',
 };
 
