@@ -4,7 +4,7 @@ import { h } from '../dom.js';
 import { btConnected, bluetoothSettings } from './bluetooth.js';
 import { spotifySettings } from './spotify_settings.js';
 import { youtubeSettings } from './youtube_settings.js';
-import { createNas, nasSummary, nasServers } from './nas.js';
+import { createNas, nasServers } from './nas.js';
 import { usbList, usbSettings, usbSummary, usbSig, usbInputs, NO_INPUTS } from './usb.js';
 import { CAPS } from './browse.js';
 import { t, tr, N_ } from '../i18n.js';
@@ -27,8 +27,7 @@ export function sourceStatus(id, o) {
   const st = store.state;
   if (id === 'nas') {
     if (o.nasOff) return ['off', 'NOT SET UP'];
-    const l = nasServers(st);
-    if (l.every(x => x.status !== 'ok')) return ['bad', 'UNAVAILABLE'];
+    // no reachability here: a server that cannot be reached shows when it is browsed or played
   } else if (id === 'usb') { if (o.usbOff) return ['off', 'NOT CONNECTED']; }
   else if (id === 'spotify') {
     if (st?.services?.spotify === false) return ['bad', 'UNAVAILABLE'];
@@ -39,6 +38,8 @@ export function sourceStatus(id, o) {
   } else if (id === 'youtube' && st?.youtube?.available === false) return ['bad', 'UNAVAILABLE'];
   return o.playing ? ['play', 'PLAYING'] : ['ok', 'READY'];
 }
+// "2 SERVERS": the NAS row's count only; the per-server OFFLINE note of nasSummary belongs to the NAS screen, not to this row.
+const nasCount = s => { const n = nasServers(s).length; return n === 1 ? t('{n} SERVER', { n }) : t('{n} SERVERS', { n }); };
 // The source the SRC header's SEARCH opens: the active one if it can search, else the first ready one.
 const searchSource = () => [store.state?.now?.source, 'spotify', 'nas', 'youtube'].find(x => CAPS[x]?.ready) || null;
 const EDIT = { nas: 'NAS', spotify: 'SPOTIFY', bluetooth: 'BLUETOOTH', youtube: 'YOUTUBE', usb: 'USB' };     // sources with their own settings: an EDIT button in the row opens SRC / <name> SETTINGS
@@ -53,7 +54,7 @@ export function createSrc(ctx, route) {
     sheetOpen: () => nasScreen.sheetOpen(),
     // the settings sub-screens re-render live: they depend on the settings values, the Spotify account/engine, the services and Bluetooth
     sig: () => JSON.stringify([stripSig(), route.sub, store.state?.now.source, spotifyHint(store.state), store.state?.bluetooth?.available, store.state?.youtube?.available, store.state?.bluetooth?.pairing?.active, btConnected(store.state)?.name,
-      route.sub && !isNas() ? [store.settings?.values, store.state?.spotify, store.state?.services, store.state?.bluetooth, store.state?.youtube] : null, store.state?.nas?.servers?.length, isNas() ? nasScreen.sig() : null, nasSummary(store.state), route.sub && route.sub.startsWith('usb') ? store.settings?.values?.usb : null, usbSig(store.state)]),
+      route.sub && !isNas() ? [store.settings?.values, store.state?.spotify, store.state?.services, store.state?.bluetooth, store.state?.youtube] : null, store.state?.nas?.servers?.length, isNas() ? nasScreen.sig() : null, nasCount(store.state), route.sub && route.sub.startsWith('usb') ? store.settings?.values?.usb : null, usbSig(store.state)]),
     build(items) {
       if (isNas()) return nasScreen.build(items);
       if (SETTINGS[route.sub]) return SETTINGS[route.sub](ctx, items);
@@ -83,7 +84,7 @@ export function createSrc(ctx, route) {
         const active = id === cur && !nasOff && !usbOff;
         // .srow carries the row border (and the amber fill when active); the source button fills it, EDIT sits at its right edge
         const row = h('button', { class: 'row' + (nasOff || usbOff ? ' d nas' : '') + (id === 'spotify' && hint ? ' warn' : ''), onclick: pick },
-          h('span', {}, (active ? '> ' : '  ') + t(name)), h('span', { class: 'rt' }, nasOff ? null : h('small', {}, nas ? nasSummary(store.state) : sub), h('b', { class: 'st st-' + st[0] }, t(st[1]))));
+          h('span', {}, (active ? '> ' : '  ') + t(name)), h('span', { class: 'rt' }, nasOff ? null : h('small', {}, nas ? nasCount(store.state) : sub), h('b', { class: 'st st-' + st[0] }, t(st[1]))));
         items.push({ el: row, kind: 'press', activate: pick });
         const box = h('div', { class: 'srow' + (active ? ' on' : '') }, row);
         if (EDIT[id]) {

@@ -137,3 +137,20 @@ def test_swedish_rows_have_no_english_leftovers(browser, server):
     assert not english, (english, text)
     assert all(b.inner_text() == "ÄNDRA" for b in pg.locator(".srow .edit").all())
     pg.close()
+
+
+def test_nas_and_spotify_rows_show_no_reachability(browser, server):
+    pg = open_src(browser, server)
+    pg.evaluate("amberMock.state.nas.servers = [{id: 'a', name: 'Nas', type: 'smb', status: 'offline'}]; amberMock.state.now.source = 'usb'; amberMock.push()")
+    pg.wait_for_timeout(300)
+    assert status(pg, "NAS LIBRARY") in {"READY", "PLAYING"}
+    assert "OFFLINE" not in pg.locator(".srow", has_text="NAS LIBRARY").inner_text()
+    pg.close()
+
+
+def test_unconfigured_nas_still_says_not_set_up(browser, server):
+    pg = open_src(browser, server)
+    pg.evaluate("amberMock.state.nas.servers = []; amberMock.push()")
+    pg.wait_for_timeout(300)
+    assert status(pg, "NAS LIBRARY") == "NOT SET UP"
+    pg.close()
