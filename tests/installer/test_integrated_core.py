@@ -111,7 +111,8 @@ def test_idem_real_non_audio_setting_does_not_restart(real_core_env, capsys):
     gen = env.data / "generated"
     before = {p.name: p.stat().st_mtime_ns for p in gen.glob("*.yml")}
     marker = (gen / ".install-inputs").read_text()
-    settings.set_value("display.standby_after_min", settings.effective()["display"]["standby_after_min"] + 7, origin="cli")
+    cur = settings.effective()["display"]["language"]
+    settings.set_value("display.language", "sv" if cur != "sv" else "en", origin="cli")
     mark = len(env.runner.log)
     rc, out = run(env.make(core=None), capsys)
     assert rc == 0 and "generated" not in out
