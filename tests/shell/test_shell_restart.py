@@ -161,3 +161,25 @@ def test_a_socket_closed_by_the_server_shows_restarting_and_recovers(browser, se
     pg.wait_for_function("document.getElementById('nolink').dataset.v === ''")      # the reconnect (500 ms backoff) brought the state back
     assert len(opened) >= 2
     pg.context.close()
+
+
+def test_pressing_restart_twice_keeps_one_shield_and_one_clock(page):
+    store(page, "setRestarting(true)")
+    at = page.evaluate(f"{STORE}.restartAt)")
+    page.wait_for_timeout(50)
+    store(page, "setRestarting(true)")
+    assert page.evaluate(f"{STORE}.restartAt)") == at and page.locator("#nolink").count() == 1
+
+
+def test_an_open_sheet_does_not_keep_the_shield_up_or_get_in_its_way(page):
+    page.click("[data-tab=sys]")
+    page.wait_for_timeout(400)
+    page.evaluate("() => { const s = document.createElement('div'); s.className = 'sheetwrap'; s.id = 'fakesheet'; document.getElementById('content').append(s); }")
+    store(page, "setRestarting(true)")
+    store(page, "setConnected(false)")
+    box = page.locator("#nolink").bounding_box()
+    assert box["height"] == 544 and page.evaluate("document.elementFromPoint(480, 300).closest('#nolink') !== null")
+    store(page, "setConnected(true)")
+    page.evaluate("window.amberMock.push()")
+    page.wait_for_selector("#nolink", state="hidden")                       # the modal underneath does not stop it ending
+    assert page.locator("#fakesheet").count() == 1

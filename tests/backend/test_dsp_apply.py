@@ -395,3 +395,13 @@ async def test_a_failed_playback_open_is_retried_with_the_bridges_stopped(ctrl):
     n = ctrl.camilla.configs_set
     await setv(ctrl, "audio.output_bits", 16)
     assert ctrl.camilla.configs_set == n + 2 and "stop_all" in calls    # sent twice
+
+
+async def test_rate_there_and_back_again_sends_nothing_and_leaves_no_pending_note(env):
+    c = Controller(LogCamilla(), MockMpd(), clock=Clock(), ramp_s=0, throttle_s=0, dsp_min_interval_s=0, version="test", chain_rate=lambda: 44100)
+    await c.apply_dsp(force=True)
+    n = c.camilla.configs_set
+    for v in (48000, 96000, 44100):
+        await c.handle_cmd(None, "settings.set", {"key": "audio.sample_rate", "value": v})
+    await settle()
+    assert c.camilla.configs_set == n and c.snapshot()["audio"]["rate_pending"] is None
