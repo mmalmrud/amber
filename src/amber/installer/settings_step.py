@@ -43,22 +43,62 @@ def _inputs_key(core) -> str:
     return h.hexdigest()
 
 
+def _render_digest(core):
+    """Hash of the configs the installer would write (its own render, without the backend's runtime blocks), or None when
+    the generator cannot render here (a stand-in). Settings that do not reach CamillaDSP (language, standby timers, ...)
+    and generator edits that leave the output alone give the same digest."""
+    import hashlib
+    gen = core.camilla_gen
+    if not all(hasattr(gen, n) for n in ("render", "to_yaml", "MODES")):
+        return None
+    cfg = core.settings.effective()
+    h = hashlib.sha256()
+    for mode in gen.MODES:
+        h.update(gen.to_yaml(gen.render(cfg, mode), mode).encode())
+    mode_active = cfg["output"]["mode"]
+    h.update(gen.to_yaml(gen.render(cfg, mode_active), mode_active, active=True).encode())
+    return h.hexdigest()
+
+
+def _read_marker(marker: Path) -> dict:
+    try:
+        d = json.loads(marker.read_text())
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}                                      # missing, or the old plain-hash format
+
+
+def _write_marker(marker: Path, key: str, digest) -> None:
+    from amber.jsonio import atomic_write_bytes
+    atomic_write_bytes(marker, json.dumps({"inputs": key, "render": digest}).encode())
+
+
 def _generate(ctx: Context, core) -> list:
-    """camilla_gen.write_all(), but only when its inputs changed since the last install (marker data/generated/.install-inputs).
+    """camilla_gen.write_all(), but only when what it would render changed since the last install (marker data/generated/.install-inputs:
+    {"inputs": hash of settings + generator source, "render": hash of the installer's own render}).
     The running backend rewrites the same files with the extra-output / room-correction blocks it knows about; the installer
-    renders without them, so comparing bytes would flip the files on every install and restart camilladsp (an audible blip)."""
+    renders without them, so comparing bytes with the files on disk would flip them on every install and restart camilladsp
+    (an audible blip). So a render is compared with the previous render, never with the disk. Prints why it did not write."""
     gen = ctx.data / "generated"
     marker = gen / ".install-inputs"
     try:
         key = _inputs_key(core)
+        digest = _render_digest(core)
     except Exception:
         return core.camilla_gen.write_all()
     wanted = [gen / "active.yml"] + [gen / f"{m}.yml" for m in getattr(core.camilla_gen, "MODES", ())]
-    if marker.exists() and marker.read_text() == key and all(p.exists() for p in wanted):
-        return []
+    old = _read_marker(marker)
+    if all(p.exists() for p in wanted):
+        if old.get("inputs") == key:
+            return []
+        if digest is not None and old.get("render") == digest:
+            gen.mkdir(parents=True, exist_ok=True)
+            _write_marker(marker, key, digest)
+            print("camilladsp     configs up to date (settings/generator edited, rendered output the same), not restarted")
+            return []
     written = core.camilla_gen.write_all()
     gen.mkdir(parents=True, exist_ok=True)
-    marker.write_text(key)
+    _write_marker(marker, key, digest)
     return written
 
 
@@ -129,7 +169,7 @@ def run(ctx: Context) -> list[str]:
     written = _generate(ctx, core)
     if written:
         ctx.restart.add("camilladsp.service")
-        changes.append(f"generated {len(written)} CamillaDSP config(s)")
+        changes.append(f"generated {len(written)} CamillaDSP config(s); camilladsp restarts because its config changed")
 
     state = ctx.data / "camilladsp-statefile.yml"
     # this step is the single owner of the statefile (camilla_gen only writes data/generated/*)
