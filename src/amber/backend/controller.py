@@ -147,7 +147,7 @@ class Controller:
         self.youtube.on_home, self.youtube.on_stop, self.youtube.on_gone = self.app_home, self.youtube.stop, self._youtube_window_gone
         self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web, FavouritesStore()), "nas": self._nas_provider,
                                  "youtube": youtube_mod.YoutubeProvider(self.youtube)})
-        self._standby_cleared = False           # standby dropped the paused Spotify track/queue; ends when Soloist plays again
+        self._standby_cleared = bool(state_store.load()["standby"])           # (also true at boot in saved standby) standby dropped the paused Spotify track/queue; ends when Soloist plays again
         self.spotify = spotify                  # SoloistClient (or None: no Spotify)
         if spotify is not None:
             spotify.on_now, spotify.on_volume = self._on_spotify, self._on_spotify_volume
@@ -951,7 +951,9 @@ class Controller:
                 self.now = empty_now("youtube")
                 self.queue_changed("youtube")
             elif src == "bluetooth":
-                await self._bluetooth_transport("pause")      # AVRCP has no stop; the phone's track is the phone's
+                await self._bluetooth_transport("pause")      # AVRCP has no stop; the phone's own queue is the phone's
+                self.now = {**empty_now("bluetooth"), "device": self.now.get("device")}      # NOW cleared; a later AVRCP report may refill it
+            # usb: a live input (playing = the card is running), never a paused track; it is left as it is
         except Exception:
             log.exception("standby: could not stop and clear %s", src)
 

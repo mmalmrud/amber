@@ -55,3 +55,41 @@ async def test_standby_survives_a_failing_source(ctrl):
     ctrl.now = {**empty_now("nas"), "title": "Old"}
     await ctrl.dispatch_idle(ctrl.idle.enter_standby())
     assert ctrl.snapshot()["standby"] and ctrl.camilla.main_mute
+
+
+async def test_bluetooth_is_paused_and_now_cleared_on_standby(ctrl):
+    sent = []
+
+    async def pause():
+        sent.append("pause")
+        return True
+
+    class BT:
+        def snapshot(self):
+            return {"connected": True, "available": True}
+    bt = BT()
+    bt.pause = pause
+    ctrl.bluetooth = bt
+    ctrl.now = {**empty_now("bluetooth"), "title": "Phone Song", "device": "Phone"}
+    await ctrl.dispatch_idle(ctrl.idle.enter_standby())
+    assert sent == ["pause"] and ctrl.now["title"] == "" and ctrl.now["source"] == "bluetooth" and ctrl.now["device"] == "Phone"
+
+
+async def test_usb_input_is_left_alone_on_standby(ctrl):
+    ctrl.now = {**empty_now("usb"), "title": "USB · CARD", "device": "CARD"}
+    await ctrl.dispatch_idle(ctrl.idle.enter_standby())
+    assert ctrl.now["title"] == "USB · CARD" and ctrl.snapshot()["standby"]
+
+
+async def test_boot_in_saved_standby_hides_soloists_paused_echo(ctrl):
+    from amber.backend import state as state_store
+    from amber.backend.controller import Controller
+    from amber.backend.camilla import MockCamilla
+    from amber.backend.mpd import MockMpd
+    s = state_store.load()
+    await state_store.StateWriter().flush({**s, "standby": True, "source": "spotify"})
+    c = Controller(MockCamilla(), MockMpd(), throttle_s=0.01, state_delay_s=0.01, version="t", spotify=ctrl.spotify, spotify_web=ctrl.spotify_web)
+    assert c.idle.standby
+    c.spotify.queue = {"previous": [], "upcoming": [entry(1)]}
+    await c._on_spotify({**ctrl.spotify.now, "playing": False})
+    assert c.now["title"] == "" and (await c._queue_payload("spotify"))["upcoming"] == []
