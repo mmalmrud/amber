@@ -65,3 +65,40 @@ def test_two_runs_with_real_core(real_core_env, capsys):
     for unit in ("amber-backend", "camilladsp"):
         assert (env.root / f"etc/systemd/system/{unit}.service").exists()
     assert 'subject.user == "pi"' in (env.root / "etc/polkit-1/rules.d/50-amber-power.rules").read_text()
+
+
+# impl-idem: a deploy restarts camilladsp only when the rendered audio config changed
+def _cam_restarts(env, mark):
+    return [c for c in env.runner.log[mark:] if c[:2] == ["systemctl", "restart"] and c[-1] == "camilladsp.service"]
+
+
+def test_idem_non_audio_edit_and_generator_edit_do_not_restart(real_core_env, capsys, monkeypatch):
+    env = real_core_env
+    run(env.make(core=None), capsys)
+    gen = env.data / "generated"
+    before = {p.name: (p.read_text(), p.stat().st_mtime_ns) for p in gen.glob("*.yml")}
+    (gen / "active.yml").write_text("# backend rewrote this with extra blocks\n")
+    # the key changes (generator source differs) but the render does not
+    from amber.installer import settings_step
+    monkeypatch.setattr(settings_step, "_inputs_key", lambda core: "another-key")
+    mark = len(env.runner.log)
+    rc, out = run(env.make(core=None), capsys)
+    assert rc == 0 and "generated" not in out and "not restarted" in out
+    assert _cam_restarts(env, mark) == []
+    assert (gen / "active.yml").read_text().startswith("# backend rewrote")
+    for n in ("sub_mono.yml", "sub_off.yml", "sub_stereo.yml"):
+        assert (gen / n).stat().st_mtime_ns == before[n][1]
+
+
+def test_idem_sample_rate_change_regenerates_and_restarts(real_core_env, capsys):
+    env = real_core_env
+    from amber import settings
+    run(env.make(core=None), capsys)
+    cur = settings.effective()["audio"].get("sample_rate")
+    new = 96000 if cur != 96000 else 48000
+    settings.set_value("audio.sample_rate", new, origin="cli")
+    mark = len(env.runner.log)
+    rc, out = run(env.make(core=None), capsys)
+    assert rc == 0 and "generated" in out and "restarts because its config changed" in out
+    assert _cam_restarts(env, mark) == [c for c in env.runner.log[mark:] if c[-1] == "camilladsp.service" and c[1] == "restart"] != []
+    assert str(new) in (env.data / "generated/active.yml").read_text()
