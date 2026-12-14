@@ -21,7 +21,7 @@ const btHint = s => { const c = btConnected(s); return c ? t('CONNECTED: {name}'
 // old title/cover/progress until the player reports progress (position >= PLAYED_S) or pauses, and until the new cover is loaded and converted
 // in the current cover style (at most coverMaxMs). Fallbacks if no progress report comes: Soloist's lag is not measured (no phone to cast
 // from during development), so Spotify uses a short guess, spotifyFallbackMs; other sources hold at most maxHoldMs (20 s, above the 15 s measured).
-export const TIMING = { spotifyFallbackMs: 1500, maxHoldMs: 20000, coverMaxMs: 1500, playedS: 0.3 };
+export const TIMING = { spotifyFallbackMs: 1500, maxHoldMs: 20000, coverMaxMs: 1500, playedS: 0.3, loadingMs: 1500 };
 
 export function createNow(ctx) {
   const canvas = h('canvas', { width: 276, height: 276 });
@@ -173,9 +173,10 @@ export function createNow(ctx) {
     const base = [n.title, n.artist, n.album, n.source, hintTxt].join('\u0001'), k = base + '\u0001' + lang();
     const animate = key !== null && !key.startsWith(base + '\u0001') && motion() === 'full';      // a language change redraws the texts without the typewriter
     recordRecent(n);
-    if (pend && pend.k !== k) { clearTimeout(pend.t); pend = null; }          // the state moved on (or back): the held change is moot
+    if (pend && pend.k !== k) { clearTimeout(pend.t); clearTimeout(pend.slowT); pend = null; }          // the state moved on (or back): the held change is moot
     if (k !== key && !pend && holdable(n, base)) {
-      const my = pend = { k, sound: false, cover: !n.cover_url, t: 0 };
+      const my = pend = { k, sound: false, cover: !n.cover_url, t: 0, slowT: 0, slow: false };
+      my.slowT = setTimeout(() => { if (pend === my) { my.slow = true; update(); } }, TIMING.loadingMs);       // a long wait: show it on the old track
       my.t = setTimeout(() => { if (pend === my) { my.sound = my.cover = true; update(); } }, n.source === 'spotify' ? TIMING.spotifyFallbackMs : TIMING.maxHoldMs);
       if (n.cover_url) Promise.race([ditherCover(n.cover_url, canvas.width), new Promise(r => setTimeout(r, TIMING.coverMaxMs))]).catch(() => {})
         .then(() => { if (pend === my) { my.cover = true; update(); } });
@@ -185,7 +186,7 @@ export function createNow(ctx) {
     const holding = !!pend && !(pend.sound && pend.cover) && k !== key;
     if (!holding) duration = n.duration || 0;
     if (k !== key && !holding) {                                              // (while holding, the old track stays on screen)
-      if (pend) { clearTimeout(pend.t); pend = null; swapped = true; }
+      if (pend) { clearTimeout(pend.t); clearTimeout(pend.slowT); pend = null; swapped = true; }
       key = k; typeTitle((n.title || t('NOTHING PLAYING')).toUpperCase(), animate);
       marquee(artist, null, true); marquee(album, null, true);
       artist.textContent = (hint ? hintTxt : n.artist || '').toUpperCase();
@@ -204,7 +205,9 @@ export function createNow(ctx) {
     nowTxt.textContent = ' ' + t('NOW PLAYING') + ' · '; queueBtn.textContent = t('QUEUE'); vidBtn.textContent = t('SHOW VIDEO');
     srcLab.textContent = (n.source || '--').toUpperCase();
     glyph.textContent = n.playing ? '[>]' : '[||]';
-    glyph.className = 'glyph ' + (n.playing ? 'pulse' : 'paused');
+    const loading = holding && pend.slow && n.playing;                              // the new track is announced but not audible yet: LOADING on the old one
+    glyph.className = 'glyph ' + (n.playing ? 'pulse' : 'paused'); if (loading) glyph.textContent = '[..]';
+    el.classList.toggle('loading', loading); srcLab.textContent = (n.source || '--').toUpperCase() + (loading ? ' · ' + t('LOADING...') : '');
     playBtn.textContent = n.playing ? '||' : '>';
     vidBtn.style.display = n.source === 'youtube' && s.youtube?.video_hidden ? '' : 'none';
     lastFocus = [empty, n.source === 'usb', bt, n.source === 'youtube' && !!s.youtube?.video_hidden]; syncFocus(...lastFocus);

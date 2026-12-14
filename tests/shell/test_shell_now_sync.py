@@ -175,4 +175,8 @@ def test_no_progress_hold_cap_is_above_the_measured_gap_and_applies(open_now):
     new_track(pg, "NO PROGRESS")
     pg.wait_for_timeout(2000)
     assert title(pg) == old
+    assert pg.evaluate("() => document.querySelector('.now').classList.contains('loading')")        # a wait longer than 1.5 s says so
+    assert "LOADING" in pg.locator(".now .lbl").inner_text()
     pg.wait_for_function("() => document.querySelector('.now .title').innerText.trim() === 'NO PROGRESS'", timeout=2500)
+    pg.wait_for_timeout(300)
+    assert not pg.evaluate("() => document.querySelector('.now').classList.contains('loading')")
