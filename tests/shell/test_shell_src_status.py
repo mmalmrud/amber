@@ -135,5 +135,5 @@ def test_swedish_rows_have_no_english_leftovers(browser, server):
     import re
     english = re.findall(r"\b(READY|PLAYING|NOT|CONNECTED|SINK|SERVERS?|EDIT|SETTINGS|UNAVAILABLE|INPUTS?|CAPTURE|CARDS|SEARCH|COLOR|LIBRARY|SET UP)\b", text)
     assert not english, (english, text)
-    assert all(b.inner_text() == "INSTÄLLNINGAR" for b in pg.locator(".srow .edit").all())
+    assert all(b.inner_text() == "ÄNDRA" for b in pg.locator(".srow .edit").all())
     pg.close()
