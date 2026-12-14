@@ -68,6 +68,11 @@ def _read_marker(marker: Path) -> dict:
         return {}                                      # missing, or the old plain-hash format
 
 
+def _write_marker(marker: Path, key: str, digest) -> None:
+    from amber.jsonio import atomic_write_bytes
+    atomic_write_bytes(marker, json.dumps({"inputs": key, "render": digest}).encode())
+
+
 def _generate(ctx: Context, core) -> list:
     """camilla_gen.write_all(), but only when what it would render changed since the last install (marker data/generated/.install-inputs:
     {"inputs": hash of settings + generator source, "render": hash of the installer's own render}).
@@ -88,12 +93,12 @@ def _generate(ctx: Context, core) -> list:
             return []
         if digest is not None and old.get("render") == digest:
             gen.mkdir(parents=True, exist_ok=True)
-            marker.write_text(json.dumps({"inputs": key, "render": digest}))
+            _write_marker(marker, key, digest)
             print("camilladsp     configs up to date (settings/generator edited, rendered output the same), not restarted")
             return []
     written = core.camilla_gen.write_all()
     gen.mkdir(parents=True, exist_ok=True)
-    marker.write_text(json.dumps({"inputs": key, "render": digest}))
+    _write_marker(marker, key, digest)
     return written
 
 

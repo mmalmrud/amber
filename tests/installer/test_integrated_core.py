@@ -100,5 +100,21 @@ def test_idem_sample_rate_change_regenerates_and_restarts(real_core_env, capsys)
     mark = len(env.runner.log)
     rc, out = run(env.make(core=None), capsys)
     assert rc == 0 and "generated" in out and "restarts because its config changed" in out
-    assert _cam_restarts(env, mark) == [c for c in env.runner.log[mark:] if c[-1] == "camilladsp.service" and c[1] == "restart"] != []
+    assert len(_cam_restarts(env, mark)) == 1
     assert str(new) in (env.data / "generated/active.yml").read_text()
+
+
+def test_idem_real_non_audio_setting_does_not_restart(real_core_env, capsys):
+    env = real_core_env
+    from amber import settings
+    run(env.make(core=None), capsys)
+    gen = env.data / "generated"
+    before = {p.name: p.stat().st_mtime_ns for p in gen.glob("*.yml")}
+    marker = (gen / ".install-inputs").read_text()
+    settings.set_value("display.standby_after_min", settings.effective()["display"]["standby_after_min"] + 7, origin="cli")
+    mark = len(env.runner.log)
+    rc, out = run(env.make(core=None), capsys)
+    assert rc == 0 and "generated" not in out
+    assert _cam_restarts(env, mark) == []
+    assert {p.name: p.stat().st_mtime_ns for p in gen.glob("*.yml")} == before
+    assert (gen / ".install-inputs").read_text() != marker       # the key moved, the render did not
