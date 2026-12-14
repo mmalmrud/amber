@@ -8,7 +8,7 @@ import html
 import logging
 import time
 
-from aiohttp import WSMsgType, web
+from aiohttp import WSCloseCode, WSMsgType, web
 
 from amber import paths
 from amber.backend import roomcorr as rc_mod
@@ -243,6 +243,13 @@ def create_app(ctrl: Controller, *, mock: bool = False, allowed_origins: tuple =
     async def on_stop(app):
         await ctrl.stop()
 
+    async def on_shutdown(app):
+        # close every websocket first (going away): aiohttp would otherwise wait for the pages to hang up, and the shell
+        # learns at once that the backend is restarting (it shows RESTARTING instead of waiting for a heartbeat)
+        await asyncio.gather(*(c.ws.close(code=WSCloseCode.GOING_AWAY, message=b"restarting") for c in list(ctrl.clients)),
+                             return_exceptions=True)
+
     app.on_startup.append(on_start)
+    app.on_shutdown.append(on_shutdown)
     app.on_cleanup.append(on_stop)
     return app

@@ -211,6 +211,45 @@ class BridgeManager:
         if self.plans:
             await self.wait_running(self.settle_s)
 
+    @staticmethod
+    def _leg_settings(env: str) -> list[str]:
+        return sorted(l for l in env.splitlines() if l and not l.startswith("AMBER_BRIDGE_PORT="))
+
+    async def release_changed(self, plans: list[BridgePlan], wait_s: float = 3.0) -> list[str]:
+        """Stop the bridges whose loopback leg (capture PCM, format, channels or rate) is about to change, and wait until their units are
+        down. A loopback cable has one rate and format: while an old reader still holds the capture side, the main instance's
+        playback open fails (`snd_pcm_hw_params_set_rate: Invalid argument`) and CamillaDSP stays stopped. Called BEFORE the main
+        config that reopens the legs; sync() starts them again behind it. Returns the device ids released."""
+        async with self._lock:
+            gone = []
+            for plan in plans:
+                new = camilla_gen.bridge_files(plan, self._port_for(plan)).get(f"bridge-{plan.slug}.env", "")
+                old = (self._texts.get(plan.device) or {}).get(f"bridge-{plan.slug}.env")
+                if old is None:
+                    try:
+                        old = (self.directory / f"bridge-{plan.slug}.env").read_text()
+                    except OSError:
+                        old = None
+                unit = unit_name(plan.slug)
+                if old is None or self._leg_settings(old) == self._leg_settings(new):
+                    continue
+                if (await self.systemd.show(unit))["active"] not in ("active", "activating", "reloading"):
+                    continue
+                await self.systemd.stop(unit)
+                gone.append(plan.device)
+            deadline = time.monotonic() + wait_s
+            for dev in gone:
+                unit = unit_name((self.plans.get(dev) or next(p for p in plans if p.device == dev)).slug)
+                while time.monotonic() < deadline and (await self.systemd.show(unit))["active"] in ("active", "activating", "deactivating"):
+                    await asyncio.sleep(0.1)
+                self.plans.pop(dev, None)
+                self.started.pop(dev, None)
+                self._texts.pop(dev, None)
+                self.info[dev] = {"state": "starting"}
+            if gone:
+                log.info("bridges released before the main reopens the legs: %s", ", ".join(gone))
+            return gone
+
     async def wait_running(self, timeout: float = 2.0) -> bool:
         """Wait (at most `timeout` s) until every bridge reports running, so the caller can unmute behind them."""
         deadline = time.monotonic() + timeout

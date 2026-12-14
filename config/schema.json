@@ -170,7 +170,7 @@
     "audio.sample_rate": {
       "type": "enum",
       "ui": true,
-      "apply": "restart",
+      "apply": "install",
       "values": [
         44100,
         48000,

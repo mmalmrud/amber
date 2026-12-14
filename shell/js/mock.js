@@ -20,7 +20,7 @@ const SCHEMA = {
   'dsp.bass_db': N(-10, 10, 0.5, 'dB', 'Bass shelf'), 'dsp.treble_db': N(-10, 10, 0.5, 'dB', 'Treble shelf'), 'dsp.balance_db': N(-12, 12, 0.5, 'dB', 'Balance (+ = right)'),
   'dsp.presets': { type: 'object', label: 'Preset definitions', ui: false, apply: 'live' },
   'vu.reference_db': N(-30, -6, 1, 'dBFS', 'Meter reference'), 'vu.tap': E(['pre', 'post'], 'Meter feed tap'),
-  'audio.sample_rate': E([44100, 48000, 96000], 'Sample rate', { unit: 'Hz', apply: 'restart' }),
+  'audio.sample_rate': E([44100, 48000, 96000], 'Sample rate', { unit: 'Hz', apply: 'install' }),
   'audio.resampler': E(['fast', 'balanced', 'high'], 'Resampler', { apply: 'restart', note: 'Only used if the rates differ' }),
   'audio.dither': E(['off', 'tpdf', 'shaped'], 'Dither', { apply: 'restart' }),
   'audio.limiter_db': N(-6, 0, 0.5, 'dBFS', 'Limiter ceiling', { apply: 'restart' }),

@@ -87,6 +87,8 @@ def db_to_percent(db: float, min_db: float, max_db: float) -> float:
     return 100.0 * x * x
 
 
+# settings that need install.sh (they are templated into PipeWire and the loopback PCMs): stored at once, never applied to CamillaDSP alone
+INSTALL_KEYS = ("audio.sample_rate",)
 DSP_KEYS = ("dsp.", "sub.", "output.", "vu.", "audio.", "room_correction.", "outputs.", "devices")
 
 
@@ -121,8 +123,11 @@ class Controller:
                  poweroff: Callable[[], Any] | None = None, version: str | None = None, desktop: Any = None,
                  spotify: Any = None, spotify_web: SpotifyWeb | None = None,
                  engine_probe: Callable[[], dict] | None = None, reboot: Callable[[], Any] | None = None,
-                 restart: Callable[[], Any] | None = None, youtube: Any = None):
+                 restart: Callable[[], Any] | None = None, youtube: Any = None,
+                 chain_rate: Callable[[], int | None] | None = None):
         self.camilla, self.mpd = camilla, mpd
+        # the rate the audio chain is INSTALLED for (PipeWire's clock, the loopback cables): audio.sample_rate only takes effect through install.sh
+        self._chain_rate_val = (chain_rate or (lambda: None))()          # read once: only install.sh changes it, and it restarts the backend
         self._volume_lock = asyncio.Lock()
         self.spotify_web = spotify_web or SpotifyWeb()      # Web API sign-in + browse data (not playback)
         self.spotify_web.on_change = self._spotify_account_changed
@@ -241,7 +246,7 @@ class Controller:
     # ------------------------------------------------------------ lifecycle
     async def start(self) -> None:
         try:
-            await asyncio.to_thread(camilla_gen.write_all, self.cfg, set(self._active))
+            await asyncio.to_thread(camilla_gen.write_all, self.chain_cfg(), set(self._active))
         except OSError as e:
             log.error("could not write generated CamillaDSP configs: %s", e)
         if self.devices is not None and self.bridges is not None:
@@ -278,31 +283,46 @@ class Controller:
             self._tasks.append(asyncio.create_task(self.spotify.run()))
             self._tasks.append(asyncio.create_task(self._forever("engine", self._engine_step, self.engine_interval_s)))
 
+    STOP_STEP_S = 3.0                       # one shutdown step may take this long; a backend that cannot stop leaves the panel without one
+
+    async def _stop_step(self, name: str, coro) -> None:
+        """One shutdown step, bounded: a hang or a failure is logged and the next step runs (the panel is without a backend meanwhile)."""
+        t0 = time.monotonic()
+        try:
+            await asyncio.wait_for(coro, self.STOP_STEP_S)
+        except asyncio.TimeoutError:
+            log.warning("stop: %s did not finish in %.0f s, going on", name, self.STOP_STEP_S)
+        except Exception:
+            log.exception("stop: %s failed", name)
+        if time.monotonic() - t0 > 1.0:
+            log.info("stop: %s took %.1f s", name, time.monotonic() - t0)
+
+    async def _display_on_at_stop(self) -> None:
+        if await self._desktop("display", True):
+            self._display_on = True
+
     async def stop(self) -> None:
         for t in self._tasks:
             t.cancel()
-        await asyncio.gather(*self._tasks, return_exceptions=True)
-        if self._display_on is not True and await self._desktop("display", True):      # never leave the panel dark behind a stopped backend
-            self._display_on = True
+        await self._stop_step("tasks", asyncio.gather(*self._tasks, return_exceptions=True))
+        if self._display_on is not True:                                            # never leave the panel dark behind a stopped backend
+            await self._stop_step("display on", self._display_on_at_stop())
         if self.updates is not None:
-            await self.updates.stop()
-        await self.usb.close()
+            await self._stop_step("updates", self.updates.stop())
+        await self._stop_step("usb input", self.usb.close())
         if self.roomcorr is not None:
-            await self.roomcorr.stop()
-        await self.youtube.close()
+            await self._stop_step("room correction", self.roomcorr.stop())
+        await self._stop_step("youtube", self.youtube.close())
         if self.bluetooth is not None:
-            try:
-                await self.bluetooth.stop()
-            except Exception:
-                log.exception("bluetooth stop failed")
-        await self.flush_settings()
-        await self.writer.flush(self._persisted())
-        await self.camilla.close()
+            await self._stop_step("bluetooth", self.bluetooth.stop())
+        await self._stop_step("save settings", self.flush_settings())
+        await self._stop_step("save state", self.writer.flush(self._persisted()))
+        await self._stop_step("camilla", self.camilla.close())
         # the bridge units are left running on purpose: a backend restart must not interrupt the extra outputs
-        await self.mpd.close()
+        await self._stop_step("mpd", self.mpd.close())
         if self.spotify is not None:
-            await self.spotify.close()
-        await self.spotify_web.close()
+            await self._stop_step("spotify", self.spotify.close())
+        await self._stop_step("spotify web", self.spotify_web.close())
 
     async def _bluetooth_start(self) -> None:
         try:
@@ -398,10 +418,11 @@ class Controller:
             "volume": {"db": v.db, "min_db": v.min_db(), "max_db": v.max_db(), "muted": v.muted, "output": v.output},
             "output": {"mode": mode, "headphones": v.headphones, "label": camilla_gen.output_label(mode)},
             "dsp": {"bypass": cfg["dsp"]["bypass"], "preset": cfg["dsp"]["preset"],
-                    "clipped": self.clock() < self._clip_until, "headroom_db": camilla_gen.headroom_db(cfg),
+                    "clipped": self.clock() < self._clip_until, "headroom_db": camilla_gen.headroom_db(self.chain_cfg()),
                     "clip": {"count": self.clip_count, "last_at": self.clip_last_at},
                     "user_presets": self.user_presets(),
                     "state": "idle" if self.idle.standby and self.dsp_state == "running" else self.dsp_state},
+            "audio": {"rate_pending": self.rate_pending()},
             "display": {"power": self.idle.power},
             "sleep": {"minutes": self.sleep_minutes, "remaining_s": max(0, int(self.sleep_until - self.clock() + 0.999)) if self.sleep_minutes else 0},
             "standby": self.idle.standby,
@@ -602,6 +623,9 @@ class Controller:
                 await self._duck(True)
             if restart and was_active and not self._active:
                 await self._sync_bridges()          # back to the direct output: the primary's bridge releases the card first
+            if (restart or old is None) and self.bridges is not None:
+                # a bridge still reading a leg at the old rate/format makes the main's playback open fail: let go of it first
+                await self.bridges.release_changed(camilla_gen.bridge_plans(rcfg, self._active))
             t0 = time.perf_counter()
             ok = await self.camilla.set_config(rendered)
             ms = (time.perf_counter() - t0) * 1000
@@ -619,6 +643,13 @@ class Controller:
                     self.notice("DSP CONFIG REJECTED")
             if ok and (force or restart):
                 await self._sync_bridges(restart=restart)  # the legs were reopened: every bridge restarts behind them, still muted
+                why = await self.camilla.playback_error()
+                if why:                                    # CamillaDSP stays stopped after a failed open: release the legs, load it again
+                    log.warning("CamillaDSP could not open its playback (%s); retrying once with the bridges released", why)
+                    if self.bridges is not None:
+                        await self.bridges.stop_all()
+                    ok = await self.camilla.set_config(rendered)
+                    await self._sync_bridges(restart=True)
             if force or restart:
                 await self.apply_levels()                  # after a (re)start every level is re-asserted, unmuting last
             else:
@@ -629,13 +660,29 @@ class Controller:
             await self._sync_bridges()
         self.changed()
 
+    def chain_cfg(self) -> dict:
+        """The settings the audio chain runs on. Same as `cfg`, except audio.sample_rate is the rate the chain is installed for
+        (PipeWire's clock and the loopback legs are templated by install.sh) while another rate is only requested: applying that
+        rate to CamillaDSP alone half-applies it (the main's capture or playback open is refused: `snd_pcm_hw_params_set_rate:
+        Invalid argument`) and leaves it stopped."""
+        want, have = self.cfg["audio"]["sample_rate"], self._chain_rate_val
+        if have is None or have == want:
+            return self.cfg
+        cfg = copy.deepcopy(self.cfg)
+        cfg["audio"]["sample_rate"] = have
+        return cfg
+
+    def rate_pending(self) -> dict | None:
+        want, have = self.cfg["audio"]["sample_rate"], self._chain_rate_val
+        return {"requested": want, "running": have} if have is not None and have != want else None
+
     def _rc_render_args(self) -> tuple[dict, dict | None]:
         """(cfg, room filters) for rendering: the real settings, or what the room-correction wizard asks for right now
         (measuring = flat chain; preview = unsaved filters; A/B off). Held in memory only."""
         ov = self._rc_override
         if not self._rc_flat and not ov:
-            return self.cfg, None
-        cfg = copy.deepcopy(self.cfg)
+            return self.chain_cfg(), None
+        cfg = copy.deepcopy(self.chain_cfg())
         if self._rc_flat:
             cfg["dsp"]["bypass"] = True
             cfg["room_correction"]["enabled"] = False
@@ -711,7 +758,7 @@ class Controller:
         present, its card being the main output (the DAC, or the HDMI test output)."""
         if self.bridges is None:
             return
-        plans = camilla_gen.bridge_plans(self.cfg, self._active)
+        plans = camilla_gen.bridge_plans(self.chain_cfg(), self._active)
         present = {c.id for c in self._cards} | {p.device for p in plans if p.role == "primary"}
         await self.bridges.sync(plans, present, set(camilla_gen.extra_devices(self.cfg)), restart=restart)
 
@@ -730,7 +777,7 @@ class Controller:
 
     def _write_generated(self) -> None:
         try:
-            camilla_gen.write_all(self.cfg, set(self._active))
+            camilla_gen.write_all(self.chain_cfg(), set(self._active))
         except OSError as e:
             log.error("could not write generated configs: %s", e)
 
@@ -767,7 +814,7 @@ class Controller:
                 return
             self._settings_dirty = False
             try:
-                await asyncio.to_thread(self._persist_blocking, copy.deepcopy(self._user), self.cfg, set(self._active))
+                await asyncio.to_thread(self._persist_blocking, copy.deepcopy(self._user), self.chain_cfg(), set(self._active))
             except OSError as e:
                 self._settings_dirty = True
                 log.error("could not save settings: %s", e)
@@ -2275,7 +2322,7 @@ class Controller:
             self.volume.reclamp()
             await self.apply_levels()
             self.save_state()
-        if key.startswith(DSP_KEYS):
+        if key.startswith(DSP_KEYS) and key not in INSTALL_KEYS:
             self.schedule_dsp()
         self._settings_changed()
         await self._send_all({"type": "settings", "data": self.settings_payload()})

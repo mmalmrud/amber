@@ -2,6 +2,7 @@ import asyncio
 import json
 
 import pytest
+import aiohttp
 from aiohttp.test_utils import TestClient, TestServer
 
 from amber import paths
@@ -196,3 +197,18 @@ async def test_ws_rejects_foreign_origin_but_allows_local_and_missing(shell):
         await ws.close()
     finally:
         await client.close()
+
+
+async def test_shutdown_closes_the_websockets_going_away_without_waiting_for_the_page(shell):
+    """aiohttp would wait (60 s by default) for a page that does not hang up; the shell must learn at once that the backend restarts."""
+    ctrl, client = await make_client()
+    ws = await client.ws_connect("/ws")
+    await ws.receive()                                                    # the state push
+    t0 = asyncio.get_running_loop().time()
+    await asyncio.wait_for(client.app.shutdown(), 5)                      # the on_shutdown hooks of a stopping server
+    msg = await asyncio.wait_for(ws.receive(), 2)
+    while msg.type == aiohttp.WSMsgType.TEXT:
+        msg = await asyncio.wait_for(ws.receive(), 2)
+    assert msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED) and ws.close_code == aiohttp.WSCloseCode.GOING_AWAY
+    assert asyncio.get_running_loop().time() - t0 < 5
+    await client.close()

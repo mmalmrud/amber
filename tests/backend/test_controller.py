@@ -1,4 +1,5 @@
 import asyncio
+import time
 import json
 
 import pytest
@@ -80,7 +81,7 @@ async def test_startup_applies_config_volume_and_speaker_gates(ctrl):
 
 async def test_snapshot_matches_contract(ctrl):
     s = ctrl.snapshot()
-    assert set(s) == {"version", "now", "volume", "output", "dsp", "display", "sleep", "standby", "services", "spotify", "bluetooth", "nas", "youtube", "usb", "update", "network", "roomcorr", "devices", "hardware"}
+    assert set(s) == {"version", "now", "volume", "output", "dsp", "audio", "display", "sleep", "standby", "services", "spotify", "bluetooth", "nas", "youtube", "usb", "update", "network", "roomcorr", "devices", "hardware"}
     assert set(s["now"]) == {"source", "title", "artist", "album", "duration", "position", "updated_at", "playing", "cover_url"}
     assert s["volume"] == {"db": -40.0, "min_db": -80.0, "max_db": -6.0, "muted": False, "output": "speakers"}
     assert s["output"] == {"mode": "sub_off", "headphones": False, "label": "STEREO"}
@@ -226,9 +227,10 @@ async def test_clip_indicator_holds_then_clears(ctrl):
 async def test_settings_set_reply_and_live_effects(ctrl):
     assert await ctrl.handle_cmd(None, "settings.set", {"key": "display.dim_after_min", "value": 1}) == "live"
     assert ctrl.idle.cfg.dim_after_min == 1
-    assert await ctrl.handle_cmd(None, "settings.set", {"key": "audio.sample_rate", "value": 96000}) == "restart"
+    assert await ctrl.handle_cmd(None, "settings.set", {"key": "audio.sample_rate", "value": 96000}) == "install"
     await settle()
-    assert ctrl.camilla.config["devices"]["samplerate"] == 96000
+    assert ctrl.camilla.config["devices"]["samplerate"] == 44100      # stored for install.sh, not applied live
+    assert ctrl.cfg["audio"]["sample_rate"] == 96000
     msg = [m for m in ctrl.client.ws.sent if m["type"] == "settings"][-1]
     assert msg["data"]["values"]["display"]["dim_after_min"] == 1 and "schema" in msg["data"]
     with pytest.raises(CommandError):
@@ -439,3 +441,21 @@ async def test_sleep_timer_mutes_a_usb_input(ctrl):
     ctrl.test_clock.t += 901
     await ctrl.tick()
     assert ctrl.volume.muted and ctrl.camilla.main_mute
+
+
+async def test_stop_is_bounded_when_a_step_hangs(ctrl):
+    """The 2026-12-14 restart took 32 s to stop: one stuck close must cost at most STOP_STEP_S, and the later steps still run."""
+    ctrl.STOP_STEP_S = 0.05
+    closed = []
+
+    async def hang():
+        await asyncio.sleep(30)
+
+    async def spotify_close():
+        closed.append("spotify")
+    ctrl.mpd.close = hang
+    ctrl.camilla.close = hang
+    ctrl.spotify = type("S", (), {"close": staticmethod(spotify_close)})()
+    t0 = time.monotonic()
+    await ctrl.stop()
+    assert time.monotonic() - t0 < 2 and closed == ["spotify"]

@@ -28,7 +28,7 @@ def test_defaults_and_schema_agree(env):
 def test_schema_flags(env):
     keys = settings.load_schema()["keys"]
     for k, spec in keys.items():
-        assert spec["apply"] in ("live", "restart", "reboot"), k
+        assert spec["apply"] in ("live", "restart", "reboot", "install"), k
         assert isinstance(spec["ui"], bool), k
         if spec["ui"]:
             assert "label" in spec, f"{k} is shown in the UI and needs a label"
@@ -36,7 +36,7 @@ def test_schema_flags(env):
             assert spec["values"], k
     assert all(not s["ui"] for k, s in keys.items() if k.startswith(("hardware.", "services.")))
     assert keys["display.glow"]["apply"] == "live"
-    assert keys["audio.sample_rate"]["apply"] == "restart"
+    assert keys["audio.sample_rate"]["apply"] == "install"
     assert keys["hardware.dac_present"]["ui"] is False
     d = settings.load_defaults()["hardware"]
     assert d["dac_present"] is False and d["dac_overlay"] == "hifiberry-dac8x"
@@ -66,7 +66,7 @@ def test_set_back_to_default_drops_override(env):
 
 
 def test_apply_levels_returned(env):
-    assert settings.set_value("audio.sample_rate", 96000) == "restart"
+    assert settings.set_value("audio.sample_rate", 96000) == "install"
     assert settings.set_value("hardware.gpio.encoder_a", 5, origin="cli") == "reboot"
 
 

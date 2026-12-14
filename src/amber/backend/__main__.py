@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
+import re
+from pathlib import Path
 import time
 
 from aiohttp import web
@@ -27,7 +30,20 @@ from amber.backend.updates import MockUpdates, UpdateService
 
 # aiohttp's access log prints the whole request line, i.e. the query of /spotify/callback (?code=...&state=...): the OAuth code must
 # never reach the journal, so the access log is off (the backend logs what matters itself).
-RUN_KWARGS = {"print": None, "access_log": None}
+# shutdown_timeout: a page that does not hang up must not hold the stop for aiohttp's default 60 s (app.on_shutdown closes the sockets anyway).
+RUN_KWARGS = {"print": None, "access_log": None, "shutdown_timeout": 3.0}
+
+
+PIPEWIRE_CONF = Path.home() / ".config/pipewire/pipewire.conf.d/50-amber-loopback.conf"
+
+
+def installed_chain_rate(path: Path = PIPEWIRE_CONF) -> int | None:
+    """The sample rate install.sh templated into PipeWire's clock (the chain's rate), or None when it cannot be read."""
+    try:
+        m = re.search(r"default\.clock\.rate\s*=\s*(\d+)", path.read_text())
+    except OSError:
+        return None
+    return int(m.group(1)) if m else None
 
 
 def build(mock: bool, network=None) -> Controller:
@@ -41,7 +57,8 @@ def build(mock: bool, network=None) -> Controller:
     else:
         ctrl = Controller(CamillaClient(svc["camilla_host"], svc["camilla_port"]), MpdService(svc["mpd_host"], svc["mpd_port"]),
                           desktop=Desktop(settings.effective),
-                          spotify=SoloistClient("127.0.0.1", cfg["spotify"]["ws_port"]) if cfg["spotify"]["enabled"] else None)
+                          spotify=SoloistClient("127.0.0.1", cfg["spotify"]["ws_port"]) if cfg["spotify"]["enabled"] else None,
+                          chain_rate=installed_chain_rate)
         ctrl.inputs = EvdevInputs(ctrl.on_input)
         ctrl.devices = DeviceWatcher(ctrl.on_devices)
         ctrl.bridges = BridgeManager()
@@ -85,6 +102,10 @@ def main() -> None:
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     origins = tuple(f"http://{h}:{args.port}" for h in ("127.0.0.1", "localhost"))
     web.run_app(create_app(build(args.mock_hw), mock=args.mock_hw, allowed_origins=origins), host=args.host, port=args.port, **RUN_KWARGS)
+    # Everything is saved and closed (Controller.stop). A worker thread stuck in a blocking call (pycamilladsp, a bridge probe) would
+    # still make the interpreter wait for it at exit; the 2026-12-14 restart took 32 s to stop. Leave now, systemd restarts us.
+    logging.shutdown()
+    os._exit(0)
 
 
 if __name__ == "__main__":

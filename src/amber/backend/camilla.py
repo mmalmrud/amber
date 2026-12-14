@@ -122,6 +122,18 @@ class CamillaClient:
         levels = await self._call(self._client.levels.capture_rms)
         return max(levels) if levels else None
 
+    def _stop_reason_blocking(self) -> str | None:
+        st = self._client.general.state()
+        if getattr(st, "name", str(st)).upper() != "INACTIVE":
+            return None
+        return str(self._client.general.stop_reason())
+
+    async def playback_error(self) -> str | None:
+        """Why CamillaDSP stopped, when it is Inactive because its playback device failed to open (e.g. the loopback leg is still held
+        at another rate by a reader): the text of the error, else None. CamillaDSP does not retry by itself."""
+        why = await self._call(self._stop_reason_blocking, default=None)
+        return why if why and "PlaybackError" in why else None
+
     async def state(self) -> str:
         """running | idle | stopped | offline"""
         st = await self._call(self._client.general.state, default=None)
@@ -155,6 +167,10 @@ class MockCamilla:
         self.rms_db = -120.0
         self.proc_state = "running"
         self.reject_configs = False
+        self.playback_errors: list[str] = []          # tests: what playback_error() returns, one entry per call
+
+    async def playback_error(self) -> str | None:
+        return self.playback_errors.pop(0) if self.playback_errors else None
 
     async def ensure_connected(self) -> bool:
         return False

@@ -166,7 +166,7 @@ async def test_unmute_after_duck_follows_the_current_user_mute(ctrl):
 
 
 async def test_device_change_takes_the_restart_path_muted_then_levels_asserted(ctrl):
-    await setv(ctrl, "audio.sample_rate", 96000)
+    await setv(ctrl, "audio.output_bits", 16)
     log = ctrl.camilla.log
     assert log[0] == ("mute", True) and log[1] == "config"
     assert ("vol", ctrl.volume.db) in log[2:] and log[-1] == ("mute", False)
@@ -329,3 +329,69 @@ async def test_preset_changes_do_not_resend_unchanged_dsp(ctrl):
 async def test_presets_setting_is_not_ui_writable(ctrl):
     with pytest.raises(CommandError):
         await ctrl.handle_cmd(None, "settings.set", {"key": "dsp.presets", "value": {}})
+
+
+# ------------------------------------------------------------------ sample rate: stored, never half-applied
+
+async def test_sample_rate_is_stored_but_not_applied_to_camilladsp_alone(ctrl):
+    n = ctrl.camilla.configs_set
+    assert await ctrl.handle_cmd(None, "settings.set", {"key": "audio.sample_rate", "value": 96000}) == "install"
+    await settle()
+    assert ctrl.cfg["audio"]["sample_rate"] == 96000                    # remembered for install.sh
+    assert ctrl.camilla.configs_set == n                                # but no config reload, no bridge restart
+
+
+async def test_chain_keeps_the_installed_rate_until_install_sh_runs(env):
+    c = Controller(LogCamilla(), MockMpd(), clock=Clock(), ramp_s=0, throttle_s=0, dsp_min_interval_s=0, version="test",
+                   chain_rate=lambda: 44100)
+    await c.handle_cmd(None, "settings.set", {"key": "audio.sample_rate", "value": 48000})
+    await c.apply_dsp(force=True)
+    assert c.camilla.config["devices"]["samplerate"] == 44100            # rendered for what PipeWire runs
+    assert c.snapshot()["audio"]["rate_pending"] == {"requested": 48000, "running": 44100}
+    await c.handle_cmd(None, "settings.set", {"key": "audio.sample_rate", "value": 44100})
+    assert c.snapshot()["audio"]["rate_pending"] is None
+
+
+async def test_bridges_are_released_before_the_main_reopens_the_legs(ctrl):
+    order = []
+
+    class Bridges:
+        async def release_changed(self, plans):
+            order.append("release")
+            return []
+
+        async def sync(self, *a, **k):
+            order.append("sync")
+
+        async def stop_all(self):
+            order.append("stop_all")
+
+    ctrl.bridges = Bridges()
+    orig = ctrl.camilla.set_config
+
+    async def set_config(cfg):
+        order.append("set_config")
+        return await orig(cfg)
+    ctrl.camilla.set_config = set_config
+    await setv(ctrl, "audio.output_bits", 16)                            # device level: the legs are reopened
+    assert order.index("release") < order.index("set_config") < order.index("sync")
+
+
+async def test_a_failed_playback_open_is_retried_with_the_bridges_stopped(ctrl):
+    calls = []
+
+    class Bridges:
+        async def release_changed(self, plans):
+            return []
+
+        async def sync(self, *a, **k):
+            calls.append("sync")
+
+        async def stop_all(self):
+            calls.append("stop_all")
+
+    ctrl.bridges = Bridges()
+    ctrl.camilla.playback_errors = ["PlaybackError: snd_pcm_hw_params_set_rate Invalid argument (22)"]
+    n = ctrl.camilla.configs_set
+    await setv(ctrl, "audio.output_bits", 16)
+    assert ctrl.camilla.configs_set == n + 2 and "stop_all" in calls    # sent twice

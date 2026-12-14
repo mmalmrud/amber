@@ -292,3 +292,14 @@ async def test_underrun_restart_wait_is_capped_below_the_quiet_reset(cfg, mgr):
     mgr.wall = lambda: 1000.0
     mgr._xr_restarts[CODEC] = (1000.0, 8)                # the 8th restart in a row: 60 * 2**7 would be 7680 s
     assert mgr.xrun_restart_wait(CODEC) == XRUN_BACKOFF_MAX_S
+
+
+async def test_release_changed_stops_only_bridges_whose_leg_settings_changed(cfg, mgr, tmp_path):
+    await mgr.sync(P(cfg), present={DAC, CODEC})
+    assert await mgr.release_changed(P(cfg)) == []                       # same legs: nothing released
+    cfg["audio"]["sample_rate"] = 48000
+    gone = await mgr.release_changed(P(cfg))
+    assert set(gone) == {DAC, CODEC} and ("stop", unit_name("usb-08bb-2902-usb1-1-2")) in mgr.systemd.calls
+    assert not mgr.plans                                                  # sync() starts them again behind the main
+    await mgr.sync(P(cfg), present={DAC, CODEC})
+    assert ("start", unit_name("usb-08bb-2902-usb1-1-2")) in mgr.systemd.calls
