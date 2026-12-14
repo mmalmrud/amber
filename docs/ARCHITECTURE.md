@@ -105,7 +105,7 @@ fsync, rename, fsync dir).
 - `get(key: str)` dotted key, from effective
 - `set_value(key, value, *, origin="ui"|"cli") -> str` validates, refuses non-`ui` keys when
   origin is `ui` (raises `SettingsError`), stores only overrides, returns the `apply` level
-  (`live` | `restart` | `reboot`)
+  (`live` | `restart` | `reboot` | `install`)
 - `validate(user: dict) -> list[str]` (errors)
 - `needs_migration() -> bool`
 - `migrate(ask=None, answers: dict|None=None) -> MigrationReport` backs up, runs
@@ -233,7 +233,7 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
 | `system.poweroff` | `{confirm:true}` | mute, stop, `systemctl poweroff` |
 | `system.reboot` | | same steps as poweroff, then `systemctl reboot` (login1, polkit rule `50-amber-power.rules`); the shell asks first (SYS > UPDATE > REBOOT, and SYS > SYSTEM INFO > REBOOT) |
 | `system.stats` | | read-only resource monitor: `{cpu, temp, mem:{total,used,available}, storage:[{name:root\|data,path,total,used,free}], uptime, version}` (bytes, % 0-100, Celsius, seconds; a value is null when unreadable). `backend/sysstats.py`: CPU is the busy share of `/proc/stat` between this call and the previous one (the first call samples 0.25 s), RAM from `/proc/meminfo` (used = total - MemAvailable), `os.statvfs` for `/` and for the data dir when that is on another filesystem, `thermal_zone0`, `/proc/uptime`. No psutil, no activity() (polling never wakes the screen) |
-| `system.restart` | | reply first, then (0.5 s later) the backend stops itself with SIGTERM; `amber-backend.service` has `Restart=always`, so systemd brings it back (a plain `on-failure` would not restart a clean exit). The shell reconnects |
+| `system.restart` | | reply first, then (0.5 s later) the backend stops itself with SIGTERM; `amber-backend.service` has `Restart=always`, so systemd brings it back (a plain `on-failure` would not restart a clean exit). The shell reconnects. The stop is bounded: websockets are closed first with 1001 (`on_shutdown`), aiohttp's `shutdown_timeout` is 3 s, every `Controller.stop` step has a 3 s limit (`STOP_STEP_S`, slow steps are logged) and `__main__` leaves with `os._exit(0)` after the cleanup so a worker thread stuck in a blocking call cannot hold the exit (it took 32 s on 2026-12-14) |
 | `rc.start` | | enter the room-correction wizard at SETUP (also REDO); starts the mic level meter |
 | `rc.next` | | SETUP -> first sweep; MOVE MIC -> the next position's sweep. Refused while other audio plays, muted, headphones in, standby, no capture device |
 | `rc.measure` | `{position?}` | (re)measure one position (after an error, an outlier, or from the result screen) |
@@ -450,6 +450,7 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
   are unchanged. Turn up from the first item to reach it; its `.tab.active` gets the cursor, push enters edit and the turn cycles the four tabs (the NAV state
   and the tabs edit survive the screen change, `focus.reset()`). NOW registers its own items (QUEUE, transport ...) for NAV.
 - **Focus marker (F19).** `.focus::before` draws a ">" at the left edge; the amber fill stays reserved for state (active / editing).
+- **Restarting.** The same `#nolink` element has two looks. NO LINK is the 40 px banner below. RESTARTING (`store.linkView() === 'restarting'`) is a full-screen shield over everything, the tab bar too (`RESTARTING…` / `STARTAR OM…` and a line that presses are paused); a press on it only flashes it, so touches are not lost silently. It starts when a RESTART / REBOOT is confirmed (`store.setRestarting(true)`, undone if the command fails) or when the socket closes after having been up (the server closes with 1001 first), and ends by itself when the first state of the new backend arrives (a state before the drop does not count). After 60 s (`RESTART_MAX_MS`) it gives way to plain NO LINK (the backend may be dead), or is forgotten if the link never dropped.
 - **Offline (F11).** While the websocket is down `#nolink` (a 40 px `NO LINK TO AMBER · RETRYING` banner at the top of the content area) shows, the view is dimmed
   to 30 % and `pointer-events:none`; the old `#st-link` chip is gone. `ctx.fail(e)` (main.js) is the shared handler of a failed user command: an `ERR <message>`
   note in the top bar for 6 s (notices last 3.5 s), silent while the link is down. Screens use `.catch(e => (ctx.fail || (() => {}))(e))`; the silent
@@ -871,7 +872,8 @@ jumps. Sources of clicks and the choices made:
 | band gain / frequency drag, bass, treble | small: the changed biquads restart from zero state (a faint tick on loud low-frequency material) | accepted: ducking on every drag step would be worse than the tick; the 10/s limit bounds it |
 | preamp (headroom) and balance (Gain filters) | a step of up to 0.1 dB (headroom) or 0.5 dB (balance) | accepted; Volume faders are the only ramped gain and Main + Aux1..3 are taken (Aux4 stays free for the outputs work) |
 | bypass on/off, preset change, output mode change | the whole EQ appears or disappears at once | **duck**: while audio is playing the main fader is muted (its 150 ms ramp), the config is sent, then the mute is released after a short settle (ramp up). Only the *mute flag* is used, never the volume, so the user's volume is untouched and the restore follows the user's current mute/standby state; the levels lock serialises it with headphone switching. Skipped when nothing plays (`_audio_until`), when muted, or in standby. Costs about 0.3 s of reduced level per toggle |
-| device-level change (rate, chunksize...) | the devices restart anyway (about 1 s, 0.1 s silence) | muted first, levels re-asserted after, unmuting last |
+| device-level change (output bits, chunksize...) | the devices restart anyway (about 1 s, 0.1 s silence) | muted first, levels re-asserted after, unmuting last. The bridges that read the loopback legs are stopped BEFORE the new config is sent (`BridgeManager.release_changed`): a loopback cable has one rate and format, so an old reader still holding the capture side makes the main's playback open fail (`snd_pcm_hw_params_set_rate: Invalid argument`) and CamillaDSP stays Inactive (it never retries). If it still stops with a PlaybackError (`CamillaClient.playback_error`) the config is sent once more with the bridges stopped |
+| `audio.sample_rate` (apply level `install`) | none: stored, not applied | The rate is also templated into PipeWire's clock and the loopback PCMs by install.sh, so applying it to CamillaDSP alone half-applies it (2026-12-14: main stopped, five bridge restarts, one per tap). The backend keeps rendering for the installed rate (`Controller.chain_cfg`, read from `50-amber-loopback.conf` at start) and reports `state.audio.rate_pending = {requested, running}`; the shell shows an INSTALL NEEDED note instead of a RESTART button. install.sh makes it so |
 
 ### Headroom and clipping
 
