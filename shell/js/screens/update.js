@@ -20,7 +20,7 @@ export function confirmPage(ctx, items, back, title, text, label, run) {
   return h('div', { class: 'confirm' }, h('div', { class: 'box' }, h('div', {}, title), h('div', { class: 'd', style: 'font-size:var(--fs-m)' }, text), h('div', { class: 'seg' }, b1, b2)));
 }
 export const rebootConfirm = (ctx, items, back) => confirmPage(ctx, items, back, t('REBOOT?'), t('AUDIO STOPS AND THE STREAMER RESTARTS (ABOUT A MINUTE)'), t('REBOOT'),
-  () => { ctx.cmd('system.reboot', {}).catch(e => ctx.fail?.(e)); });
+  () => { store.setRestarting(true); ctx.cmd('system.reboot', {}).catch(e => { store.setRestarting(false); ctx.fail?.(e); }); });
 
 export function lastChecked(u, now = new Date()) {
   if (!u.last_checked) return t('NEVER');
@@ -61,7 +61,7 @@ export function createUpdate(ctx, route) {
         return rebootConfirm(ctx, items, 'update');
       case 'update:restart':
         return confirmUpd(items, t('RESTART BACKEND?'), t('PLAYBACK STOPS BRIEFLY AND THE PANEL RECONNECTS'), t('RESTART'),
-          () => { ctx.cmd('system.restart', {}).catch(e => ctx.fail?.(e)); });
+          () => { store.setRestarting(true); ctx.cmd('system.restart', {}).catch(e => { store.setRestarting(false); ctx.fail?.(e); }); });
       default: break;
     }
     const head = subhead(ctx, items, t('SYS / UPDATE'));            // built first: BACK leads the encoder ring

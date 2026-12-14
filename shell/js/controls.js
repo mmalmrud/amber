@@ -14,15 +14,21 @@ export function setValue(key, value) {
 
 // ---- RESTART NEEDED / REBOOT NEEDED: a setting with apply restart|reboot takes effect only after that. The banner stays (bottom of the
 // content area, above everything) until its button is pressed; a reboot need supersedes a restart need. One helper for every screen.
-let needed = null, bar = null;
+let needed = null, bar = null, installNeeded = false;
 export const applyNeeded = () => needed;
 export function noteApply(level) {
+  if (level === 'install') { installNeeded = true; drawBar(); return; }               // stored, but only install.sh makes it so: a note, no button
   if (level !== 'restart' && level !== 'reboot') return;
   if (needed === 'reboot') return;
   needed = level; drawBar();
 }
+store.sub(k => { if (k === 'state' && installNeeded && store.state?.audio && !store.state.audio.rate_pending) { installNeeded = false; drawBar(); } });
 function drawBar() {
   bar?.remove(); bar = null;
+  if (!needed && installNeeded) {
+    bar = h('div', { class: 'applybar', 'data-need': 'install' }, h('span', {}, t('SAMPLE RATE CHANGE NEEDS INSTALL (NOT ACTIVE YET)')));
+    (document.getElementById('content') || document.body).append(bar); return;
+  }
   if (!needed) return;
   const lv = needed, word = lv === 'reboot' ? t('REBOOT') : t('RESTART');
   const go = () => confirmApply(lv, word);
@@ -35,7 +41,7 @@ let confirmEl = null;
 function closeConfirm() { if (!confirmEl) return; const c = confirmEl; confirmEl = null; c.el.remove(); ctl.refresh?.(); focus.setIndex(c.idx); ctl.syncInput?.(); }
 function confirmApply(lv, word) {
   if (confirmEl) return;
-  const run = () => { closeConfirm(); bar?.remove(); bar = null; needed = null; ctl.cmd('system.' + lv).catch(e => ctl.fail?.(e)); };
+  const run = () => { closeConfirm(); bar?.remove(); bar = null; needed = null; store.setRestarting(true); ctl.cmd('system.' + lv).catch(e => { store.setRestarting(false); ctl.fail?.(e); }); };
   const cancel = h('button', { class: 'btn big sbtn', 'data-act': 'apply-cancel', onclick: closeConfirm }, t('CANCEL'));
   const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'apply-confirm', onclick: run }, word);
   const el = h('div', { class: 'sheetwrap', 'data-sheet': 'apply' }, h('div', { class: 'scrim', onclick: closeConfirm }),

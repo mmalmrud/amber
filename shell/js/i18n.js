@@ -56,7 +56,7 @@ export const errMsg = e => (e?.key ? t(e.key, e.params) : tr(String(e?.message |
 export const errText = (e, n = 50) => t('ERR') + ' ' + errMsg(e).toUpperCase().slice(0, n);
 
 // Text of the elements that live in index.html (the tabs, the fixed top-bar chips, KBD).
-const STATIC = { nolink: 'NO LINK TO AMBER · RETRYING', 'st-clip': 'CLIP', 'st-dsp': 'DSP OFFLINE', 'st-mute': 'MUTE', kbd: 'KBD' };
+const STATIC = { 'st-clip': 'CLIP', 'st-dsp': 'DSP OFFLINE', 'st-mute': 'MUTE', kbd: 'KBD' };
 export function applyStatic() {
   const $ = id => document.getElementById(id);
   document.querySelectorAll('.tab').forEach(b => { b.textContent = t(b.dataset.tab.toUpperCase()); });

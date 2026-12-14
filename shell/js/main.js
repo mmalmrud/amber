@@ -145,17 +145,33 @@ focus.onMode(m => {
   stMode.hidden = false; stMode.dataset.mode = m; setText(stMode, t(m === 'nav' ? 'NAV' : 'VOL')); header();
   if (m === 'vol') modeT = setTimeout(() => { stMode.hidden = true; header(); }, 1500);
 });
+// The link banner (#nolink): NO LINK = a 40 px banner over the top of the dimmed view; RESTARTING = the same element as a full-screen
+// shield (over the tab bar too), so presses are not lost silently: a press on it only flashes it. Back to normal when the new backend's state arrives.
+const linkEl = $('nolink');
+linkEl.addEventListener('pointerdown', () => { if (linkEl.dataset.v === 'restarting') { linkEl.classList.add('tapped'); setTimeout(() => linkEl.classList.remove('tapped'), 250); } });
+function paintLink() {
+  const v = store.linkView(), key = (v || '') + ':' + document.documentElement.lang;
+  linkEl.hidden = !v; linkEl.dataset.v = v || '';
+  $('content').classList.toggle('nolink', !!v);
+  document.body.classList.toggle('restarting', v === 'restarting');
+  if (!v || linkEl.dataset.paint === key) return;
+  linkEl.dataset.paint = key;
+  if (v === 'nolink') linkEl.textContent = t('NO LINK TO AMBER · RETRYING');
+  else {
+    const b = document.createElement('b'), sp = document.createElement('span');
+    b.textContent = t('RESTARTING…'); sp.textContent = t('PRESSES ARE PAUSED UNTIL AMBER IS BACK'); linkEl.replaceChildren(b, sp);
+  }
+}
 function header() {
   const s = store.state;
-  $('nolink').hidden = store.connected;                                    // no link: a banner over the dimmed, inert view (css #content.nolink)
-  $('content').classList.toggle('nolink', !store.connected);
+  paintLink();                                                             // no link / restarting: one banner state over the dimmed, inert view (css #content.nolink)
   if (!s) return;
   $('st-clip').hidden = !s.dsp.clipped;
   const dspDown = s.services?.camilladsp === false;                      // CamillaDSP is not reachable: the volume shown would be a guess
   $('st-dsp').hidden = !dspDown;
   $('st-mute').hidden = !s.volume.muted || dspDown || !stVol.hidden;
   const showNoteNow = !noteEl.hidden;
-  out.hidden = showNoteNow || !stVol.hidden || !store.connected;                          // without a link the status text is stale
+  out.hidden = showNoteNow || !stVol.hidden || !!store.linkView();                          // without a link the status text is stale
   setText(stNet, netText(s.network));
   const bt = (s.bluetooth?.devices || []).find(d => d.connected);
   stBt.hidden = !bt; if (bt) setText(stBt, 'BT ' + String(bt.name || bt.addr).toUpperCase());

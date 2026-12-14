@@ -5,7 +5,8 @@
 export const SV = {
   // ---- tabs and the fixed top-bar chips (index.html)
   'NOW': 'SPELAS NU', 'SRC': 'KÄLLA', 'DSP': 'TON', 'SYS': 'SYSTEM',
-  'NO LINK TO AMBER · RETRYING': 'INGEN LÄNK TILL AMBER · FÖRSÖKER IGEN', 'NAV': 'NAV', 'VOL': 'VOL', 'CLIP': 'CLIP', 'DSP OFFLINE': 'DSP AV', 'KBD': 'TGB', 'on-screen keyboard': 'tangentbord på skärmen',
+  'NO LINK TO AMBER · RETRYING': 'INGEN LÄNK TILL AMBER · FÖRSÖKER IGEN', 'RESTARTING…': 'STARTAR OM…', 'PRESSES ARE PAUSED UNTIL AMBER IS BACK': 'TRYCK PAUSAS TILLS AMBER ÄR TILLBAKA',
+  'SAMPLE RATE CHANGE NEEDS INSTALL (NOT ACTIVE YET)': 'NY SAMPLINGSFREKVENS KRÄVER INSTALLATION (INTE AKTIV ÄN)', 'NAV': 'NAV', 'VOL': 'VOL', 'CLIP': 'CLIP', 'DSP OFFLINE': 'DSP AV', 'KBD': 'TGB', 'on-screen keyboard': 'tangentbord på skärmen',
   'MUTE': 'TYST', 'VOL {db}': 'VOL {db}', 'ETH': 'ETH', 'WIFI': 'WIFI', 'WIFI {n}%': 'WIFI {n}%', 'OFFLINE': 'INGET NÄT',
   'ENGINE EXPIRED': 'MOTOR UTGÅNGEN', 'ENGINE {n}D': 'MOTOR {n}D', 'ENGINE CHECK FAILED': 'MOTORKONTROLL MISSLYCKADES',
 

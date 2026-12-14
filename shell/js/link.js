@@ -18,6 +18,7 @@ export function createLink(store) {
       }
     };
     ws.onclose = () => {
+      if (store.connected) store.setRestarting(true);                       // a link that was up and is gone: the backend restarts (the server closes with 1001 first)
       store.setConnected(false);
       for (const p of pending.values()) p.rej(new Error('no link'));
       pending.clear();

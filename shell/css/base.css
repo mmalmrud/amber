@@ -52,6 +52,11 @@ button:active,.pressed{border-color:var(--a)!important;box-shadow:inset 0 0 0 1p
 /* no link to the backend: a 40 px banner over the top of the view, the view dimmed and inert (stale data, commands would fail) */
 #nolink{position:absolute;left:0;right:0;top:0;height:40px;z-index:20;display:flex;align-items:center;justify-content:center;background:var(--a);color:#000;text-shadow:none;font-size:var(--fs-m);white-space:nowrap;animation:blink 1.6s steps(1) infinite}
 #nolink[hidden]{display:none}
+/* restarting: the same element as a full-screen shield over everything, the tab bar too; it swallows presses (a press flashes it) */
+#nolink[data-v=restarting]{position:fixed;left:0;top:0;right:0;bottom:0;height:auto;z-index:900;flex-direction:column;gap:18px;background:rgba(0,0,0,.9);color:var(--a);text-shadow:0 0 6px rgba(255,176,0,var(--glow-a));animation:none;pointer-events:auto;touch-action:none}
+#nolink[data-v=restarting] b{font-weight:normal;font-size:var(--fs-hero);animation:blink 1.6s steps(1) infinite}
+#nolink[data-v=restarting] span{font-size:var(--fs-m);color:var(--d)}
+#nolink[data-v=restarting].tapped span{color:var(--a)}
 #content.nolink #view{opacity:.3;pointer-events:none}
 /* confirmation toast (ctx.toast): one 40 px line over the bottom of the view, on NOW above the transport row; errors stay in the top-bar note (ctx.fail) */
 #toast{position:absolute;left:24px;bottom:12px;z-index:40;max-width:640px;height:40px;line-height:36px;padding:0 14px;border:2px solid var(--a);background:#000;color:var(--a);font-size:var(--fs-m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
