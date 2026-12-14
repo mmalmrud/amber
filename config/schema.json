@@ -595,6 +595,34 @@
       "apply": "live",
       "label": "ALSA playback device when extra outputs are rendered"
     },
+    "hardware.touch_usb.enabled": {
+      "type": "bool",
+      "ui": false,
+      "apply": "restart",
+      "label": "Touch watchdog: power-cycle the panel's USB port when the touch controller drops off the bus"
+    },
+    "hardware.touch_usb.id": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "pattern": "[0-9a-fA-F]{4}:[0-9a-fA-F]{4}",
+      "label": "Touch controller USB id (vendor:product)"
+    },
+    "hardware.touch_usb.hub": {
+      "type": "string",
+      "ui": false,
+      "apply": "restart",
+      "pattern": "[0-9]{1,2}(-[0-9]{1,2}(\\.[0-9]{1,2}){0,5})?",
+      "label": "uhubctl hub location of the touch controller (e.g. 3 or 1-1)"
+    },
+    "hardware.touch_usb.port": {
+      "type": "int",
+      "ui": false,
+      "apply": "restart",
+      "min": 1,
+      "max": 16,
+      "label": "Port on that hub"
+    },
     "hardware.gpio.encoder_a": {
       "type": "int",
       "ui": false,

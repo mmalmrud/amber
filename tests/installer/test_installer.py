@@ -650,3 +650,21 @@ def test_chromium_policy_file_is_reinstalled_when_changed(env):
     ctx = env.make()
     assert any("chromium/policies/managed/amber.json" in c for c in system_files.run(ctx))
     assert dest.read_text() == good
+
+
+# ---- touch watchdog (touchwd pair)
+def test_touchwatch_unit_installed_enabled_started_and_rerun_is_a_noop(env, capsys):
+    rc, first = run(env.make(), capsys)
+    assert rc == 0
+    unit = (env.root / "etc/systemd/system/amber-touchwatch.service").read_text()
+    assert "{{" not in unit and f"{env.repo}/.venv/bin/python -m amber.touchwatch" in unit and "WantedBy=multi-user.target" in unit
+    assert "User=" not in unit                      # root: uhubctl switches port power
+    assert "amber-touchwatch.service" in env.runner.enabled
+    assert ["systemctl", "restart", "amber-touchwatch.service"] in [c[-3:] if c[0] == "sudo" else c for c in env.runner.log] \
+        or any(c[-2:] == ["restart", "amber-touchwatch.service"] for c in env.runner.log)
+    assert "uhubctl" in (REAL_REPO / "deps/apt.txt").read_text().split()
+    mark = len(env.runner.log)
+    before = snapshot(env.root, env.data)
+    rc, second = run(env.make(), capsys)
+    assert "changed" not in second and "would change" not in second
+    assert env.runner.mutating(mark) == [] and snapshot(env.root, env.data) == before

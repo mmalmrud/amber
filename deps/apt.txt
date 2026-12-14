@@ -54,3 +54,6 @@ libspa-0.2-bluetooth
 smbclient
 avahi-utils
 nfs-common
+
+# touch watchdog (amber-touchwatch.service): uhubctl power-cycles the panel's USB port when its touch controller is gone
+uhubctl

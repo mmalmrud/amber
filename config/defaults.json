@@ -266,6 +266,12 @@
       "pair": "mains",
       "format": "S16LE"
     },
+    "touch_usb": {
+      "enabled": true,
+      "id": "0712:0009",
+      "hub": "3",
+      "port": 2
+    },
     "gpio": {
       "encoder_a": 5,
       "encoder_b": 6,

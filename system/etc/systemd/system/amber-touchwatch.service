@@ -1,0 +1,17 @@
+# Touch watchdog: when the panel's USB touch controller drops off the bus, power-cycle its hub port with uhubctl.
+# Root (uhubctl switches port power), separate from amber-backend. It only ever cycles hardware.touch_usb.hub/port.
+# What it did: journalctl -u amber-touchwatch
+[Unit]
+Description=Amber touch watchdog (power-cycles the touch controller's USB port when it is gone)
+After=local-fs.target
+
+[Service]
+Environment=PYTHONPATH={{AMBER_ROOT}}/src AMBER_ROOT={{AMBER_ROOT}} PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ExecStart={{AMBER_ROOT}}/.venv/bin/python -m amber.touchwatch
+StateDirectory=amber-touchwatch
+Restart=always
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=multi-user.target
