@@ -14,11 +14,14 @@ export function setValue(key, value) {
 
 // ---- RESTART NEEDED / REBOOT NEEDED: a setting with apply restart|reboot takes effect only after that. The banner stays (bottom of the
 // content area, above everything) until its button is pressed; a reboot need supersedes a restart need. One helper for every screen.
-let needed = null, bar = null, installNeeded = false, installing = false, sawApplying = false, installError = null;
+// state.audio.pending ({key: {requested, running}} for every restart-level setting whose value differs from the running one) is the
+// authority for RESTART NEEDED when the backend sends it: changing a value back clears the note. Without it (older backend) the note is sticky.
+let needed = null, restartPend = false, bar = null, installNeeded = false, installing = false, sawApplying = false, installError = null;
 export const applyNeeded = () => needed;
 export function noteApply(level) {
   if (level === 'install') { installNeeded = true; drawBar(); return; }               // stored, but only the installer makes it so: a note and an APPLY button
   if (level !== 'restart' && level !== 'reboot') return;
+  if (level === 'restart' && store.state?.audio?.pending !== undefined) return;     // the backend tracks it: the next state decides
   if (needed === 'reboot') return;
   needed = level; drawBar();
 }
@@ -29,6 +32,11 @@ store.sub(k => {
     if (u?.status === 'applying') sawApplying = true;
     else if (sawApplying && u?.status === 'failed') { installing = false; installError = String(u.error || 'UNKNOWN ERROR'); store.setRestarting(false); drawBar(); return; }
   }
+  const sp = store.state?.audio?.pending;
+  if (sp !== undefined) {
+    const rp = Object.keys(sp || {}).length > 0;
+    if (rp !== restartPend) { restartPend = rp; drawBar(); }
+  }
   const pend = store.state?.audio?.rate_pending;
   if (pend && !installNeeded && needed == null) { installNeeded = true; drawBar(); return; }          // a rate is pending (also after a panel reload or a failed install)
   if (installNeeded && store.state?.audio && !pend) { installNeeded = installing = false; installError = null; drawBar(); }
@@ -36,14 +44,15 @@ store.sub(k => {
 onLang(() => { if (bar) drawBar(); });                                 // the note and its button follow a language change
 function drawBar() {
   bar?.remove(); bar = null;
-  if (!needed && installNeeded) {
+  const need = needed || (restartPend ? 'restart' : null);
+  if (!need && installNeeded) {
     const kids = [h('span', {}, installError ? t('INSTALL FAILED: {why}', { why: tr(installError).toUpperCase().slice(0, 90) }) : t('SAMPLE RATE CHANGE NEEDS INSTALL (NOT ACTIVE YET)')),
       h('button', { class: 'btn big tbtn', 'data-act': 'apply-install', onclick: () => confirmApply('install', t('APPLY')) }, t('APPLY'))];
     bar = h('div', { class: 'applybar' + (installError ? ' bad' : ''), 'data-need': 'install' }, ...kids);
     (document.getElementById('content') || document.body).append(bar); return;
   }
-  if (!needed) return;
-  const lv = needed, word = lv === 'reboot' ? t('REBOOT') : t('RESTART');
+  if (!need) return;
+  const lv = need, word = lv === 'reboot' ? t('REBOOT') : t('RESTART');
   const go = () => confirmApply(lv, word);
   bar = h('div', { class: 'applybar', 'data-need': lv }, h('span', {}, t('{what} NEEDED', { what: word })), h('button', { class: 'btn big tbtn', 'data-act': 'apply-' + lv, onclick: go }, t('{what} NOW', { what: word })));
   (document.getElementById('content') || document.body).append(bar);

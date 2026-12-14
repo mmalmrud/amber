@@ -23,6 +23,7 @@ const SCHEMA = {
   'audio.sample_rate': E([44100, 48000, 96000], 'Sample rate', { unit: 'Hz', apply: 'install' }),
   'audio.resampler': E(['fast', 'balanced', 'high'], 'Resampler', { apply: 'restart', note: 'Only used if the rates differ' }),
   'audio.dither': E(['off', 'tpdf', 'shaped'], 'Dither', { apply: 'restart' }),
+  'audio.output_bits': E([16, 24], 'Output bit depth', { apply: 'restart' }), 'audio.limiter_enabled': { type: 'bool', label: 'Final limiter', ui: true, apply: 'restart' },
   'audio.limiter_db': N(-6, 0, 0.5, 'dBFS', 'Limiter ceiling', { apply: 'restart' }),
   'audio.max_volume_db': N(-60, 0, 1, 'dB', 'Max volume', { apply: 'restart' }), 'audio.startup_volume_db': N(-80, 0, 1, 'dB', 'Start volume', { apply: 'restart' }),
   'audio.volume_step_db': N(0.25, 3, 0.25, 'dB', 'Encoder step'),
@@ -92,7 +93,7 @@ const VALUES = {
   output: { mode: 'sub_mono' }, sub: { crossover_hz: 80, slope: 24, level_db: -3, delay_ms: 4, invert: false, bass_management: true },
   dsp: { bypass: false, preset: 'custom', bands: BANDS, bass_db: 2, treble_db: 0, balance_db: 0, presets: structuredClone(PRESETS) },
   vu: { reference_db: -18, tap: 'post' },
-  audio: { sample_rate: 48000, resampler: 'balanced', dither: 'tpdf', limiter_db: -1, max_volume_db: -6, startup_volume_db: -40, volume_step_db: 1 },
+  audio: { sample_rate: 48000, resampler: 'balanced', dither: 'tpdf', output_bits: 24, limiter_enabled: true, limiter_db: -1, max_volume_db: -6, startup_volume_db: -40, volume_step_db: 1 },
   headphones: { volume_cap_db: -20, start_db: -45 },
   display: { language: 'en', brightness: 100, glow: 'medium', scanlines: 'low', high_contrast: false, motion: 'full', cover_style: 'dither', dim_after_min: 2, dim_level: 35, off_after_min: 10, blank_mode: 'off', standby_after_min: 30 },
   hardware: { dac_present: false },
@@ -275,7 +276,7 @@ export function createMock(store) {
   let ti = 0, grabbed = false, timer;
   const volDb = { speakers: -30, headphones: -45 };
   const st = {
-    version: 'mock', audio: { rate_pending: null }, now: { source: 'nas', title: '', artist: '', album: '', duration: 0, position: 0, updated_at: 0, playing: true, cover_url: null },
+    version: 'mock', audio: { rate_pending: null, pending: {} }, now: { source: 'nas', title: '', artist: '', album: '', duration: 0, position: 0, updated_at: 0, playing: true, cover_url: null },
     volume: { db: -30, min_db: -80, max_db: -6, muted: false, output: 'speakers' },
     output: { mode: 'sub_mono', headphones: false, label: LABEL.sub_mono },
     dsp: { bypass: false, preset: 'custom', clipped: false, clip: { count: 0, last_at: null }, user_presets: [], headroom_db: 3, state: 'running' },
@@ -651,6 +652,7 @@ export function createMock(store) {
       const sk = SCHEMA[a.key];
       if (sk?.type === 'string' && (typeof a.value !== 'string' || (sk.max_len && a.value.length > sk.max_len) || (sk.min_len && a.value.length < sk.min_len))) throw new Error(`${a.key}: invalid text`);
       dev.sets.push({ key: a.key, value: a.value });
+      const prev = a.key.split('.').reduce((o, k) => o?.[k], settings.values);
       setPath(a.key, a.value);
       if (a.key.startsWith("room_correction.")) { rcState(); rcRefresh(); push(); }
       if (a.key === 'output.mode') { st.output.mode = a.value; st.output.label = LABEL[a.value]; if (st.roomcorr) rcRefresh(); push(); }
@@ -662,6 +664,11 @@ export function createMock(store) {
       }
       if (a.key.startsWith('outputs.')) { syncDevices(); push(); }
       if (a.key === 'audio.sample_rate') { st.audio.rate_pending = a.value !== 48000 ? { requested: a.value, running: 48000 } : null; setTimeout(push, 20); }     // the installed rate is 48000
+      if (sk?.apply === 'restart') {                                                        // pending until the value is back at what the backend started with
+        const run = (dev.running ||= {}); if (!(a.key in run)) run[a.key] = structuredClone(prev);
+        if (JSON.stringify(run[a.key]) === JSON.stringify(a.value)) delete st.audio.pending[a.key]; else st.audio.pending[a.key] = { requested: a.value, running: run[a.key] };
+        setTimeout(push, 20);
+      }
       pushSettings(); return sk?.apply || 'live';
     },
     // same rules as controller.set_extra_output / remove_extra_output

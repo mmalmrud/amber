@@ -183,6 +183,8 @@ class Controller:
         self._defaults, self._schema = settings.load_defaults(), settings.load_schema()
         self._user = settings.load_user()
         self.cfg = settings.deep_merge(self._defaults, self._user)
+        self._restart_keys = settings.restart_keys(self._schema)
+        self._running_vals = settings.restart_values(self.cfg, self._restart_keys)           # restart-level settings as this process started with them (a backend restart is what applies them)
         saved = state_store.load()
         self.volume = VolumeModel(lambda: self.cfg, speakers_db=None, headphones_db=saved["headphones_db"])
         self.idle = IdleMachine(self._idle_cfg(), clock)
@@ -422,7 +424,7 @@ class Controller:
                     "clip": {"count": self.clip_count, "last_at": self.clip_last_at},
                     "user_presets": self.user_presets(),
                     "state": "idle" if self.idle.standby and self.dsp_state == "running" else self.dsp_state},
-            "audio": {"rate_pending": self.rate_pending()},
+            "audio": {"rate_pending": self.rate_pending(), "pending": self.settings_pending()},
             "display": {"power": self.idle.power},
             "sleep": {"minutes": self.sleep_minutes, "remaining_s": max(0, int(self.sleep_until - self.clock() + 0.999)) if self.sleep_minutes else 0},
             "standby": self.idle.standby,
@@ -675,6 +677,12 @@ class Controller:
     def rate_pending(self) -> dict | None:
         want, have = self.cfg["audio"]["sample_rate"], self._chain_rate_val
         return {"requested": want, "running": have} if have is not None and have != want else None
+
+    def settings_pending(self) -> dict:
+        """{key: {requested, running}} for each restart-level setting whose value differs from the value this backend started with; switching
+        a value back removes it, so the shell's RESTART NEEDED note goes with it."""
+        return {k: {"requested": v, "running": self._running_vals[k]}
+                for k, v in settings.restart_values(self.cfg, self._restart_keys).items() if k in self._running_vals and v != self._running_vals[k]}
 
     def _rc_render_args(self) -> tuple[dict, dict | None]:
         """(cfg, room filters) for rendering: the real settings, or what the room-correction wizard asks for right now
