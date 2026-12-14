@@ -88,6 +88,7 @@ class UpdateService:
         self._inv_before = ""
         self._head_before: str | None = None
         self._probe_at: float | None = None         # next start-up probe (set by startup() when it found no network)
+        self._starting = False                      # a start is under way (before status says applying): a second press is refused
         self._install_only = False                  # the running job installs the current checkout (no git pull / fetch)
         self._unit_failed = False                   # the failed status comes from the unit (kept across backend restarts)
 
@@ -158,11 +159,17 @@ class UpdateService:
         """Start amber-update.service (returns at once). The result is watched; it survives the backend's restart."""
         if self.st["status"] == "applying":
             raise UpdateError("an update is already being installed")
+        if self._starting:
+            raise UpdateError("an update is already being installed")
         if self.st["status"] != "available":
             raise UpdateError("no update available: run CHECK FOR UPDATES first")
-        self._clear_marker()
-        self._install_only = False
-        await self._start_unit()
+        self._starting = True
+        try:
+            self._clear_marker()
+            self._install_only = False
+            await self._start_unit()
+        finally:
+            self._starting = False
 
     async def install_current(self) -> None:
         """Run the installer on the current checkout only: no git pull, fetch or compare, here or in the unit. Same unit, same watcher;
@@ -170,27 +177,33 @@ class UpdateService:
         install.sh can apply (the sample rate). Refused while an install or update runs (a second press must not start a second job)."""
         if self.st["status"] == "applying":
             raise UpdateError("an update is already being installed")
+        if self._starting:
+            raise UpdateError("an update is already being installed")
         if self.st["status"] == "checking":
             raise UpdateError("an update check is running: try again in a moment")
-        marker = self._marker()
+        self._starting = True                              # set before the first await: two presses in one tick start one job
         try:
-            marker.parent.mkdir(parents=True, exist_ok=True)
-            marker.write_text("install the current checkout only\n")
-        except OSError as e:
-            msg = f"cannot prepare the install: {e.strerror or e}"
-            log.error("install of the current checkout: %s", msg)
-            self._set(status="failed", error=msg)
-            raise UpdateError(msg) from e
-        self._install_only = True
-        try:
-            await self._start_unit()
-        except UpdateError:
-            self._clear_marker()
-            self._install_only = False
-            raise
+            marker = self._marker()
+            try:
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_text("install the current checkout only\n")
+            except OSError as e:
+                msg = f"cannot prepare the install: {e.strerror or e}"
+                log.error("install of the current checkout: %s", msg)
+                self._set(status="failed", error=msg)
+                raise UpdateError(msg) from e
+            self._install_only = True
+            try:
+                await self._start_unit()
+            except UpdateError:
+                self._clear_marker()
+                self._install_only = False
+                raise
+        finally:
+            self._starting = False
 
     def _marker(self) -> Path:
-        return paths.DATA / INSTALL_ONLY
+        return Path(self.root) / "data" / INSTALL_ONLY        # where the unit looks (its WorkingDirectory is the checkout), whatever AMBER_DATA says
 
     def _clear_marker(self) -> None:
         try:

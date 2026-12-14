@@ -609,8 +609,8 @@ async def test_run_loop_calls_startup_after_resume():
 @pytest.fixture
 def datadir(tmp_path, monkeypatch):
     from amber import paths
-    monkeypatch.setattr(paths, "DATA", tmp_path)
-    return tmp_path
+    monkeypatch.setattr(paths, "DATA", tmp_path / "elsewhere")      # AMBER_DATA must not matter: the unit looks in <checkout>/data
+    return tmp_path / "data"
 
 
 def git_calls(fake):
@@ -618,7 +618,7 @@ def git_calls(fake):
 
 
 async def test_install_current_starts_the_unit_with_no_pull_or_fetch(datadir):
-    svc, fake, clock, _ = make()
+    svc, fake, clock, _ = make(root=datadir.parent)
     fake.unit[:] = ["activating", "success", "0"]
     await svc.install_current()
     assert svc.state()["status"] == "applying"
@@ -634,7 +634,7 @@ async def test_install_current_starts_the_unit_with_no_pull_or_fetch(datadir):
 
 
 async def test_install_current_refuses_a_duplicate_and_a_running_update(datadir):
-    svc, fake, _, _ = make()
+    svc, fake, _, _ = make(root=datadir.parent)
     fake.unit[:] = ["activating", "success", "0"]
     await svc.install_current()
     starts = lambda: len([c for c in fake.calls if c[:2] == ("systemctl", "start")])
@@ -647,7 +647,7 @@ async def test_install_current_refuses_a_duplicate_and_a_running_update(datadir)
 
 
 async def test_install_current_failure_is_reported_logged_and_clears_the_marker(datadir, caplog):
-    svc, fake, _, _ = make()
+    svc, fake, _, _ = make(root=datadir.parent)
     fake.start = (1, "Access denied\n")
     with pytest.raises(UpdateError, match="could not start"):
         await svc.install_current()
@@ -665,7 +665,8 @@ async def test_install_current_failure_is_reported_logged_and_clears_the_marker(
 
 
 async def test_a_normal_update_never_leaves_or_inherits_the_marker(datadir):
-    svc, fake, _, _ = make()
+    svc, fake, _, _ = make(root=datadir.parent)
+    datadir.mkdir(exist_ok=True)
     (datadir / "install-only").write_text("stale")
     fake.git["count"] = (0, "1\n")
     await svc.check()
@@ -675,7 +676,7 @@ async def test_a_normal_update_never_leaves_or_inherits_the_marker(datadir):
 
 
 async def test_install_command_through_the_controller(ctrl, datadir):
-    svc, fake, _, _ = make()
+    svc, fake, _, _ = make(root=datadir.parent)
     with pytest.raises(CommandError):
         await ctrl.handle_cmd(None, "update.install", {})
     ctrl.updates = svc
@@ -683,4 +684,13 @@ async def test_install_command_through_the_controller(ctrl, datadir):
     assert await ctrl.handle_cmd(None, "update.install", {}) is None
     with pytest.raises(CommandError, match="already"):
         await ctrl.handle_cmd(None, "update.install", {})
+    await svc.stop()
+
+
+async def test_two_presses_in_the_same_tick_start_one_job(datadir):
+    svc, fake, _, _ = make(root=datadir.parent)
+    fake.unit[:] = ["activating", "success", "0"]
+    res = await asyncio.gather(svc.install_current(), svc.install_current(), return_exceptions=True)
+    assert sum(isinstance(r, UpdateError) for r in res) == 1 and res.count(None) == 1
+    assert len([c for c in fake.calls if c[:2] == ("systemctl", "start")]) == 1
     await svc.stop()
