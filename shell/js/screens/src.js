@@ -15,9 +15,9 @@ const SOURCES = [
   ['bluetooth', 'BLUETOOTH', N_('A2DP SINK')], ['youtube', 'YOUTUBE', N_('MPV · COLOR VIDEO')], ['usb', 'USB', N_('CAPTURE CARDS')],
 ];
 // What is wrong with the Spotify engine (Soloist), if anything: shown instead of "CONNECT" on the SPOTIFY row.
-export function spotifyHint(s) {
+export function spotifyHint(s, engine = true) {       // engine: also report the engine connection being down (Now screen); SRC rows leave that to browse/play
   const name = store.get('spotify.device_name') || 'Amber';
-  if (s?.services?.spotify === false) return t('SPOTIFY ENGINE NOT RUNNING');
+  if (engine && s?.services?.spotify === false) return t('SPOTIFY ENGINE NOT RUNNING');
   if (s?.services?.spotify_connecting) return t('SPOTIFY CONNECTING...');
   if (s?.services?.spotify_paired === false) return t("PAIR: CHOOSE '{name}' IN A SPOTIFY APP ONCE", { name: String(name).toUpperCase() });
   return null;
@@ -30,7 +30,6 @@ export function sourceStatus(id, o) {
     // no reachability here: a server that cannot be reached shows when it is browsed or played
   } else if (id === 'usb') { if (o.usbOff) return ['off', 'NOT CONNECTED']; }
   else if (id === 'spotify') {
-    if (st?.services?.spotify === false) return ['bad', 'UNAVAILABLE'];
     if (st?.services?.spotify_connecting || st?.services?.spotify_paired === false) return ['off', 'NOT CONNECTED'];
   } else if (id === 'bluetooth') {
     if (!o.bt?.available) return ['bad', 'UNAVAILABLE'];
@@ -53,12 +52,12 @@ export function createSrc(ctx, route) {
     leave: () => nasScreen.leave(),
     sheetOpen: () => nasScreen.sheetOpen(),
     // the settings sub-screens re-render live: they depend on the settings values, the Spotify account/engine, the services and Bluetooth
-    sig: () => JSON.stringify([stripSig(), route.sub, store.state?.now.source, spotifyHint(store.state), store.state?.bluetooth?.available, store.state?.youtube?.available, store.state?.bluetooth?.pairing?.active, btConnected(store.state)?.name,
+    sig: () => JSON.stringify([stripSig(), route.sub, store.state?.now.source, spotifyHint(store.state, false), store.state?.bluetooth?.available, store.state?.youtube?.available, store.state?.bluetooth?.pairing?.active, btConnected(store.state)?.name,
       route.sub && !isNas() ? [store.settings?.values, store.state?.spotify, store.state?.services, store.state?.bluetooth, store.state?.youtube] : null, store.state?.nas?.servers?.length, isNas() ? nasScreen.sig() : null, nasCount(store.state), route.sub && route.sub.startsWith('usb') ? store.settings?.values?.usb : null, usbSig(store.state)]),
     build(items) {
       if (isNas()) return nasScreen.build(items);
       if (SETTINGS[route.sub]) return SETTINGS[route.sub](ctx, items);
-      const cur = store.state?.now.source, hint = spotifyHint(store.state);
+      const cur = store.state?.now.source, hint = spotifyHint(store.state, false);
       const searchSrc = searchSource();
       const go = () => (searchSrc ? ctx.browse.openSearch(searchSrc) : ctx.note(t('NOTHING TO SEARCH: SET UP A SOURCE FIRST')));
       const sb = h('button', { class: 'btn big srch', onclick: go }, t('SEARCH'));

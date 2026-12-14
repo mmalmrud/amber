@@ -138,7 +138,7 @@ def test_now_and_src_hints(page):
     mock(page, "s.services.spotify = false")
     page.wait_for_function("document.querySelector('.artist').textContent === 'SPOTIFY ENGINE NOT RUNNING'")
     go_tab(page, "src")
-    assert "SPOTIFY ENGINE NOT RUNNING" in page.locator(".src .row", has_text="SPOTIFY").inner_text()
+    assert "ENGINE" not in page.locator(".src .row", has_text="SPOTIFY").inner_text()    # SRC shows no engine-connection status
     mock(page, "s.services.spotify = true; s.services.spotify_paired = false")
     expect = "PAIR: CHOOSE 'AMBER' IN A SPOTIFY APP ONCE"
     page.wait_for_function("t => document.querySelectorAll('.src .srow')[1].querySelector('.row').textContent.includes(t)", arg=expect)

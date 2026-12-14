@@ -59,7 +59,8 @@ def test_status_follows_state(browser, server):
     pg = open_src(browser, server)
     pg.evaluate("amberMock.state.services.spotify = false; amberMock.push()")
     pg.wait_for_timeout(300)
-    assert status(pg, "SPOTIFY") == "UNAVAILABLE"
+    assert status(pg, "SPOTIFY") in {"READY", "PLAYING"}
+    assert "ENGINE" not in pg.locator(".srow", has_text="SPOTIFY").inner_text()
     pg.close()
 
 
