@@ -126,7 +126,9 @@ def test_track_tap_opens_action_sheet_with_source_actions(page):
     assert "ADDED TO QUEUE" in page.inner_text("#toast")
     page.locator(".brow.br-t").nth(4).click()
     page.get_by_text("PLAY FROM HERE").click()
-    assert plays(page)[-1] == {"path": "spotify:playlist:chill", "action": "from_here", "from_item_id": "spotify:track:t4", "index": 4}
+    assert plays(page)[-1] == {"path": "spotify:playlist:chill", "action": "from_here", "from_item_id": "spotify:track:t4", "index": 4,
+                              "following": plays(page)[-1]["following"]}
+    assert plays(page)[-1]["following"][:2] == ["spotify:track:t5", "spotify:track:t6"] and len(plays(page)[-1]["following"]) == 45
     page.wait_for_selector("text=NOW PLAYING")                             # play actions go to NOW
     assert page.errors == []
 
@@ -376,4 +378,16 @@ def test_adding_a_whole_playlist_to_the_queue_shows_progress_not_an_error(page):
     body = page.inner_text("body").upper()
     assert "TIMEOUT" not in body and "ERR " not in body
     page.wait_for_timeout(300)
+    assert page.errors == []
+
+
+def test_play_from_here_follows_the_reversed_order_on_screen(page):
+    open_chill(page)
+    page.locator("[data-act=reverse]").click()
+    page.wait_for_function("document.querySelectorAll('.brow.br-t').length === 60")
+    page.locator(".brow.br-t").nth(1).click()                              # the second row on screen = the second last of the playlist
+    page.get_by_text("PLAY FROM HERE").click()
+    p = plays(page)[-1]
+    assert p["from_item_id"] == "spotify:track:t58" and p["index"] == 58 and p["order"] == "reverse"
+    assert p["following"][:3] == ["spotify:track:t57", "spotify:track:t56", "spotify:track:t55"] and len(p["following"]) == 50
     assert page.errors == []

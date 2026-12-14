@@ -164,13 +164,17 @@ def test_queue_groups_rows_and_labels(page):
     assert page.errors == []
 
 
-def test_tap_context_row_offers_only_jump_and_queued_row_offers_nothing(page):
+def test_tap_any_upcoming_row_offers_only_jump(page):
     open_queue(page)
-    page.locator(".qrow[data-origin=queue]").first.click()
-    page.wait_for_timeout(150)
-    assert page.locator(".sheet").count() == 0 and "SPOTIFY APP" in page.inner_text("#note")
+    page.locator(".qrow[data-origin=queue]").first.click()                 # user-queued rows can be jumped to too (skip_next in Soloist)
+    page.wait_for_selector(".sheet")
+    assert page.locator(".sbtn").all_inner_texts() == ["JUMP HERE"]
+    page.locator(".scrim").click(position={"x": 5, "y": 5})
+    page.wait_for_selector(".sheet", state="detached")
     page.locator(".qrow[data-origin=autoplay]").first.click()
-    assert page.locator(".sheet").count() == 0
+    page.wait_for_selector(".sheet")
+    page.locator(".scrim").click(position={"x": 5, "y": 5})
+    page.wait_for_selector(".sheet", state="detached")
     row = page.locator(".qrow[data-origin=context]").nth(1)
     name = row.locator(".nm").inner_text()
     row.click()

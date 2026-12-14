@@ -433,6 +433,11 @@ export function createBrowse(ctx) {
   }
 
   // ------------------------------------------------------------------ actions
+  // The tracks shown AFTER row `index` (an index into f.items) in the order on screen (REVERSE flips it): what PLAY FROM HERE must play next.
+  function followingUris(f, index) {
+    const after = f.rev ? f.items.slice(0, index).reverse() : f.items.slice(index + 1);
+    return after.filter(i => i.type === 'track' && i.uri && !i.unplayable && /^spotify:track:/.test(i.uri)).slice(0, 50).map(i => i.uri);
+  }
   function actionsFor(item, f, index) {
     const caps = CAPS[srcOf(item.uri)] || {}, a = [];
     const add = (label, args, extra = {}) => a.push({ label, args, ...extra });
@@ -442,7 +447,7 @@ export function createBrowse(ctx) {
       add(t('PLAY NEXT'), { uri: item.uri, action: 'next' });
       add(t('ADD TO QUEUE'), { uri: item.uri, action: 'queue' });
     } else if (item.type === 'track') {
-      if (caps.fromHere && IN_CONTEXT.test(f.path || '') && f.kind === 'page') add(t('PLAY FROM HERE'), { path: f.path, action: 'from_here', from_item_id: item.uri, index }, { go: true });
+      if (caps.fromHere && IN_CONTEXT.test(f.path || '') && f.kind === 'page') add(t('PLAY FROM HERE'), { path: f.path, action: 'from_here', from_item_id: item.uri, index, following: followingUris(f, index), ...(f.rev ? { order: 'reverse' } : {}) }, { go: true });
       add(t('PLAY NOW'), { uri: item.uri, action: 'now' }, { go: true });
       if (caps.next) add(t('PLAY NEXT'), { uri: item.uri, action: 'next' });
       if (caps.queue) add(t('ADD TO QUEUE'), { uri: item.uri, action: 'queue' });

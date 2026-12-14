@@ -32,6 +32,7 @@ QUEUE_DEBOUNCE_S = 0.3        # get_queue {limit: 0} is requested this long afte
 RECOVER_DELAYS_S = (10.0, 30.0, 120.0, 600.0)   # restart amber-soloist this long after each failed login; the last repeats
 SOLOIST_UNIT = "amber-soloist.service"
 STORE_DIR = Path.home() / ".local" / "share" / "soloist"
+SKIP_GAP_S = 0.15            # pause between the skip_next commands of a queue jump (4 in a row at this pace land on the right track)
 QUEUE_BROADCAST_CAP = 10      # Soloist's own queue_changed broadcasts carry at most this many entries per side
 
 
@@ -280,6 +281,18 @@ class SoloistClient:
         if command in QUIET_COMMANDS and not (command == "set_volume" and args.get("volume") == PIN_VOLUME):
             self._quiet()                               # Soloist answers with volume_changed: not a user slider move
         return await self._send_raw(command, **args)
+
+    async def skip_next_n(self, n: int, gap_s: float | None = None) -> int:
+        """Soloist has no "play queue entry N" command: skip_next n times (Soloist's own queue order: user-queued tracks first, then
+        the context), `gap_s` apart. Returns how many were sent (less than n: Soloist went away part way, the queue has moved)."""
+        sent = 0
+        for i in range(n):
+            if i:
+                await asyncio.sleep(SKIP_GAP_S if gap_s is None else gap_s)
+            if not await self._send_raw("skip_next"):
+                break
+            sent += 1
+        return sent
 
     async def _send_raw(self, command: str, **args) -> bool:
         ws = self._ws

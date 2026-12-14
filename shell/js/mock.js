@@ -260,7 +260,7 @@ function searchPage(q, types, offset) {
 
 // ---- fake queues (same payload as backend/queue.py). Spotify: three groups, no remove/move/clear; NAS: MPD's queue (everything allowed, editable).
 const CAPS = { spotify: { remove: false, move: false, clear: false, jump: true, add: true }, nas: { remove: true, move: true, clear: true, jump: true, add: true } };
-const queueRow = (t, origin, index, id) => ({ ...t, id: id || t.uri + '#' + index, origin, index, jumpable: origin === 'context', browsable: false, playable: true });
+const queueRow = (t, origin, index, id) => ({ ...t, id: id || t.uri + '#' + index, origin, index, jumpable: true, browsable: false, playable: true });
 function freshSpotifyQueue(empty) {
   if (empty) return { queued: [], context: [], autoplay: [], contextName: 'Kind of Blue', contextUri: 'spotify:album:al0' };
   return { queued: [trk(21, 'Khruangbin'), trk(24, 'Sade'), trk(4)], context: tracks(9, 'Miles Davis').slice(3).map(t => ({ ...t, subtitle: 'Miles Davis · Kind of Blue' })),
@@ -573,10 +573,12 @@ export function createMock(store) {
       if ((a.source || st.now.source) === 'nas') return nasQ(a, q => { q.cur = nasIdx(q, a); nasShow(); });
       const q = mq.spotify;
       const row = queuePayload('spotify').upcoming.find(r => r.id === a.id || r.index === a.index);
-      if (!row || row.origin !== 'context') throw new Error('JUMP only works for tracks of the playing album or playlist');
-      const k = q.context.findIndex(t => t.uri === row.uri);
-      Object.assign(st.now, { title: row.name, artist: row.subtitle.split(' · ')[0], duration: Math.round(row.duration_ms / 1000), position: 0, playing: true, source: 'spotify' });
-      q.context = q.context.slice(k + 1); sync(true); pushQueue('spotify');
+      if (!row) throw new Error('that track is no longer in the queue');
+      const all = [...q.queued, ...q.context, ...q.autoplay], t = all[row.index];       // Soloist: index + 1 skip_next commands, queued tracks first
+      const nq = Math.min(q.queued.length, row.index + 1), nc = Math.min(q.context.length, Math.max(0, row.index + 1 - q.queued.length));
+      q.queued = q.queued.slice(nq); q.context = q.context.slice(nc);
+      Object.assign(st.now, { title: t.name, artist: String(t.subtitle || '').split(' · ')[0], duration: Math.round(t.duration_ms / 1000), position: 0, playing: true, source: 'spotify' });
+      sync(true); pushQueue('spotify');
     },
     'queue.remove': a => { dev.queueCalls.push({ cmd: 'remove', ...a }); nasQ(a, q => { const k = nasIdx(q, a); q.list.splice(k, 1); if (q.cur != null && k < q.cur) q.cur--; }); },
     'queue.move': a => { dev.queueCalls.push({ cmd: 'move', ...a }); nasQ(a, q => { const s0 = q.cur == null ? 0 : q.cur + 1, [t] = q.list.splice(s0 + a.from, 1); q.list.splice(s0 + a.to, 0, t); }); },
