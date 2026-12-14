@@ -157,7 +157,10 @@ class Watchdog:
             log.warning("attempt %d: dry run, not executing", n)
             self.next_allowed = self.clock() + self.backoff()
             return "cycled"
-        rc, text = self.run(cmd)
+        try:
+            rc, text = self.run(cmd)
+        except Exception as e:
+            rc, text = 127, str(e)
         text = " | ".join(l.strip() for l in text.splitlines() if l.strip())[-300:]
         if rc != 0:
             log.error("attempt %d: uhubctl failed (exit %s): %s", n, rc, text)
@@ -222,39 +225,53 @@ def load_config() -> dict:
     return dict(DEFAULTS)
 
 
+def safe_poll(wd: Watchdog) -> None:
+    """One poll that never raises: a bug or a failing uhubctl is logged and the loop goes on (no crash loop)."""
+    try:
+        wd.poll()
+    except Exception:
+        log.exception("touch watchdog poll failed")
+
+
+def serve(cfg: dict, dry_run: bool = False, run=run_cmd, sleep=time.sleep, polls: int | None = None) -> int:
+    """The service loop (polls = None: forever). Returns the exit code when it ends (2 = invalid config)."""
+    if not cfg.get("enabled", True):
+        log.info("touch watchdog disabled (hardware.touch_usb.enabled = false)")
+        for _ in iter(int, 1) if polls is None else range(polls):
+            sleep(3600)                                     # stay up and idle; a settings change needs a restart of this unit
+        return 0
+    target = parse_target(cfg)
+    if target is None:
+        log.error("hardware.touch_usb is invalid (%r); the watchdog does nothing", cfg)
+        return 2
+    wd = Watchdog(target, find=lambda: find_device(target), uptime=uptime_s, run=run, sleep=sleep,
+                  dry_run=dry_run, remember=write_last_seen, last_seen=read_last_seen())
+    log.info("touch watchdog started: device %s, hub %s port %d%s, uptime %d s",
+             target.id, target.hub, target.port, " (dry run)" if dry_run else "", uptime_s())
+    for _ in iter(int, 1) if polls is None else range(polls):
+        safe_poll(wd)
+        sleep(POLL_S)
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="amber.touchwatch", description=__doc__.split("\n\n")[0])
     ap.add_argument("--dry-run", action="store_true", help="log what would be cycled, never run uhubctl")
     ap.add_argument("--once", action="store_true", help="one check, print the result and exit (0 = device present)")
     args = ap.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, stream=sys.stdout, format="%(message)s" if sys.stdout.isatty() else "%(message)s")
+    logging.basicConfig(level=logging.INFO, stream=sys.stdout, format="%(message)s")
     cfg = load_config()
-    if not cfg.get("enabled", True):
-        log.info("touch watchdog disabled (hardware.touch_usb.enabled = false)")
-        if args.once:
-            return 0
-        while True:                                         # stay up: systemd restarts on settings change anyway
-            time.sleep(3600)
-    target = parse_target(cfg)
-    if target is None:
-        log.error("hardware.touch_usb is invalid (%r); the watchdog does nothing", cfg)
-        return 2
     if args.once:
+        target = parse_target(cfg)
+        if target is None:
+            print(f"hardware.touch_usb is invalid: {cfg!r}")
+            return 2
         name = find_device(target)
         print(f"target {target.id} hub {target.hub} port {target.port}: "
               + (f"present at sysfs {name} (hub/port {location_of(name)})" if name else "NOT present")
               + f"; command if missing: {' '.join(target.cycle_cmd())}")
         return 0 if name else 1
-    wd = Watchdog(target, find=lambda: find_device(target), uptime=uptime_s, run=run_cmd,
-                  dry_run=args.dry_run, remember=write_last_seen, last_seen=read_last_seen())
-    log.info("touch watchdog started: device %s, hub %s port %d%s, uptime %d s",
-             target.id, target.hub, target.port, " (dry run)" if args.dry_run else "", uptime_s())
-    while True:
-        try:
-            wd.poll()
-        except Exception:
-            log.exception("touch watchdog poll failed")
-        time.sleep(POLL_S)
+    return serve(cfg, args.dry_run)
 
 
 if __name__ == "__main__":

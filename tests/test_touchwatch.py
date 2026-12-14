@@ -193,3 +193,56 @@ def test_defaults_and_schema_agree():
         spec = keys[f"hardware.touch_usb.{k}"]
         assert settings._check_value(f"hardware.touch_usb.{k}", spec, v) is None
     assert settings._check_value("x", keys["hardware.touch_usb.hub"], "3; rm") is not None
+
+
+@pytest.mark.parametrize("rc", [127, 1])
+def test_uhubctl_missing_or_failing_is_logged_and_polling_continues(rc, caplog):
+    f = Fake(comes_back_after_cycle=False)
+    f.rc = rc
+    wd = f.wd()
+    f.advance(wd, 4)
+    f.present = False
+    caplog.set_level(logging.INFO, logger="amber.touchwatch")
+    res = f.advance(wd, 40)
+    assert "failed" in res and f"uhubctl failed (exit {rc})" in caplog.text and "did NOT come back" in caplog.text
+    assert len(f.cmds) == 1                      # back-off holds, no retry storm
+    assert wd.poll() in ("wait", "missing")
+
+
+def test_run_raising_is_caught(caplog):
+    f = Fake()
+    def boom(cmd): raise OSError("no uhubctl")
+    wd = Watchdog(T, f.find, f.uptime, boom, sleep=f.sleep, clock=f.clock)
+    f.advance(wd, 4)
+    f.present = False
+    caplog.set_level(logging.INFO, logger="amber.touchwatch")
+    f.advance(wd, 30)
+    assert "uhubctl failed (exit 127)" in caplog.text
+
+
+def test_exception_inside_poll_does_not_stop_the_loop(caplog):
+    class Bad:
+        def poll(self): raise RuntimeError("bug")
+    tw.safe_poll(Bad())
+    assert "poll failed" in caplog.text
+    # the loop itself: a poll that raises every time still finishes all iterations
+    sleeps = []
+    cfg = dict(tw.DEFAULTS)
+    import unittest.mock as m
+    with m.patch.object(tw.Watchdog, "poll", side_effect=RuntimeError("bug")), \
+         m.patch.object(tw, "read_last_seen", return_value=""):
+        assert tw.serve(cfg, polls=3, sleep=sleeps.append, run=lambda c: (_ for _ in ()).throw(AssertionError)) == 0
+    assert sleeps == [tw.POLL_S] * 3
+
+
+def test_disabled_stays_alive_and_never_runs(caplog):
+    calls = []
+    caplog.set_level(logging.INFO, logger="amber.touchwatch")
+    assert tw.serve({**tw.DEFAULTS, "enabled": False}, polls=2, sleep=lambda s: None, run=calls.append) == 0
+    assert calls == [] and "disabled" in caplog.text
+
+
+def test_invalid_config_exits_2_and_never_runs():
+    calls = []
+    assert tw.serve({**tw.DEFAULTS, "hub": "3; reboot"}, polls=2, sleep=lambda s: None, run=calls.append) == 2
+    assert calls == []
