@@ -15,11 +15,13 @@ const hintText = s => spotifyHint(s) || t('CAST TO {name} FROM THE SPOTIFY APP',
 // Nothing loaded on BLUETOOTH: the connected phone (it has no AVRCP player), else how to pair one.
 const btHint = s => { const c = btConnected(s); return c ? t('CONNECTED: {name}', { name: String(c.name || c.addr) }) : t('PAIR A PHONE: SRC > BLUETOOTH'); };
 
-// A new track is announced when the player LOADS it (Spotify: track_changed at position 0; MPD: song change), but its first sound
-// reaches the speakers only after the output chain (PipeWire, snd-aloop, CamillaDSP, DAC) has played out what was buffered. So on a track
-// change that starts from the top while playing, NOW keeps the old title/cover/progress for AUDIO_LAG_MS, and longer (up to COVER_MAX_MS)
-// until the new cover is loaded and converted in the current cover style, then swaps text, cover and progress together.
-export const TIMING = { spotifyLagMs: 1200, otherLagMs: 500, coverMaxMs: 1500 };
+// A new track is announced when the player LOADS it, before its first sound. Measured on the Pi (NAS via MPD, quiet skip, capture RMS at
+// CamillaDSP): the new title arrived 1.7-4.8 s after the skip, the sound only 10-15 s after it (DLNA fetch); MPD reports position 0.0 for
+// the whole gap and the position starts counting when the sound does. So a track change that starts from position 0 while playing keeps the
+// old title/cover/progress until the player reports progress (position >= PLAYED_S) or pauses, and until the new cover is loaded and converted
+// in the current cover style (at most coverMaxMs). Fallbacks if no progress report comes: Soloist's lag is not measured (no phone to cast
+// from during development), so Spotify uses a short guess, spotifyFallbackMs; other sources hold at most maxHoldMs.
+export const TIMING = { spotifyFallbackMs: 1500, maxHoldMs: 8000, coverMaxMs: 1500, playedS: 0.3 };
 
 export function createNow(ctx) {
   const canvas = h('canvas', { width: 276, height: 276 });
@@ -97,7 +99,7 @@ export function createNow(ctx) {
     if (volNext != null) { const d = volNext; volNext = null; sendVol(d); }
   }
   // the pressed box is the volume box itself (its children do not take pointer events, see .volbox i / span in screens.css)
-  for (const ev of ['pointerdown']) volBar.addEventListener(ev, () => volBar.classList.add('pressed'));
+  volBar.addEventListener('pointerdown', () => volBar.classList.add('pressed'));
   for (const ev of ['pointerup', 'pointercancel']) volBar.addEventListener(ev, () => volBar.classList.remove('pressed'));
   barDrag(volBar, f => {
     const v = store.state?.volume; if (!v) return;
@@ -112,7 +114,7 @@ export function createNow(ctx) {
   // Long text scrolls with a pause at each end (shared marquee() in fx.js; ellipsis when dim or motion is reduced).
   const wanderLines = () => requestAnimationFrame(() => { marquee(title, titleTxt); marquee(artist); marquee(album); });
 
-  let key = null, typeTimer = 0, coverUrl = undefined, duration = 0, lastClock = '', pend = null, lag = 0;       // pend: a track change waiting for its sound / cover; lag (s): how far the new track's sound trails its announcement
+  let key = null, typeTimer = 0, coverUrl = undefined, duration = 0, lastClock = '', pend = null;       // pend: a track change waiting for its sound / cover
   function typeTitle(text, animate) {
     clearTimeout(typeTimer); marquee(title, titleTxt, true);
     const done = () => { wanderLines(); setTimeout(() => cursor.classList.add('off'), 2500); };
@@ -133,7 +135,6 @@ export function createNow(ctx) {
       const ua = n.updated_at > 1e11 ? n.updated_at / 1000 : n.updated_at;       // epoch s (or ms)
       p += Math.abs(Date.now() / 1000 - ua) < 60 && ua > 1e9 ? Date.now() / 1000 - ua : (performance.now() - store.stateAt) / 1000;
     }
-    p = Math.max(0, p - lag);
     return duration ? Math.min(p, duration) : p;
   }
   function tick() {
@@ -174,17 +175,17 @@ export function createNow(ctx) {
     recordRecent(n);
     if (pend && pend.k !== k) { clearTimeout(pend.t); pend = null; }          // the state moved on (or back): the held change is moot
     if (k !== key && !pend && holdable(n, base)) {
-      const my = pend = { k, ready: false, t: 0 }, t0 = performance.now();
-      const lagMs = n.source === 'spotify' ? TIMING.spotifyLagMs : TIMING.otherLagMs;
-      const cover = n.cover_url ? Promise.race([ditherCover(n.cover_url, canvas.width), new Promise(r => setTimeout(r, TIMING.coverMaxMs))]).catch(() => {}) : Promise.resolve();
-      cover.then(() => { my.t = setTimeout(() => { if (pend === my) { my.ready = true; lag = (performance.now() - t0) / 1000; update(); } }, Math.max(0, lagMs - (performance.now() - t0))); });
+      const my = pend = { k, sound: false, cover: !n.cover_url, t: 0 };
+      my.t = setTimeout(() => { if (pend === my) { my.sound = my.cover = true; update(); } }, n.source === 'spotify' ? TIMING.spotifyFallbackMs : TIMING.maxHoldMs);
+      if (n.cover_url) Promise.race([ditherCover(n.cover_url, canvas.width), new Promise(r => setTimeout(r, TIMING.coverMaxMs))]).catch(() => {})
+        .then(() => { if (pend === my) { my.cover = true; update(); } });
     }
+    if (pend && pend.k === k && (!n.playing || (n.position || 0) >= TIMING.playedS)) pend.sound = true;     // the player reports progress (or paused): the audio has started
     let swapped = false;
-    const holding = !!pend && !pend.ready && k !== key;
+    const holding = !!pend && !(pend.sound && pend.cover) && k !== key;
     if (!holding) duration = n.duration || 0;
-    if (k !== key && holding) { /* old track stays on screen */ }
-    else if (k !== key) {
-      if (pend) { pend = null; swapped = true; } else lag = 0;
+    if (k !== key && !holding) {                                              // (while holding, the old track stays on screen)
+      if (pend) { clearTimeout(pend.t); pend = null; swapped = true; }
       key = k; typeTitle((n.title || t('NOTHING PLAYING')).toUpperCase(), animate);
       marquee(artist, null, true); marquee(album, null, true);
       artist.textContent = (hint ? hintTxt : n.artist || '').toUpperCase();
