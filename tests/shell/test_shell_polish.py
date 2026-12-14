@@ -119,7 +119,7 @@ def test_dim_mode_keeps_amber_hues(page, contrast):
         raw = page.evaluate(f"getComputedStyle(document.getElementById('app')).getPropertyValue('{name}')")
         rgb = parse(raw)
         dimmed = tuple(round(c * .35) for c in rgb)                     # what the black #dim layer leaves
-        assert 24 <= hue(dimmed) <= (39 if name == '--a' else 35), (name, raw, dimmed, hue(dimmed))
+        assert 22 <= hue(dimmed) <= 32, (name, raw, dimmed, hue(dimmed))   # 35+ deg reads green/olive on the panel
     # the actual painted NOW volume-bar stripe colour (a pixel of the screenshot) is orange, not olive
     page.wait_for_timeout(1300)                                         # the #dim layer fades in over 1 s
     box = page.locator(".volbox").bounding_box()
@@ -133,7 +133,32 @@ def test_dim_mode_keeps_amber_hues(page, contrast):
       const out = []; for (let i = 10; i < 150; i++) { const d = x.getImageData(i, 30, 1, 1).data; if (d[0] > 20) out.push([d[0], d[1], d[2]]); }
       return out; }""", base64.b64encode(png).decode())
     assert px
-    assert all(24 <= hue(p) <= 37 for p in px[:40]), px[:5]
+    assert all(22 <= hue(p) <= 32 for p in px[:40]), px[:5]
+
+
+@pytest.mark.parametrize("contrast", [False, True])
+def test_dim_mode_painted_borders_and_outlines_stay_orange(page, contrast):
+    """Every border, divider and focus/pressed outline colour that applies in dim mode, as painted (after the #dim layer), is orange, not olive."""
+    page.evaluate("c => { if (c) document.documentElement.dataset.contrast = 'high'; document.body.dataset.power = 'dim'; }", contrast)
+    page.evaluate("document.getElementById('app').style.setProperty('--dimmask', '.65')")
+    page.evaluate("document.querySelector('.transport .tb').classList.add('focus', 'pressed')")
+    page.wait_for_timeout(1300)
+    seen = {}
+    for t in ("now", "src", "sys"):
+        tab(page, t)
+        for el in page.evaluate("""() => { const out = [];
+          for (const e of document.querySelectorAll('#app *')) { const c = getComputedStyle(e);
+            for (const [k, w] of [['borderTopColor', 'borderTopWidth'], ['borderLeftColor', 'borderLeftWidth'], ['borderBottomColor', 'borderBottomWidth'],
+                                  ['outlineColor', 'outlineWidth']])
+              if (parseFloat(c[w]) > 0 && c[k.replace('Color', 'Style')] !== 'none') out.push(c[k]);
+            for (const m of c.boxShadow.matchAll(/rgba?\\([^)]*\\)/g)) out.push(m[0]); }
+          return out; }"""):
+            rgb = parse(el)
+            if sum(rgb) > 0 and not (rgb[0] == rgb[1] == rgb[2]):
+                seen[el] = tuple(round(c * .35) for c in rgb)
+    assert seen
+    bad = {k: (v, hue(v)) for k, v in seen.items() if v[0] > 8 and not 22 <= hue(v) <= 32}
+    assert not bad, bad
 
 
 def test_focused_list_row_wanders_and_others_keep_ellipsis(page):
