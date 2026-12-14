@@ -109,17 +109,25 @@ def test_skip_via_next_keeps_the_old_track_until_the_sound(open_now):
     assert title(pg) != old
 
 
-def test_nas_waits_too_but_a_seek_or_pause_does_not(open_now):
+def test_nas_holds_until_the_player_reports_progress(open_now):
     pg = open_now("source=nas")
     old = title(pg)
     pg.evaluate("() => { const m = window.amberMock; m.state.now.position = 50; m.state.now.playing = false; m.push(); }")
     pg.wait_for_timeout(300)
-    assert title(pg) == old and pg.locator(".now .glyph").inner_text() == "[||]"
+    assert title(pg) == old and pg.locator(".now .glyph").inner_text() == "[||]"      # a pause or seek is not a track change
     pg.evaluate("() => { const m = window.amberMock; Object.assign(m.state.now, { playing: true, title: 'NAS NEXT', position: 0 }); m.push(); }")
-    pg.wait_for_timeout(250)
-    assert title(pg) == old
-    pg.wait_for_timeout(1500)
-    assert title(pg) == "NAS NEXT"
+    pg.wait_for_timeout(2500)
+    assert title(pg) == old                                     # MPD reported the new song at position 0 but nothing is audible yet (measured: up to 10 s)
+    pg.evaluate("() => { const m = window.amberMock; m.state.now.position = 1.0; m.push(); }")
+    pg.wait_for_function("() => document.querySelector('.now .title').innerText.trim() === 'NAS NEXT'", timeout=2000)
+
+
+def test_pausing_during_the_wait_swaps_at_once(open_now):
+    pg = open_now("source=nas")
+    new_track(pg, "PAUSED NEXT")
+    pg.wait_for_timeout(300)
+    pg.evaluate("() => { const m = window.amberMock; m.state.now.playing = false; m.push(); }")
+    pg.wait_for_function("() => document.querySelector('.now .title').innerText.trim() === 'PAUSED NEXT'", timeout=2000)
 
 
 def test_text_and_cover_swap_together_when_the_cover_is_slow(open_now):
