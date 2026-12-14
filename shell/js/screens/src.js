@@ -78,7 +78,7 @@ export function createSrc(ctx, route) {
           if (id === 'spotify') ctx.browse.openRoot('spotify');
           if (id === 'nas') ctx.browse.openRoot('nas');
           if (id === 'youtube') ctx.browse.openRoot('youtube');
-          if (id === 'bluetooth') { ctx.cmd('source.select', { source: id }).then(() => ctx.toast(t('SOURCE: {name}', { name: t(name) })), e => (ctx.fail || (() => {}))(e)); ctx.go('bt'); }
+          if (id === 'bluetooth') { ctx.cmd('source.select', { source: id }).catch(e => (ctx.fail || (() => {}))(e)); ctx.go('bt'); }
         };
         const active = id === cur && !nasOff && !usbOff;
         // .srow carries the row border (and the amber fill when active); the source button fills it, EDIT sits at its right edge

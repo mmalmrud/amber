@@ -168,9 +168,6 @@ export function createQueue(ctx) {
     closeSheet();
     try {
       await ctx.cmd(act.cmd, { source: source(), ...act.args });
-      if (act.cmd === 'queue.jump') ctx.toast(t('PLAYING {name}', { name: String(act.title || '').toUpperCase() }));
-      else if (act.cmd === 'queue.remove') ctx.toast(t('REMOVED FROM QUEUE'));
-      else if (act.cmd === 'queue.clear') ctx.toast(t('QUEUE CLEARED'));
       if (act.go) ctx.go('now');
     } catch (e) { fail(e); }
   }

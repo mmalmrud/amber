@@ -272,7 +272,6 @@ export function createBrowse(ctx) {
     try {
       await ctx.cmd('browse.favourite', { uri: item.uri, on, ...favMeta(item) });
       favChanged();
-      ctx.toast(on ? t('ADDED TO FAVOURITES') : t('REMOVED FROM FAVOURITES'));
       return true;
     } catch (e) { fail(e); return false; }
   }
@@ -464,8 +463,10 @@ export function createBrowse(ctx) {
     say(t('SIGN IN AGAIN (NEW PERMISSION)'));
     if (cur) { cur.reauth = true; if (!sheet) renderBody(); }
   }
-  async function runAction(act, item) {
-    closeSheet();
+  async function runAction(act, item, btn) {
+    const mine = sheet;
+    if (btn && btn.classList.contains('done')) return;
+    if (!(act.args && (act.args.action === 'next' || act.args.action === 'queue'))) closeSheet();
     if (act.fav) { if (await setFav(act.fav, false) && cur) load(cur); return; }
     try {
       const r = (await ctx.cmd('browse.play', act.args)) || {};
@@ -473,14 +474,15 @@ export function createBrowse(ctx) {
       if (a === 'next' || a === 'queue') {
         if (r.needs_reauth) needReauth();
         // several tracks are added in the background (the backend reply is immediate; it sends QUEUED n OF m and ADDED n TRACKS notices)
-        ctx.toast(r.duplicate ? t('ALREADY ADDING THESE TRACKS') : r.capped ? t('ADDING FIRST {n} TRACKS ONLY', { n: r.added }) : r.added > 1 ? t('ADDING {n} TRACKS TO QUEUE', { n: r.added }) : a === 'next' ? t('PLAYING NEXT') : t('ADDED TO QUEUE'));
+        // the result is not visible: the pressed sheet button turns into the cue ("ADDED"), the sheet closes a moment later
+        if (btn) { btn.textContent = r.duplicate ? t('ALREADY ADDING') : r.added > 1 ? t('ADDING {n}', { n: r.added }) : t('ADDED'); btn.classList.add('done'); await new Promise(res => setTimeout(res, 700)); }
+        if (sheet === mine) closeSheet();
       } else {
         if (r.needs_reauth) needReauth();
         if (r.mode === 'alone' && a === 'from_here') say(t('PLAYING THE TRACK ALONE'));
-        ctx.toast(t('PLAYING {name}', { name: String(item?.name || '').toUpperCase() }));
         if (act.go) { cur.idx = focus.index(); ctx.go('now'); }
       }
-    } catch (e) { fail(e); }
+    } catch (e) { closeSheet(); fail(e); }
   }
   function openSheet(item, f, index) {
     if (sheet) return;
@@ -490,8 +492,8 @@ export function createBrowse(ctx) {
     const items = [], close = () => closeSheet();
     const x = h('button', { class: 'btn sx', 'aria-label': 'close', onclick: close }, 'X');
     const btns = acts.map(a => {
-      const b = h('button', { class: 'btn big sbtn', onclick: () => runAction(a, item) }, a.label);
-      items.push({ el: b, kind: 'press', activate: () => runAction(a, item) });
+      const b = h('button', { class: 'btn big sbtn', onclick: () => runAction(a, item, b) }, a.label);
+      items.push({ el: b, kind: 'press', activate: () => runAction(a, item, btns[acts.indexOf(a)]) });
       return b;
     });
     items.push({ el: x, kind: 'press', activate: close });

@@ -282,6 +282,7 @@
 .osub .sgrid{margin-top:8px}
 .note.bad,.smsg.bad{color:var(--a)}
 .sbtn.dis{opacity:.45}
+.sbtn.done{background:var(--a);color:#000}                 /* in-place cue after ADD TO QUEUE / PLAY NEXT: the pressed button inverts and reads ADDED */
 .outs .subhead .rm{margin-left:auto}
 /* SYS > OUTPUTS device list: one tappable row per device (name, short status, chevron) */
 .dvrow{display:flex;align-items:center;gap:12px;width:100%;min-height:76px;border:2px solid var(--b);padding:0 16px;background:transparent;color:inherit;text-align:left;font:inherit}

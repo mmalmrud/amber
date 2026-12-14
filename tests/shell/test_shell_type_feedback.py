@@ -1,4 +1,4 @@
-"""Type scale (five sizes as CSS variables) and action feedback (confirmation toast, NOW volume readout), in mock mode at 960x544."""
+"""Type scale (five sizes as CSS variables) and action feedback (in-place queue cue, NOW volume readout), in mock mode at 960x544."""
 import functools
 import http.server
 import re
@@ -100,71 +100,46 @@ def test_every_screen_uses_only_the_five_sizes_and_src_fits(page, lang):
 
 # ------------------------------------------------------------------------------------------------ feedback
 
-def toast(pg):
-    return pg.evaluate("(() => { const t = document.getElementById('toast'); return !t || t.hidden ? null : t.textContent; })()")
-
-
-def test_no_toast_until_an_action_confirms_and_a_notice_makes_none(page):
-    assert page.locator("#toast").count() == 0
-    page.evaluate("window.amberMock.event('notice', { text: 'NO PHONE CONNECTED' })")
-    page.wait_for_selector("#note:not([hidden])")
-    assert page.locator("#toast").count() == 0
-
-
-def test_dsp_preset_and_source_give_a_toast_not_a_top_bar_note(page):
-    tab(page, "dsp")
-    page.locator("[data-preset]").nth(1).click()
-    page.wait_for_timeout(300)
-    assert toast(page).startswith("PRESET ")
-    assert page.evaluate("document.getElementById('note').hidden")
-    page.wait_for_timeout(2600)
-    assert toast(page) is None
-    tab(page, "src")
-    page.locator(".srow .row").nth(2).click()                    # BLUETOOTH selects its source at once
-    page.wait_for_timeout(300)
-    assert toast(page) == "SOURCE: BLUETOOTH"
-
-
-def test_toast_is_translated(page):
-    set_language(page, "sv")
-    tab(page, "dsp")
-    page.locator("[data-preset]").nth(1).click()
-    page.wait_for_timeout(300)
-    assert toast(page).startswith("FÖRVAL ")
-
-
-def test_queue_jump_toast_sits_above_the_transport_row_on_now(browser, server):
-    page = browser.new_page(viewport={"width": 960, "height": 544})
-    page.goto(server + "/index.html?mock=1&source=spotify")
-    page.wait_for_selector(".now .title")
-    page.click(".qbtn")
-    page.wait_for_timeout(500)
-    page.locator(".qrow[data-origin=context]").nth(1).click()
-    page.get_by_text("JUMP HERE").click()
-    page.wait_for_timeout(500)
-    assert toast(page).startswith("PLAYING ")
-    t = page.evaluate("(() => { const a = document.getElementById('toast').getBoundingClientRect(), b = document.querySelector('.transport').getBoundingClientRect(); return [a.bottom, b.top, a.height]; })()")
-    assert t[0] <= t[1] and t[2] == 40
-    cov = page.evaluate("document.querySelector('.now .cover').getBoundingClientRect().bottom")
-    top = page.evaluate("document.getElementById('toast').getBoundingClientRect().top")
-    assert top >= cov                                                  # not over the cover (or the time row, which sits right of it)
-
-
-def test_add_to_queue_toast_is_in_the_view_not_the_top_bar(page):
+def open_chill_sheet(page):
     tab(page, "src")
     page.get_by_text("SPOTIFY").first.click()
     page.wait_for_selector(".brow")
     page.wait_for_timeout(350)
-    page.get_by_text("SEE ALL PLAYLISTS").click()
+    page.locator(".brow.all", has_text=re.compile("SEE ALL PLAYLISTS|VISA ALLA SPELLISTOR")).first.click()
     page.locator(".tile", has_text="Chill").first.click()
     page.wait_for_selector(".bdetail")
     page.locator(".brow.br-t").nth(2).click()
-    page.get_by_text("ADD TO QUEUE").click()
+    page.wait_for_selector(".sheet")
+
+
+def test_no_toast_element_after_dsp_preset_and_source_select(page):
+    tab(page, "dsp")
+    page.locator("[data-preset]").nth(1).click()
     page.wait_for_timeout(300)
-    assert toast(page) == "ADDED TO QUEUE"
+    assert page.locator("#toast").count() == 0 and page.evaluate("document.getElementById('note').hidden")
+    tab(page, "src")
+    page.locator(".srow .row").nth(2).click()
+    page.wait_for_timeout(300)
+    assert page.locator("#toast").count() == 0
+
+
+@pytest.mark.parametrize("lang,word", [("en", "ADDED"), ("sv", "TILLAGD")])
+def test_add_to_queue_cue_is_on_the_pressed_sheet_button(page, lang, word):
+    import os
+    set_language(page, lang)
+    open_chill_sheet(page)
+    btn = page.locator(".sbtn").nth(3)
+    d = os.environ.get("AMBER_SHOTS")
+    if d:
+        Path(d).mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(Path(d) / f"queue-cue-before-{lang}.png"))
+    btn.click()
+    page.wait_for_function("document.querySelector('.sbtn.done')")
+    assert page.locator(".sbtn.done").inner_text() == word and page.locator("#toast").count() == 0
     assert page.evaluate("document.getElementById('note').hidden")
-    box = page.evaluate("(() => { const r = document.getElementById('toast').getBoundingClientRect(); return [r.top, r.bottom, r.height]; })()")
-    assert box[2] == 40 and box[0] >= 74 and box[1] <= 544
+    if d:
+        page.screenshot(path=str(Path(d) / f"queue-cue-after-{lang}.png"))
+    page.wait_for_selector(".sheet", state="detached")
 
 
 @pytest.mark.parametrize("name", ["now", "src", "dsp", "sys"])
@@ -175,18 +150,3 @@ def test_volume_change_is_visible_on_every_screen_and_fades(page, name):
     page.wait_for_selector("#st-vol:not([hidden])")
     assert "dB" in page.inner_text("#st-vol") or "MUTE" in page.inner_text("#st-vol")
     page.wait_for_selector("#st-vol", state="hidden", timeout=4000)
-
-
-@pytest.mark.parametrize("lang", ["en", "sv"])
-def test_now_toast_fits_its_280px_slot(page, lang):
-    import os
-    set_language(page, lang)
-    tab(page, "dsp")
-    page.locator("[data-preset]").nth(1).click()
-    tab(page, "now")
-    page.wait_for_function("document.getElementById('toast') && !document.getElementById('toast').hidden")
-    assert page.evaluate("(() => { const t = document.getElementById('toast'); return t.scrollWidth <= t.clientWidth && t.classList.contains('now'); })()")
-    d = os.environ.get("AMBER_SHOTS")
-    if d:
-        Path(d).mkdir(parents=True, exist_ok=True)
-        page.screenshot(path=str(Path(d) / f"toast-now-{lang}.png"))

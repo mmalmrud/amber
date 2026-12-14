@@ -39,8 +39,6 @@ const ctx = {
   // fail(e): a user command failed. Shows `ERR <message>` as a top-bar note for 6 s (longer than a notice: it is something to read). Silent while
   // the link is down: the NO LINK banner already says so. Use as `.catch(e => (ctx.fail || (() => {}))(e))`.
   fail: e => { if (store.connected) showNote(errText(e), 6000); },
-  // toast(text): a confirmation ("ADDED TO QUEUE", "PLAYING <title>") as a line over the bottom of the view (above the transport row on NOW), 2.2 s.
-  toast: text => showToast(text),
   openQueue: () => go('que'),                     // the queue screen: a sub-screen of NOW (from NOW's QUEUE button)
   queueFrom: { tab: 'now', sub: null },          // where the queue was opened from (its BACK / encoder long-press returns there)
 };
@@ -48,13 +46,6 @@ const noteEl = $('note'); let noteT;
 function showNote(text, ms = 3500) {
   noteEl.textContent = String(text || ''); noteEl.hidden = !noteEl.textContent; header();
   clearTimeout(noteT); noteT = setTimeout(() => { noteEl.hidden = true; noteEl.textContent = ''; header(); }, ms);
-}
-// the element is created on the first confirmation (a notice or an error never makes one)
-let toastEl = null, toastT;
-function showToast(text) {
-  if (!toastEl) { toastEl = document.createElement('div'); toastEl.id = 'toast'; toastEl.setAttribute('role', 'status'); $('content').append(toastEl); }
-  toastEl.textContent = String(text || ''); toastEl.classList.toggle('now', route.tab === 'now'); toastEl.hidden = !toastEl.textContent;
-  clearTimeout(toastT); toastT = setTimeout(() => { toastEl.hidden = true; toastEl.textContent = ''; }, 2200);
 }
 bindControls(ctx);
 // The tabs are the head of the encoder ring (NAV mode): the item is the active tab, pushing it lets the turn cycle the tabs (kind 'edit').
@@ -98,7 +89,6 @@ function go(tab, sub = null) {
   if (changedTab) focus.reset();
   else if (sub !== route.sub) focus.reset();
   route.tab = tab; route.sub = sub;
-  toastEl?.classList.toggle('now', tab === 'now');
   const hl = TAB_OF[tab] || tab;
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === hl));
   placeHl();

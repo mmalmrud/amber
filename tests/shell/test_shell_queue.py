@@ -1,4 +1,4 @@
-"""QUEUE screen in mock mode (S4/S5): a sub-screen of NOW (QUEUE button, BACK, NOW tab stays lit), groups, action sheet, encoder, empty states, VIEW QUEUE toast.
+"""QUEUE screen in mock mode (S4/S5): a sub-screen of NOW (QUEUE button, BACK, NOW tab stays lit), groups, action sheet, encoder, empty states, VIEW QUEUE.
 Set AMBER_S4_SHOTS=<dir> to keep 960x544 screenshots."""
 import functools
 import http.server
@@ -253,12 +253,14 @@ def test_queue_note_after_browse_action_and_queue_via_now(page):
     page.wait_for_selector(".bdetail")
     page.locator(".brow.br-t").nth(2).click()
     page.get_by_text("PLAY NEXT").click()
-    page.wait_for_selector("#toast:not([hidden])")                      # a confirmation toast in the view, not a top-bar note
-    assert page.inner_text("#toast").startswith("PLAYING NEXT") and page.locator("#note").is_hidden()
+    page.wait_for_selector(".sbtn.done")                                # in-place cue on the pressed button, no toast, no top-bar note
+    assert page.locator(".sbtn.done").inner_text() == "ADDED" and page.locator("#toast").count() == 0 and page.locator("#note").is_hidden()
+    page.wait_for_selector(".sheet", state="detached")
     shot(page, "note-after-browse")
     page.locator(".brow.br-t").nth(3).click()
     page.get_by_text("ADD TO QUEUE").click()
-    assert "ADDED TO QUEUE" in page.inner_text("#toast")
+    page.wait_for_selector(".sbtn.done")
+    page.wait_for_selector(".sheet", state="detached")
     page.click("[data-tab=now]")
     page.get_by_text("QUEUE", exact=True).click()
     page.wait_for_selector(".qcur")

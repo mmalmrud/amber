@@ -123,7 +123,7 @@ def test_track_tap_opens_action_sheet_with_source_actions(page):
     page.get_by_text("ADD TO QUEUE").click()
     page.wait_for_selector(".sheet", state="detached")
     assert plays(page)[-1] == {"uri": "spotify:track:t2", "action": "queue"}
-    assert "ADDED TO QUEUE" in page.inner_text("#toast")
+    assert page.locator("#toast").count() == 0
     page.locator(".brow.br-t").nth(4).click()
     page.get_by_text("PLAY FROM HERE").click()
     assert plays(page)[-1] == {"path": "spotify:playlist:chill", "action": "from_here", "from_item_id": "spotify:track:t4", "index": 4,
@@ -145,7 +145,7 @@ def test_long_press_on_album_row_opens_sheet_and_tap_does_not(page):
     assert page.locator(".sbtn").all_inner_texts() == ["PLAY NOW", "SHUFFLE", "PLAY NEXT", "ADD TO QUEUE"]
     page.get_by_text("ADD TO QUEUE").click()
     assert plays(page)[-1] == {"uri": "spotify:album:al0", "action": "queue"}
-    assert "ADDING 9 TRACKS" in page.inner_text("#toast")
+    assert page.locator(".sbtn.done").inner_text() == "ADDING 9"
     assert page.locator(".bdetail").count() == 0                           # the long-press did not also drill in
     page.locator(".brow", has_text="Chill").first.click(position={"x": 100, "y": 30})   # a short tap on a browsable row drills in
     page.wait_for_selector(".bdetail")
@@ -164,7 +164,7 @@ def test_playlist_queue_cap_message(page):
     page.wait_for_timeout(650)
     page.mouse.up()
     page.get_by_text("PLAY NEXT").click()
-    assert "FIRST 50" in page.inner_text("#toast")
+    assert page.locator(".sbtn.done").inner_text() == "ADDING 50"
 
 
 def focused(pg, selector):
@@ -374,7 +374,6 @@ def test_adding_a_whole_playlist_to_the_queue_shows_progress_not_an_error(page):
     page.get_by_text("ADD TO QUEUE").click()
     page.wait_for_selector(".sheet", state="detached")
     assert plays(page)[-1] == {"uri": "spotify:playlist:chill", "action": "queue"}
-    assert "ADDING FIRST 50 TRACKS" in page.inner_text("#toast")
     body = page.inner_text("body").upper()
     assert "TIMEOUT" not in body and "ERR " not in body
     page.wait_for_timeout(300)
