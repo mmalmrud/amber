@@ -312,9 +312,6 @@ export const SV = {
   'SLEEP TIMER': 'SOVTIMER', 'SLEEP {time}': 'SOV {time}', 'SLEEP TIMER: STOPPED': 'SOVTIMER: STOPPADE',
   // ui-now
   'CHOOSE A SOURCE': 'VÄLJ KÄLLA',
-  // ---- type-feedback: confirmation toasts
-  'PLAYING {name}': 'SPELAR {name}', 'ADDED TO FAVOURITES': 'TILLAGD I FAVORITER', 'REMOVED FROM FAVOURITES': 'BORTTAGEN FRÅN FAVORITER',
-  'SOURCE: {name}': 'KÄLLA: {name}', 'PRESET {name}': 'FÖRVAL {name}', 'REMOVED FROM QUEUE': 'BORTTAGEN FRÅN KÖN', 'QUEUE CLEARED': 'KÖN RENSAD',
   // ui-osk: connection attempt
   'WIFI CONNECTING...': 'WIFI ANSLUTER...', 'COULD NOT CONNECT TO {name}: {reason}': 'KUNDE INTE ANSLUTA TILL {name}: {reason}',
   // play
@@ -455,5 +452,7 @@ export const SV = {
   'BLUETOOTH DID NOT ANSWER': 'BLUETOOTH SVARADE INTE',
   '{source} DID NOT ANSWER': '{source} SVARADE INTE',
   'AMBER DID NOT ANSWER IN TIME': 'AMBER SVARADE INTE I TID',
+  // impl-toast: in-place cue on the pressed action sheet button
+  'ADDED': 'TILLAGD', 'ADDING {n}': 'LÄGGER TILL {n}', 'ALREADY ADDING': 'LÄGGS REDAN TILL',
 };
 

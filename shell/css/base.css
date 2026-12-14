@@ -58,10 +58,6 @@ button:active,.pressed{border-color:var(--a)!important;box-shadow:inset 0 0 0 1p
 #nolink[data-v=restarting] span{font-size:var(--fs-m);color:var(--d)}
 #nolink[data-v=restarting].tapped span{color:var(--a)}
 #content.nolink #view{opacity:.3;pointer-events:none}
-/* confirmation toast (ctx.toast): one 40 px line over the bottom of the view, on NOW above the transport row; errors stay in the top-bar note (ctx.fail) */
-#toast{position:absolute;left:24px;bottom:12px;z-index:40;max-width:640px;height:40px;line-height:36px;padding:0 14px;border:2px solid var(--a);background:#000;color:var(--a);font-size:var(--fs-m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-#toast.now{bottom:118px;width:280px;max-width:280px}      /* NOW: in the free space under the cover, clear of the time row and the transport row */
-#toast[hidden]{display:none}
 #wipe{position:absolute;top:0;bottom:0;left:0;width:4px;background:var(--a);box-shadow:0 0 14px var(--a);opacity:0;pointer-events:none;will-change:transform}
 
 /* rows & controls */

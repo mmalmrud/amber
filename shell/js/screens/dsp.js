@@ -52,7 +52,7 @@ const fail = ctx => e => ctx.note(errText(e));
 // ("custom") a CUSTOM* chip is filled instead. The encoder treats the whole strip as one control: turning steps through the presets.
 function presetRow(ctx, items) {
   const cur = store.state.dsp.preset, list = Object.keys(store.get('dsp.presets') || {}).filter(n => n !== 'custom');
-  const pick = name => ctx.cmd('dsp.preset', { name }).then(() => ctx.toast(t('PRESET {name}', { name: dispName(name) })), fail(ctx));
+  const pick = name => ctx.cmd('dsp.preset', { name }).catch(fail(ctx));
   const go = d => { const i = list.indexOf(store.state.dsp.preset); pick(list[(i + d + list.length) % list.length]); };
   const chips = list.map(n => h('button', { class: 'chip' + (n === cur ? ' on' : ''), 'data-preset': n, onclick: () => pick(n) }, dispName(n)));
   if (!list.includes(cur)) chips.push(h('button', { class: 'chip on custom', 'data-preset': 'custom', 'aria-label': 'edited by hand' }, t('CUSTOM') + '*'));
