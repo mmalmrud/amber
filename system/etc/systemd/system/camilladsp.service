@@ -13,6 +13,11 @@ ExecStartPre=+/sbin/modprobe snd-aloop
 ExecStart=/usr/local/bin/camilladsp -w --mute -g={{AMBER_STARTUP_GAIN_DB}} --mute1 --mute2 -p 1234 -a 127.0.0.1 -s {{AMBER_ROOT}}/data/camilladsp-statefile.yml
 Restart=always
 RestartSec=2
+# Real-time FIFO like the bridges (amber-bridge@.service): under 8 busy loops the run-queue wait of the main's threads was 63 us per
+# time slice as SCHED_OTHER (nice -10) and 0 us as FIFO 40; no underrun either way (docs/spikes/outputs-spike.md, section 12.2). The main
+# uses about 2 % of a core, and the kernel's RT throttle (950000/1000000 us) keeps a FIFO process from starving the system.
+CPUSchedulingPolicy=fifo
+CPUSchedulingPriority=40
 Nice=-10
 LimitRTPRIO=95
 LimitMEMLOCK=infinity

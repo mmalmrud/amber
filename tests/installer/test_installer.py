@@ -391,6 +391,16 @@ def test_camilladsp_unit_waits_for_config_and_restarts():
     assert " -w " in exec_line and "Restart=always" in text and "RestartSec=2" in text
 
 
+def test_main_and_bridge_units_run_realtime_fifo():
+    """Real-time FIFO 40 on both (systemd's CPUSchedulingPolicy; LimitRTPRIO alone sets nothing), within LimitRTPRIO."""
+    for unit in ("camilladsp.service", "amber-bridge@.service"):
+        lines = (REAL_REPO / "system/etc/systemd/system" / unit).read_text().splitlines()
+        assert "CPUSchedulingPolicy=fifo" in lines, unit
+        assert "CPUSchedulingPriority=40" in lines, unit
+        limit = int(next(l for l in lines if l.startswith("LimitRTPRIO=")).split("=")[1])
+        assert 40 <= limit <= 99, unit
+
+
 # ---- audio safety at start (camilladsp.service)
 def test_camilladsp_unit_starts_muted_at_startup_gain(env, capsys):
     text = (REAL_REPO / "system/etc/systemd/system/camilladsp.service").read_text()

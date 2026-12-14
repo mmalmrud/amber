@@ -505,3 +505,109 @@ measured (Balanced costs about 3.5 % of one core per bridge).
   section 9) + one chunk 1024 + resampler (about 100) + card 1549, against about 1200 direct: roughly 80 ms, the same as section 9.2's 78 ms
   (an estimate, not a new end-to-end measurement).
 - `outputs.remove_extra rear`: direct HDMI output again, both bridge units stopped, `active.yml` md5 `db7310ec1e4d0a52cc7c8f4202f819eb`.
+
+## 12. Real playback soak, main real-time priority, clock master, latency (Pi 5, 2026-12-13/14)
+
+Pi at `cab0e22`, bench: primary = the HDMI test output (no DAC8x), extra1 = the CODEC (`usb:08bb:2902@usb1/1-2`), bridges `alsa-sndrpihifiberry`
+(the primary's, to HDMI) and `usb-08bb-2902-usb1-1-2`. Source: MPD playing the NAS playlist (DLNA `ilmare`, 21 mp3 tracks, repeat on) through
+PipeWire, main volume -40 dB (the user's own setting; nothing louder). Sampler `tools/measure/bridge_soak.py` (CamillaDSP websocket of every
+instance every 5 s: processing load, buffer level, rate adjust, CPU %, scheduling class), underruns counted from `journalctl -u camilladsp -u
+'amber-bridge@*'` over the exact window, PipeWire from `pw-top` ERR (start/end) and the user journal. Every run was started after the chain had
+played for at least a minute. The user's settings (`settings.json` content, `active.yml` md5 `e8157452...`, volume -40, source spotify, display off)
+were restored afterwards; MPD playlist untouched.
+
+Correction to an older reading: CamillaDSP's "processing load" of 0.8-1.2 is a PERCENT of the chunk time (it matches the 1.3-2 % CPU), not 0.8-1.2 of the
+available time. The main is lightly loaded.
+
+### 12.1 Underruns during real playback
+
+| run | window | main CamillaDSP | primary (HDMI) bridge | CODEC bridge | PipeWire |
+|---|---|---|---|---|---|
+| A extras ON (extra1 mapped), music | 22:43:08 - 23:09:09 (26 min) | 0 | **14**, first 23:00:23, then every 30-60 s: 23:01:24, :02:14, :02:56, :03:31, :04:11, :04:54, :05:32, :06:06, :06:36, :07:02, :07:56, :08:22, :08:52 | 0 | 0 (ERR 0, no journal entries) |
+| B extras OFF (main plays HDMI directly), music | 23:09:52 - 23:35:53 (26 min) | 0 | - | - | 0 |
+| F extras ON, the four 5-min cases of 12.2 | 23:39 - 23:59 | 0 | 3 (all in the last 5 min, after 23:54, main already FIFO) | 0 | - |
+
+Run A before 23:00: bridges clean for 17 min. Then the primary bridge's resampler ratio walks away (rate adjust 0.9999 -> 0.9993 and stays
+there, level swinging 585-1631 frames around a 1024 target) and it underruns every 26-61 s, which is audible as a dropout on the MAINS. The
+manager's restart rule (`XRUN_RESTART` = 3 underruns in 60 s, `bridges.py`) did NOT restart it: no `restarting it` line in the backend journal
+(only the 23:09:44 stop when I removed the extra). By the code it should have fired where 3 underruns fell within 56 s (23:07:56, 08:22, 08:52), but that
+window is so tight that a poll every 5 s plus journalctl time can miss it, and the other gaps are wider. Not explained further: the rule is marginal
+for 26-61 s gaps (an "N in 5 min" rule would catch them). This is the third occurrence (the same bench produced
+27 on 2026-12-10 at about 19 min), always on the primary/HDMI bridge, never on the CODEC one, never with extras off. It starts 11-20 min after the
+bridges start. Not NTP (kernel clock frequency -3.8 ppm, `timesyncd` log empty), not PipeWire (ERR 0). CPU (mean over run A): main 2.0 %, primary
+bridge 3.4 %, CODEC bridge 3.0 % of one core; main load 1.15 % (max 1.96); buffer levels main 894-1155, CODEC bridge 649-1598.
+With the DAC8x as primary (I2S, not HDMI) this may not happen; not testable on the bench. Decision for the user: until the DAC8x exists, a bench
+with extras on and the HDMI test output as primary will drop out on the mains after about 17 minutes.
+
+### 12.2 Main CamillaDSP as SCHED_FIFO 40 (extras on, music, 5 min each; harness `chrt -f -a -p 40` on the live main, 8 busy `while :` loops at nice 0 on the 4 cores, `/proc/<pid>/task/*/schedstat` summed over all threads: field 1 = run ns, field 2 = run-queue wait ns, field 3 = number of time slices; per slice = wait delta / slices delta; harness `/tmp/ib/rt.sh` on the Pi, its logic is the one-line description here)
+
+| case | main underruns | CPU run time | run-queue wait total | per slice |
+|---|---|---|---|---|
+| SCHED_OTHER nice -10, idle | 0 | 5.96 s | 1.67 s | 35 us |
+| SCHED_OTHER nice -10, 8 busy loops | 0 | 6.21 s | 5.37 s | 63 us |
+| SCHED_FIFO 40, 8 busy loops | 0 | 6.64 s | 0.006 s | 0 us |
+| SCHED_FIFO 40, idle | 0 | 5.83 s | 0.005 s | 0 us |
+
+(23:39 - 23:59.) Real-time priority removes the scheduling wait completely, but the MAIN never underran in any of the four cases, even with 8 busy loops at nice -10 (the 3 underruns of row F are the primary BRIDGE's, after
+23:54, FIFO main did not prevent them: that is the run-A failure of 12.1), so this is
+margin against future load (backend, Chromium, an update or test run on the Pi) and not a fix for an observed underrun; the main never underran in
+A or B either. Cost: none measurable (the main uses 2 % of a core; the kernel RT throttle 950000/1000000 us bounds a runaway). Implemented:
+`camilladsp.service` gets `CPUSchedulingPolicy=fifo`, `CPUSchedulingPriority=40` (same as the bridges), test
+`test_main_and_bridge_units_run_realtime_fifo`. Deploying restarts camilladsp once (unit file changed).
+
+### 12.3 Primary as clock master, lighter resampler
+
+Tried on the Pi (maintenance windows with snd-aloop reloaded `timer_source=,hw:vc4hdmi0.0.0` for Loopback2, `/etc/modprobe.d` untouched,
+original parameters restored after each; the throwaway units on ports 1236/1237 and a temporary `/etc/alsa/conf.d/61-ib.conf`, removed):
+
+1. **Bridged primary as the clock master (the HANDOVER idea): deadlock.** Loopback2 timer-slaved to the HDMI card, the primary bridge reading leg 0
+   with no resampler and no rate adjust (hand-edited yml via a unit drop-in). 00:01 - 00:02: both bridges `PREPARED`, HDMI card never started,
+   the main blocked in its Loopback2 write (buffer level 0). The HDMI card only starts when the bridge writes to it, and the bridge only gets data when
+   the HDMI timer ticks. It would need the primary bridge to start its card with silence first (not what CamillaDSP does with a stdin capture). Not
+   pursued; back on the original options at 00:03 (about 2 min of silence, music resumed).
+2. **Primary written directly by the main in a `multi`, only the extras bridged** (`ib_multi` = `hdmi:CARD=vc4hdmi0,DEV=0` + `hw:Loopback2,1,0`, the
+   timer-slaved leg read by the CODEC bridge with the normal stdin + AsyncSinc Balanced; section 9.1's arrangement now that nothing uses the rate
+   shift; main FIFO 40, volume -40 dB as a Gain filter). 00:06:33 - 00:46:36 (40 min, music): clean for 11 min (started 00:06:33), then the MAIN underran 15 times
+   (00:17:58, 00:20:08, 00:21:28, 00:22:21, 00:23:07, 00:24:02, 00:24:46, 00:26:07, 00:39:28, 00:41:28, 00:42:27, 00:43:15, 00:44:07, 00:45:07, 00:45:57) and the CODEC bridge once (00:39:35); the CODEC
+   bridge's ratio swung to 1.0007 (level 22 at 00:18:34). Delays: HDMI 1180 frames, CODEC 2100. So the mains stay exact in principle but the whole
+   arrangement misbehaves from the same 11-20 min point as run A, which suggests (hypothesis, not measured: e.g. the HDMI audio clock, which derives from the display's pixel clock) the HDMI card/clock rather
+   than the resampler or the fabric. Not implementable on this evidence, and it would also need the installer to set
+   `timer_source` per primary card and reload snd-aloop whenever the primary changes, and the multi PCM to depend on the primary's device name.
+3. **Lighter resampler.** (`tools/measure/resampler_cpu.py`, one run of 6 x 40 s on 2026-12-14 shortly after the 12.3 case 2 run, real chain playing meanwhile.) CPU of one CamillaDSP stdin bridge with a paced stereo 44.1 kHz feed (percent of one core, includes about 0.7 % base):
+   AsyncSinc VeryFast 1.26, Fast 1.63, Balanced 2.40, Accurate 4.72, AsyncPoly Cubic 0.80, no resampler 0.69. Balanced costs about 1.7 % of a core per
+   bridge, Fast would save 0.8 %. Not worth a quality change, and the runaway in 12.1 is not a CPU problem. Kept at Balanced.
+
+Recommendation: keep the fabric as it is. Bit-exact mains while extras run needs the DAC8x to be tested as the primary (an I2S card has its own,
+steady clock; the HDMI bench card may be the reason for the 17 minute dropouts). Next steps once it is attached: repeat run A for 60 min with the
+DAC8x as primary; if the primary bridge is clean there, the extra latency (12.4) is the only price left. If an HDMI primary matters, a periodic
+restart of a bridge whose rate adjust leaves 0.999-1.001, or a restart rule on "N underruns in 5 min", would hide the symptom; neither is done.
+
+### 12.4 Latency and the mains-vs-extra offset
+
+Click method (`tools/measure/click_latency.py`: `arecord` on the UCA, a 4 ms 2 kHz burst through `pw-play`, onset in the recording, N repeats; only
+differences between configurations are meaningful because process start-up times are included) could NOT be run: with main volume -40, -30 and
+-24 dB (music and 0 dBFS bursts) the UCA recording is silent (peak 3 to 8 LSB of 32768, the same as with the player paused, noise std 1.7 LSB, no
+50 Hz hum), whereas the 2026-12-09 rig saw the sweep at -53 dBFS and a hum floor of -70 dBFS (tools/measure/RESULTS.md). The loop is open: the
+cable panel headphone out -> Behringer UCA LINE IN is not connected or the panel's headphone out is off. Please check that cable (3.5 mm from the
+panel's headphone jack into the UCA's LINE IN) and I can run the click measurement; louder levels were not tried (quiet rule).
+
+What the wiring allows even with the cable back: the click goes through the primary (HDMI -> panel -> headphone out) only. The offset to the CODEC
+would need its LINE OUT recorded as well; the UCA has one stereo input, so this needs a second capture (a second card) or a Y/mix cable (CODEC
+LINE OUT left -> input left, panel out right -> input right). That cable change was not made.
+
+ALSA delay readings (`/proc/asound/cardN/pcm0p/sub0/status`, frames at 44.1 kHz, mean of samples every 10 s):
+
+| topology | HDMI | CODEC | CODEC minus HDMI |
+|---|---|---|---|
+| extras on (deployed fabric), 00:57 - 00:59, music | 1733 | 2213 | 480 frames = 10.9 ms |
+| extras off (main to HDMI directly), music | 1797 | - | - |
+| 12.3 case 2 (multi, HDMI direct), 40 min | 1180 | 2100 | 920 frames = 20.9 ms |
+| section 9.2 / 11.4 (earlier, fabric) | 1528 / 1549 | 2196 / 2209 | 668 / 660 frames = 15 ms |
+
+So the card-level lag of the CODEC behind the primary was 11-15 ms in the deployed fabric (it varies by a few ms between starts: the card delay
+includes the bridge's buffer, 600-1600 frames) and the default `outputs.bridge_latency_ms` of 15 ms is at the upper end of that. It compensates
+only the card-level delay: the HDMI sink's own processing (panel/AVR) and the UCA's converter and USB latency are not in these numbers.
+Added latency of the fabric against direct playing (components, not an end-to-end measurement): Loopback2 playback delay 960-1740 (mean about 1350;
+the main's side) + the bridge's capture side (arecord period 512, the dsnoop, the pipe) about 500-1000 + one bridge chunk 1024 + resampler about
+100, so 2600-3900 frames = 59-88 ms (mid-points sum to about 3200 frames = 73 ms, the figure I claim), consistent with section 9.2's 78 ms. Open: the true end-to-end figures and the true mains-vs-extra
+offset need the click/second-capture measurement above.
