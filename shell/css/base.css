@@ -125,6 +125,6 @@ html[data-contrast=high] #app{text-shadow:none}
 html[data-contrast=high] #scan{display:none}
 
 /* DIM (display.power 'dim'): the black #dim layer scales every colour down, and very dark yellow-orange (#805500, 40 deg) then reads as olive green on the panel.
-   The dark tokens move towards red (26-34 deg) so they stay orange when darkened; --a barely (38 deg). tests/shell/test_shell_polish.py checks the hues. */
-body[data-power=dim]{--a:#FF9400;--d:#B86000;--b:#803800;--hair:#3D1A00}
-html[data-contrast=high] body[data-power=dim]{--b:#B85A00;--hair:#803800;--d:#E07800}
+   Every token moves towards red (24-31 deg) so it stays orange when darkened: --a also colours the borders of big buttons, focus and pressed outlines, and at 35 deg those read green (user report 2026-12-14). tests/shell/test_shell_polish.py checks the hues. */
+body[data-power=dim]{--a:#FF8200;--d:#B84C00;--b:#803800;--hair:#3D1A00}
+html[data-contrast=high] body[data-power=dim]{--b:#B85000;--hair:#803800;--d:#E06A00}
