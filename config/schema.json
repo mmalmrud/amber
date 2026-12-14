@@ -438,7 +438,7 @@
       ],
       "unit": "min",
       "label": "Standby after",
-      "note": "Soft standby: the screen is off and playback stops"
+      "note": "Screen off and outputs muted after this long without playback"
     },
     "services.camilla_host": {
       "type": "string",

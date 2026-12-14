@@ -31,7 +31,7 @@ from amber.backend.camilla import AUX1, AUX2, AUX3
 from amber.backend.idle import IdleConfig, IdleMachine
 from amber.backend.mpd import MpdError, empty_now
 from amber.backend.spotify import empty_spotify_now
-from amber.backend.queue import QueueError, QueueHub, SpotifyQueue
+from amber.backend.queue import QueueError, QueueHub, SpotifyQueue, make_queue
 from amber.backend.queue_feed import QueueFeeder, RateLimited
 from amber.backend.favourites import FavouritesStore
 from amber.backend.browse import BrowseError, BrowseHub, SpotifyProvider, play_uri
@@ -147,6 +147,7 @@ class Controller:
         self.youtube.on_home, self.youtube.on_stop, self.youtube.on_gone = self.app_home, self.youtube.stop, self._youtube_window_gone
         self.browse = BrowseHub({"spotify": SpotifyProvider(self.spotify_web, FavouritesStore()), "nas": self._nas_provider,
                                  "youtube": youtube_mod.YoutubeProvider(self.youtube)})
+        self._standby_cleared = False           # standby dropped the paused Spotify track/queue; ends when Soloist plays again
         self.spotify = spotify                  # SoloistClient (or None: no Spotify)
         if spotify is not None:
             spotify.on_now, spotify.on_volume = self._on_spotify, self._on_spotify_volume
@@ -379,6 +380,8 @@ class Controller:
         newer broadcast on the socket is recognisably older and the shell keeps the newer one."""
         self._queue_rev += 1
         rev = self._queue_rev
+        if source == "spotify" and self._standby_cleared:        # cleared by standby: Soloist's paused queue stays hidden
+            return {**make_queue("spotify", None, [], [], SpotifyQueue.capabilities), "rev": rev}
         return {**await self.queues.get(source), "rev": rev}
 
     async def _queue_cmd(self, cmd: str, a: dict) -> Any:
@@ -914,6 +917,7 @@ class Controller:
             if e in ("wake", "sleep", "dim", "undim"):
                 self.event(e)
             elif e == "standby":
+                await self._standby_clear()
                 self.save_state(now=True)
                 await self.apply_levels()
             elif e == "resume":
@@ -921,6 +925,35 @@ class Controller:
         if events:
             await self._apply_display()
             self.changed()
+
+    async def _standby_clear(self) -> None:
+        """Soft standby starts after a stretch without playback, which includes a paused track: stop it so player and panel agree,
+        clear NOW and the queue, so waking shows nothing playing. Best effort per source, never raises.
+        Spotify: Soloist has no stop and no clear-queue command, so it is paused (a no-op when already paused) and Amber's mirror
+        of its track, context and queue is dropped; Soloist keeps its own paused context/queue, hidden until something plays."""
+        src = self.now["source"]
+        try:
+            if src == "spotify":
+                sp = self.spotify
+                if sp is not None and sp.connected and not await self._other_device_active():
+                    await sp.send("pause")
+                self._standby_cleared = True
+                self.now = empty_spotify_now()
+                self.queue_changed("spotify")
+            elif src == "nas":
+                self._mpd_quiet_until = self.clock() + 3.0
+                await self.mpd.command("stop")
+                await self.mpd.call("clear")
+                self.now = empty_now("nas")
+                self.queue_changed("nas")
+            elif src == "youtube":
+                await self.youtube.stop()
+                self.now = empty_now("youtube")
+                self.queue_changed("youtube")
+            elif src == "bluetooth":
+                await self._bluetooth_transport("pause")      # AVRCP has no stop; the phone's track is the phone's
+        except Exception:
+            log.exception("standby: could not stop and clear %s", src)
 
     def _display_wanted(self) -> bool:
         """True = outputs powered. The HDMI signal only goes off when the screen is off and display.blank_mode is `off`."""
@@ -1592,6 +1625,10 @@ class Controller:
                 self.queue_changed("spotify")
                 await self._update_playing()
             return
+        if self._standby_cleared:
+            if not frag.get("playing"):
+                return                                   # Soloist's paused echo of the track standby cleared: stays hidden
+            self._standby_cleared = False
         if frag.get("uri") != self.now.get("uri") and self.now.get("source") == "spotify":
             self.queue_changed("spotify")                # the current track is part of the queue view
         ctx = frag.get("context_uri")
