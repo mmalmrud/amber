@@ -20,8 +20,8 @@ const btHint = s => { const c = btConnected(s); return c ? t('CONNECTED: {name}'
 // the whole gap and the position starts counting when the sound does. So a track change that starts from position 0 while playing keeps the
 // old title/cover/progress until the player reports progress (position >= PLAYED_S) or pauses, and until the new cover is loaded and converted
 // in the current cover style (at most coverMaxMs). Fallbacks if no progress report comes: Soloist's lag is not measured (no phone to cast
-// from during development), so Spotify uses a short guess, spotifyFallbackMs; other sources hold at most maxHoldMs.
-export const TIMING = { spotifyFallbackMs: 1500, maxHoldMs: 8000, coverMaxMs: 1500, playedS: 0.3 };
+// from during development), so Spotify uses a short guess, spotifyFallbackMs; other sources hold at most maxHoldMs (20 s, above the 15 s measured).
+export const TIMING = { spotifyFallbackMs: 1500, maxHoldMs: 20000, coverMaxMs: 1500, playedS: 0.3 };
 
 export function createNow(ctx) {
   const canvas = h('canvas', { width: 276, height: 276 });

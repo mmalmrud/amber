@@ -165,3 +165,14 @@ def test_volume_swipe_highlights_the_volume_box(open_now):
     assert st["box"] and not st["inner"], st
     pg.wait_for_timeout(100)
     assert not pg.evaluate("() => document.querySelector('.volbox').classList.contains('pressed')")
+
+
+def test_no_progress_hold_cap_is_above_the_measured_gap_and_applies(open_now):
+    pg = open_now("source=nas")
+    assert pg.evaluate("async () => (await import('/js/screens/now.js')).TIMING.maxHoldMs") >= 15000     # measured: sound up to ~15 s after the skip
+    pg.evaluate("async () => { (await import('/js/screens/now.js')).TIMING.maxHoldMs = 2500; }")
+    old = title(pg)
+    new_track(pg, "NO PROGRESS")
+    pg.wait_for_timeout(2000)
+    assert title(pg) == old
+    pg.wait_for_function("() => document.querySelector('.now .title').innerText.trim() === 'NO PROGRESS'", timeout=2500)
