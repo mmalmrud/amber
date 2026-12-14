@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
+from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from amber.backend import queue as Q
@@ -33,6 +34,11 @@ class Solo(SoloistClient):
     def __init__(self, **kw):
         super().__init__(clock=lambda: 1000.0, queue_debounce_s=0.02, **kw)
         self.cmds, self.connected = [], True
+
+    async def run(self):
+        """Controller.start() runs this. The real run() dials Soloist on 127.0.0.1:9090: on a machine with a live Soloist (the Pi)
+        its messages (is_active false, its own queue) leak into the test. A fake never connects; the tests feed it events."""
+        await asyncio.Event().wait()
 
     async def _send_raw(self, command, **args):
         self.cmds.append((command, args))
@@ -198,6 +204,34 @@ async def test_queue_message_is_broadcast_on_change(env):
     finally:
         await client.close()
         ctrl.spotify = None
+
+
+async def test_fake_soloist_never_dials_a_real_one(env):
+    """Regression: the broadcast test failed on the Pi only, because Controller.start() ran SoloistClient.run() against the live
+    Soloist on :9090 (it reported is_active false -> "PLAYING ON ANOTHER DEVICE", empty queue). Any listener on the port stands in for it."""
+    hits = []
+
+    async def handler(request):
+        hits.append(1)
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        await ws.send_json({"type": "queue_changed", "is_active": False, "previous": [], "upcoming": []})
+        await asyncio.sleep(0.3)
+        return ws
+    app = web.Application()
+    app.router.add_get("/", handler)
+    srv = TestServer(app)
+    await srv.start_server()
+    solo = Solo(port=srv.port)
+    ctrl = Controller(MockCamilla(), MockMpd(), throttle_s=0.01, state_delay_s=0.01, version="t", spotify=solo, spotify_web=Web())
+    try:
+        await ctrl.start()
+        await asyncio.sleep(0.2)
+        assert hits == [] and solo.active is None
+    finally:
+        await ctrl.stop()
+        ctrl.spotify = None
+        await srv.close()
 
 
 # ------------------------------------------------------------------ S5 review fixes
