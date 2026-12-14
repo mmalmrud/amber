@@ -254,3 +254,31 @@ async def test_transfer_hook_quiets_and_pins_soloist(ctrl):
     await ctrl._on_spotify_transfer("before")
     await ctrl._on_spotify_transfer("after")
     assert len(quiets) == 2 and ctrl.spotify.sent == [("set_volume", {"volume": 100})]
+
+
+# ---- impl-queue: PLAY FROM HERE plays what the list shows (REVERSE), also without the Web API
+async def test_from_here_reversed_plays_the_track_then_queues_the_following_in_shown_order(ctrl):
+    following = [TRACKS[3], TRACKS[2], TRACKS[1], TRACKS[0]]
+    r = await play(ctrl, path="spotify:playlist:pl1", action="from_here", from_item_id=TRACKS[4], index=4, following=following, order="reverse")
+    assert r == {"action": "from_here", "mode": "order", "queued": 4}
+    await drained(ctrl)
+    calls = ctrl.spotify_web.calls
+    assert calls[0] == ("play", "Amber", {"shuffle": False, "uris": [TRACKS[4]]})       # the track alone, not the context (that is not reversible)
+    assert [c[2] for c in calls[1:]] == following
+
+
+async def test_from_here_without_web_api_plays_the_track_and_queues_what_follows_not_the_context_start(ctrl):
+    ctrl.spotify_web.signed_in = False
+    r = await play(ctrl, path="spotify:playlist:pl1", action="from_here", from_item_id=TRACKS[4], index=4, following=[TRACKS[5], TRACKS[6]])
+    assert r["mode"] == "order"
+    await drained(ctrl)
+    assert ctrl.spotify.sent == [("play", {"uri": TRACKS[4]}), ("set_shuffle", {"enabled": False}),
+                                 ("add_to_queue", {"uri": TRACKS[5]}), ("add_to_queue", {"uri": TRACKS[6]})]
+
+
+async def test_from_here_following_is_validated_and_capped(ctrl):
+    r = await play(ctrl, path="spotify:playlist:pl1", action="from_here", from_item_id=TRACKS[1], index=1, order="reverse",
+                   following=["x", 5, "spotify:album:a", *TRACKS[2:80]])
+    assert r["queued"] == 50
+    await drained(ctrl)
+    assert [c[2] for c in ctrl.spotify_web.calls[1:]] == TRACKS[2:52]

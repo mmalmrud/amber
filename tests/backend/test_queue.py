@@ -91,21 +91,21 @@ async def test_origins_and_groups(ctrl):
     ctrl.spotify.queue = {"previous": [], "upcoming": [entry(1, "queue"), entry(2, "queue"), entry(3), entry(4, "autoplay")]}
     q = await ctrl.handle_cmd(None, "queue.get", {"source": "spotify"})
     assert [i["origin"] for i in q["upcoming"]] == ["queue", "queue", "context", "autoplay"]
-    assert [i["jumpable"] for i in q["upcoming"]] == [False, False, True, False]      # only context items can be jumped to
+    assert [i["jumpable"] for i in q["upcoming"]] == [True, True, True, True]      # every upcoming entry can be jumped to (skip_next), user-queued ones too
     assert q["current"]["name"] == "Now Song" and q["context"] == {"uri": ALBUM, "name": "The LP"}
     assert q["source"] == "spotify"
 
 
-async def test_web_api_fallback_when_soloist_queue_is_empty(ctrl):
+async def test_soloist_is_the_only_queue_the_web_api_is_not_consulted(ctrl):
     ctrl.spotify_web.api = {"current": None, "items": [{"uri": "spotify:track:w1", "id": "w1", "type": "track", "name": "Web One",
                                                        "subtitle": "A", "image": None, "duration_ms": 1000}]}
     q = await ctrl.handle_cmd(None, "queue.get", {})            # source defaults to now.source ("nas" here)
     assert q["source"] == "nas"
     q = await ctrl.handle_cmd(None, "queue.get", {"source": "spotify"})
-    assert [i["name"] for i in q["upcoming"]] == ["Web One"] and q["upcoming"][0]["origin"] == "context" and not q["upcoming"][0]["jumpable"]
-    ctrl.spotify_web.fail = SpotifyApiError("x", 500)
+    assert q["upcoming"] == []                                   # Soloist's queue is empty: so is the view, never the Web API's list
+    ctrl.spotify.queue = {"previous": [], "upcoming": [entry(1, "queue"), entry(2)]}
     q = await ctrl.handle_cmd(None, "queue.get", {"source": "spotify"})
-    assert q["upcoming"] == []                                   # the failure is swallowed: an empty queue, not an error
+    assert [i["name"] for i in q["upcoming"]] == ["Song 1", "Song 2"]
 
 
 async def test_unsupported_actions_say_so(ctrl):
@@ -119,26 +119,35 @@ async def test_unsupported_actions_say_so(ctrl):
         await ctrl.handle_cmd(None, "queue.move", {"source": "spotify", "from": "a", "to": 1})
 
 
-async def test_jump_plays_context_at_the_track(ctrl):
+async def test_jump_skips_ahead_n_plus_one_times_for_any_entry(ctrl, monkeypatch):
+    monkeypatch.setattr("amber.backend.spotify.SKIP_GAP_S", 0)
     ctrl.spotify.queue = {"previous": [], "upcoming": [entry(1, "queue"), entry(2), entry(3)]}
+    q = await ctrl.handle_cmd(None, "queue.get", {"source": "spotify"})
+    assert all(i["jumpable"] for i in q["upcoming"])             # user-queued ones too
     await ctrl.handle_cmd(None, "queue.jump", {"source": "spotify", "index": 2})
-    assert ctrl.spotify_web.calls == [("play", "Amber", {"shuffle": None, "context_uri": ALBUM,
-                                                        "offset": {"uri": "spotify:track:t3"}, "fallback_offset": None})]
+    assert ctrl.spotify.cmds.count(("skip_next", {})) == 3 and ctrl.spotify_web.calls == []      # Soloist only, no Web API
     assert ctrl.now["source"] == "spotify"
+    ctrl.spotify.cmds.clear()
     await ctrl.handle_cmd(None, "queue.jump", {"source": "spotify", "id": "u2"})
-    assert ctrl.spotify_web.calls[-1][2]["offset"] == {"uri": "spotify:track:t2"}
-    with pytest.raises(CommandError, match="JUMP only works"):                          # user-queued: hidden in the UI, refused here
-        await ctrl.handle_cmd(None, "queue.jump", {"source": "spotify", "index": 0})
+    assert ctrl.spotify.cmds == [("skip_next", {})] * 2          # u2 is upcoming index 1: two skips
+
+
+async def test_jump_by_id_and_index_edge_cases(ctrl, monkeypatch):
+    monkeypatch.setattr("amber.backend.spotify.SKIP_GAP_S", 0)
+    ctrl.spotify.queue = {"previous": [], "upcoming": [entry(1, "queue"), entry(2), entry(3)]}
+    await ctrl.handle_cmd(None, "queue.jump", {"source": "spotify", "index": 0})
+    assert ctrl.spotify.cmds == [("skip_next", {})]
     with pytest.raises(CommandError, match="no longer"):
         await ctrl.handle_cmd(None, "queue.jump", {"source": "spotify", "index": 9})
 
 
-async def test_jump_without_web_api_does_not_restart_the_context(ctrl):
+async def test_jump_needs_soloist_connected(ctrl):
     ctrl.spotify.queue = {"previous": [], "upcoming": [entry(1)]}
-    ctrl.spotify_web.signed_in = False
-    with pytest.raises(CommandError, match="SIGN-IN"):
+    async def down(command, **args):
+        return False
+    ctrl.spotify._send_raw = down
+    with pytest.raises(CommandError, match="not connected"):
         await ctrl.handle_cmd(None, "queue.jump", {"source": "spotify", "index": 0})
-    assert ctrl.spotify.cmds == []                              # no Soloist `play` fallback
 
 
 async def test_nas_queue_is_mpds_and_sources_without_a_queue(ctrl):

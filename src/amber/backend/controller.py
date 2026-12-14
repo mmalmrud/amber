@@ -61,6 +61,7 @@ PLAY_ACTIONS = ("now", "next", "queue", "from_here")
 CONTEXT_PLAYED_CAP = 500        # contexts remembered in state.json (uri -> last played)
 QUEUE_CAP = 50                  # "add album/playlist to queue" adds at most this many tracks (one Soloist command each)
 RECENT_QUERIES = 8
+SPOTIFY_TRACK = re.compile(r"^spotify:track:[A-Za-z0-9]{1,64}$")
 SPOTIFY_CONTEXT = re.compile(r"^spotify:(album|playlist):[A-Za-z0-9]{1,64}$")
 SPOTIFY_TRANSPORT = {"play": "play", "pause": "pause", "next": "skip_next", "prev": "skip_prev"}
 BT_ADDR = re.compile(r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
@@ -390,9 +391,15 @@ class Controller:
         self.queue_changed(source)
         return None
 
-    async def _queue_jump(self, context_uri: str, track_uri: str) -> None:
-        """JUMP HERE: play the current context from `track_uri` (Web API only: the Soloist fallback would restart the context)."""
-        await self._play_uri(context_uri, shuffle=None, action="jump", offset={"uri": track_uri}, soloist_fallback=False)
+    async def _queue_jump(self, skips: int) -> None:
+        """JUMP HERE: Soloist has no "play entry N", so skip `skips` tracks ahead (entry index + 1). The Web API is not involved."""
+        self._need_soloist()
+        if not self._spotify_here():
+            raise CommandError("SPOTIFY IS PLAYING ON ANOTHER DEVICE: PLAY SOMETHING HERE FIRST")
+        self.queue_feed.cancel()                  # a jump supersedes tracks still waiting to be added
+        await self._select_source("spotify")
+        if not await self.spotify.skip_next_n(skips):
+            raise CommandError("Spotify (Soloist) is not connected")
 
     def _spawn(self, coro) -> None:
         t = asyncio.get_running_loop().create_task(coro)
@@ -2001,13 +2008,9 @@ class Controller:
             return out
         feed = self.queue_feed
         if len(uris) == 1 and not feed.busy:         # one track: a single call, so errors and needs_reauth go in the reply
-            if not feed.mark(uri):
-                out["duplicate"] = True              # a repeated tap
-                return out
-            try:
+            try:                                     # no repeated-tap guard: the same track may be queued as often as wanted
                 _, reauth = await self._queue_one(uris[0], True)
             except BaseException as e:
-                feed.unmark(uri)                     # a failed add may be tapped again at once
                 if isinstance(e, RateLimited):
                     raise CommandError("SPOTIFY IS BUSY: TRY AGAIN IN A MOMENT") from e
                 raise
@@ -2015,7 +2018,8 @@ class Controller:
                 out["needs_reauth"] = True
             return out
         # several tracks (or behind a running add): reply now, the feeder adds them in order and reports with notices
-        if not feed.submit(uris, uri):
+        single = uri.startswith(("spotify:track:", "spotify:episode:"))
+        if not feed.submit(uris, None if single else uri):
             out["duplicate"] = True                  # a repeated tap on the same album/playlist: nothing added twice
         return out
 
@@ -2027,11 +2031,19 @@ class Controller:
         if use_web:
             done, reauth = await self._web_player("queue", lambda w, d: w.queue(d, uri), keep_429=True)
             if done:
+                await self._refresh_queue()
                 return True, reauth
         sp = self.spotify
         if sp is None or not await sp.send("add_to_queue", uri=uri):
             raise CommandError("Spotify (Soloist) is not connected")
+        await self._refresh_queue()
         return False, reauth
+
+    async def _refresh_queue(self) -> None:
+        """A track was added: ask Soloist for its queue again (debounced), so the QUEUE screen shows what Soloist will play."""
+        fn = getattr(self.spotify, "request_queue", None)
+        if fn is not None:
+            await fn()
 
     def _spawn_task(self, coro) -> asyncio.Task:
         t = asyncio.get_running_loop().create_task(coro)
@@ -2100,8 +2112,30 @@ class Controller:
         if not isinstance(ctx, str) or not SPOTIFY_CONTEXT.match(ctx):
             r = await self._play_uri(track, shuffle=None, action="from_here", mode="alone")
             return r
-        return await self._play_uri(ctx, shuffle=False, action="from_here", mode="context", offset={"uri": track},
-                                    fallback_offset={"position": index} if index is not None else None)
+        following = self._following_uris(a.get("following"))
+        if following and a.get("order") == "reverse":
+            return await self._play_then_queue(track, following, mode="order")       # the shell shows the list reversed: play what it shows
+        if not following:
+            return await self._play_uri(ctx, shuffle=False, action="from_here", mode="context", offset={"uri": track},
+                                        fallback_offset={"position": index} if index is not None else None)
+        try:
+            return await self._play_uri(ctx, shuffle=False, action="from_here", mode="context", offset={"uri": track},
+                                        fallback_offset={"position": index} if index is not None else None, soloist_fallback=False)
+        except CommandError:                      # no Web API: Soloist cannot start a context at a track, so the track + the ones after it
+            return await self._play_then_queue(track, following, mode="order")
+
+    @staticmethod
+    def _following_uris(raw: Any) -> list[str]:
+        """The tracks shown after the chosen one (the shell sends them in its display order): spotify tracks only, at most QUEUE_CAP."""
+        if not isinstance(raw, list):
+            return []
+        return [u for u in raw if isinstance(u, str) and SPOTIFY_TRACK.match(u)][:QUEUE_CAP]
+
+    async def _play_then_queue(self, track: str, following: list[str], *, mode: str) -> dict:
+        """Play `track` alone, then queue `following` behind it in the given order (the list as shown, e.g. reversed)."""
+        r = await self._play_uri(track, shuffle=False, action="from_here", mode=mode)
+        self.queue_feed.submit(following, None)
+        return {**r, "queued": len(following)}
 
     async def _spotify_account_cmd(self, cmd: str, a: dict) -> Any:
         web = self.spotify_web

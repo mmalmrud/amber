@@ -67,11 +67,13 @@ class QueueFeeder:
     def unmark(self, key: str) -> None:
         self._recent.pop(key, None)
 
-    def submit(self, uris: list[str], key: str, use_web: bool = True) -> bool:
-        """Queue `uris` behind whatever is pending. False: a repeated tap on `key`, nothing added."""
-        if self.duplicate(key):
-            return False
-        self._recent[key] = self._clock()
+    def submit(self, uris: list[str], key: str | None, use_web: bool = True) -> bool:
+        """Queue `uris` behind whatever is pending. False: a repeated tap on `key`, nothing added. `key` None: no repeated-tap guard
+        (a single track: the same one may be queued several times)."""
+        if key is not None:
+            if self.duplicate(key):
+                return False
+            self._recent[key] = self._clock()
         self.pending.extend(uris)
         self.total += len(uris)
         if self.task is None:

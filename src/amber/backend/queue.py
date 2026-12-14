@@ -11,9 +11,10 @@ Item = the browse Item shape (id, uri, type "track", name, subtitle, image, dura
        the current item has index None) and "jumpable": whether JUMP HERE works for this very item.
 
 Spotify: Spotify's own Connect queue (shared with phones). Soloist's `queue_changed` events ({previous, upcoming} entries
-{uid, source, item}) are kept by SoloistClient; when they are empty the Web API `GET /me/player/queue` is used. Spotify only
-supports ADDING to the queue (browse.play next/queue), so remove/move/clear raise "not supported for Spotify"; jump works only for
-items of the current album/playlist context (Web API play with context_uri + offset {uri}), never for user-queued ones.
+{uid, source, item}) are kept by SoloistClient and are the one truth: Amber keeps no queue of its own and does not read the Web API
+queue (a second answer that can disagree). Soloist can only ADD to the queue (browse.play next/queue), so remove/move/clear raise
+"not supported for Spotify". It has no "play entry N" either (probed on the Pi 2026-12-14: unknown command for skip_to, jump, ...),
+so jump to upcoming entry N = N+1 `skip_next` commands (works for user-queued and context entries alike).
 NAS: MPD's queue (nas_queue.py), full editing; its payload also carries `modes` {random, repeat: off|all|one} (queue.shuffle / queue.repeat).
 """
 from __future__ import annotations
@@ -83,7 +84,7 @@ def make_entry(entry: Any, index: int, *, context_ok: bool) -> dict | None:
     return {"id": (entry.get("uid") if isinstance(entry, dict) else None) or f"{uri}#{index}", "uri": uri, "type": "track",
             "name": p.get("title", ""), "subtitle": " · ".join(x for x in (artist, album) if x), "image": _image(item) or p.get("cover_url"),
             "duration_ms": int(p["duration"] * 1000) if p.get("duration") else None, "browsable": False, "playable": True,
-            "origin": origin, "index": index, "jumpable": context_ok and origin == "context"}
+            "origin": origin, "index": index, "jumpable": context_ok}
 
 
 def current_item(now: dict | None) -> dict | None:
@@ -96,12 +97,12 @@ def current_item(now: dict | None) -> dict | None:
 
 
 class SpotifyQueue:
-    """Spotify's Connect queue. `soloist` is the SoloistClient (queue/context_name/now), `web` a SpotifyWeb (fallback + sign-in),
-    `jump_fn(context_uri, track_uri)` starts a context at a track."""
+    """Spotify's Connect queue = Soloist's. `soloist` is the SoloistClient (queue/context_name/now), `web` is unused (kept for the
+    constructor signature), `jump_fn(n)` skips n tracks ahead (the controller wraps SoloistClient.skip_next_n)."""
     name = "SPOTIFY"
     capabilities = {"remove": False, "move": False, "clear": False, "jump": True, "add": True}
 
-    def __init__(self, soloist: Any, web: Any, jump_fn: Callable[[str, str], Awaitable[None]]):
+    def __init__(self, soloist: Any, web: Any, jump_fn: Callable[[int], Awaitable[None]]):
         self.soloist, self.web, self.jump_fn = soloist, web, jump_fn
 
     def _now(self) -> dict:
@@ -116,8 +117,7 @@ class SpotifyQueue:
             return make_queue("spotify", None, [], [], self.capabilities, note="PLAYING ON ANOTHER DEVICE")
         now = self._now()
         raw = getattr(self.soloist, "queue", None) or {}
-        ctx_uri = now.get("context_uri")
-        ctx_ok = bool(ctx_uri and CONTEXT_URI.match(ctx_uri))
+        ctx_ok = True                                        # every upcoming entry can be jumped to (skip_next), whatever its origin
         previous = [e for e in (make_entry(x, i, context_ok=ctx_ok) for i, x in enumerate(raw.get("previous") or [])) if e]
         previous.reverse()                                   # Soloist lists the nearest track first (fixture): show chronologically
         for i, e in enumerate(previous):
@@ -131,18 +131,7 @@ class SpotifyQueue:
             for i, e in enumerate(upcoming):
                 e["index"] = i
         current = current_item(now)
-        note = None
-        if not upcoming and self.web is not None and getattr(self.web, "signed_in", False):
-            try:
-                d = await self.web.queue_get()
-            except Exception as e:                           # SpotifyApiError and friends: the Soloist view (empty) stays
-                log.info("queue: Web API fallback failed: %s", e)
-            else:
-                upcoming = [{**c, "id": f"{c['uri']}#{i}", "type": "track", "browsable": False, "playable": True, "origin": "context",
-                             "index": i, "jumpable": False} for i, c in enumerate(d["items"])]
-                current = current or (current_item({"uri": d["current"]["uri"], "title": d["current"]["name"]}) if d.get("current") else None)
-                note = "web"
-        return make_queue("spotify", current, previous, upcoming, self.capabilities, context=self._context(), note=note)
+        return make_queue("spotify", current, previous, upcoming, self.capabilities, context=self._context())
 
     def _find(self, queue: dict, index: int | None, id: str | None) -> dict:
         for it in queue["upcoming"]:
@@ -153,10 +142,7 @@ class SpotifyQueue:
     async def jump(self, index: int | None = None, id: str | None = None) -> None:
         q = await self.get()
         it = self._find(q, index, id)
-        ctx = (q.get("context") or {}).get("uri")
-        if it["origin"] != "context" or not it["jumpable"] or not ctx:
-            raise QueueError("JUMP only works for tracks of the playing album or playlist")
-        await self.jump_fn(ctx, it["uri"])
+        await self.jump_fn(it["index"] + 1)
 
     async def remove(self, index: int | None = None, id: str | None = None) -> None:
         raise QueueError("not supported for Spotify")

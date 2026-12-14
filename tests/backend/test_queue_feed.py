@@ -91,10 +91,17 @@ async def test_play_now_cancels_the_pending_tracks(ctrl):
 
 
 async def test_a_queue_jump_cancels_the_pending_tracks(ctrl):
-    """queue.jump on Spotify plays a context from a track (_queue_jump -> _play_uri); Spotify has no other queue edit."""
+    """queue.jump on Spotify skips ahead through Soloist (_queue_jump); Spotify has no other queue edit."""
+    skipped = []
+
+    async def skip_next_n(n):
+        skipped.append(n)
+        return True
+    ctrl.spotify.skip_next_n = skip_next_n
     await play(ctrl, uri="spotify:playlist:big", action="queue")
     await asyncio.sleep(0)
-    await ctrl._queue_jump("spotify:album:al1", TRACKS[1])
+    await ctrl._queue_jump(2)
+    assert skipped == [2]
     assert not ctrl.queue_feed.busy and not ctrl.queue_feed.pending
     n = len([c for c in ctrl.spotify_web.calls if c[0] == "queue"])
     await asyncio.sleep(0.02)
@@ -108,8 +115,24 @@ async def test_a_different_add_waits_behind_the_running_one(ctrl):
     assert [c[2] for c in ctrl.spotify_web.calls] == [*TRACKS[:3], TRACKS[79]]
 
 
-async def test_a_repeated_tap_on_a_single_track_does_not_double_queue(ctrl):
+async def test_the_same_single_track_can_be_queued_several_times(ctrl):
+    asked = []
+
+    async def request_queue(now=False):
+        asked.append(now)
+    ctrl.spotify.request_queue = request_queue
     r1 = await play(ctrl, uri="spotify:track:t5", action="queue")
     r2 = await play(ctrl, uri="spotify:track:t5", action="queue")
-    assert "duplicate" not in r1 and r2["duplicate"] is True
-    assert [c[2] for c in ctrl.spotify_web.calls] == ["spotify:track:t5"]
+    r3 = await play(ctrl, uri="spotify:track:t5", action="queue")
+    assert all("duplicate" not in r for r in (r1, r2, r3))
+    assert [c[2] for c in ctrl.spotify_web.calls] == ["spotify:track:t5"] * 3
+    assert len(asked) == 3                # Soloist's queue is re-read after each add: that is the one truth
+
+
+async def test_single_tracks_behind_a_running_album_add_are_not_dropped_as_duplicates(ctrl):
+    await play(ctrl, uri="spotify:album:al1", action="queue")
+    r1 = await play(ctrl, uri="spotify:track:t5", action="queue")
+    r2 = await play(ctrl, uri="spotify:track:t5", action="queue")
+    assert "duplicate" not in r1 and "duplicate" not in r2
+    await drained(ctrl)
+    assert [c[2] for c in ctrl.spotify_web.calls].count("spotify:track:t5") == 2
