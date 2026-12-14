@@ -1961,15 +1961,28 @@ class Controller:
         self.queue_changed("nas")
         return r
 
+    BROWSE_ANSWER_S = 6.0       # the shell gives up on a command after 8 s: answer (with a plain refusal) before that, leaving room for the round trip
+
     async def _browse_cmd(self, cmd: str, a: dict) -> Any:
         try:
             if cmd == "browse.open":
-                return await self.browse.open(a["path"], a.get("offset") or 0)
+                path = str(a["path"])
+                src = path.split(":", 1)[0]
+                try:
+                    return await asyncio.wait_for(self.browse.open(a["path"], a.get("offset") or 0), self.BROWSE_ANSWER_S)
+                except asyncio.TimeoutError:
+                    if src in ("spotify", "nas", "youtube"):
+                        raise CommandError("{source} DID NOT ANSWER", source=src.upper()) from None
+                    raise CommandError("AMBER DID NOT ANSWER IN TIME") from None
             if cmd == "browse.search":
                 types = a.get("types")
                 if isinstance(types, str):
                     types = [t for t in types.split(",") if t]
-                return await self.browse.search(a.get("q") or "", a.get("source") or "spotify", types, a.get("offset") or 0)
+                src = a.get("source") or "spotify"
+                try:
+                    return await asyncio.wait_for(self.browse.search(a.get("q") or "", src, types, a.get("offset") or 0), self.BROWSE_ANSWER_S)
+                except asyncio.TimeoutError:
+                    raise CommandError("{source} DID NOT ANSWER", source=str(src).upper()) from None
             if cmd == "browse.recent_queries":
                 return self._recent_queries(a)
             if cmd == "browse.favourite":      # {uri, on?: bool (omitted: toggle), name?, subtitle?, image?} -> {favourite, count}

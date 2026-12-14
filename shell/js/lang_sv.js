@@ -447,5 +447,13 @@ export const SV = {
   'JUMP STOPPED HALFWAY: SPOTIFY LOST CONTACT': 'HOPPET AVBRÖTS: SPOTIFY TAPPADE KONTAKTEN',
   // impl-standby
   'Screen off and outputs muted after this long without playback': 'Skärmen släcks och utgångarna tystas efter så här lång tid utan uppspelning',
+  // impl-timeout
+  'SPOTIFY DID NOT ANSWER': 'SPOTIFY SVARADE INTE',
+  'NAS DID NOT ANSWER': 'NAS SVARADE INTE',
+  'YOUTUBE DID NOT ANSWER': 'YOUTUBE SVARADE INTE',
+  'NETWORK DID NOT ANSWER': 'NÄTVERKET SVARADE INTE',
+  'BLUETOOTH DID NOT ANSWER': 'BLUETOOTH SVARADE INTE',
+  '{source} DID NOT ANSWER': '{source} SVARADE INTE',
+  'AMBER DID NOT ANSWER IN TIME': 'AMBER SVARADE INTE I TID',
 };
 

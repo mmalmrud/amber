@@ -1,5 +1,6 @@
 // In-page fake backend (?mock=1) speaking the same protocol. Dev keys: h headphones, n next track,
 // d dim, o off, w on.
+import { timeoutKey } from './link.js';
 const TRACKS = [
   { title: 'Blue in Green', artist: 'Miles Davis', album: 'Kind of Blue · Columbia Records · New York · Recorded 1959', duration: 337, seed: 1 },
   { title: 'A Very Long Track Title That Needs To Scroll Across The Screen To Be Read', artist: 'The Artist With A Long Name And Several Guest Collaborators', album: 'An Equally Long Album Title For Testing', duration: 241, seed: 2 },
@@ -385,7 +386,7 @@ export function createMock(store) {
     return { source: 'spotify', current: cur, previous: [], upcoming: up, capabilities: CAPS.spotify, context: { uri: q.contextUri, name: q.contextName } };
   }
   const pushQueue = src => store.setQueue(queuePayload(src));
-  const dev = { usbCalls: [], seekCalls: [], volCalls: [], favs: favLoad(), favCalls: [], netCalls: [], unavailable: [], plays: [], searches: [], recent: [], fail: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [], rcCalls: [], wakes: 0, sleepCalls: [] };
+  const dev = { usbCalls: [], seekCalls: [], volCalls: [], favs: favLoad(), favCalls: [], netCalls: [], unavailable: [], plays: [], searches: [], recent: [], fail: null, timeout: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [], rcCalls: [], wakes: 0, sleepCalls: [] };
   let btTimer = 0;
   const NETS = { 'Mock Home': [82, 'WPA2', 'mockpassword'], 'Neighbour': [45, 'WPA2', 'neighbourpw'], 'Cafe Guest': [30, '', ''], 'Far Away': [12, 'WPA1 WPA2', 'farawaypw'] };
   const netIp = { wifi: { method: 'dhcp', ip: '192.168.1.50', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] }, ethernet: { method: 'dhcp', ip: '192.168.1.60', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] } };
@@ -867,6 +868,7 @@ export function createMock(store) {
     },
     cmd(name, args = {}) {
       const f = handlers[name]; if (!f) return Promise.reject(new Error('unknown cmd ' + name));
+      if (dev.timeout && (dev.timeout === true || dev.timeout === name)) { const key = timeoutKey(name, args); return Promise.reject(Object.assign(new Error(key), { key, params: {}, timedOut: true })); }   // dev.timeout: a command that gets no answer (as link.js reports it)
       try { return Promise.resolve(f(args)); } catch (e) { return Promise.reject(e); }
     },
   };
