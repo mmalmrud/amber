@@ -653,3 +653,14 @@ async def test_cover_and_state_never_carry_passwords_over_websocket(env, net):
         await ws.close()
     finally:
         await client.close()
+
+
+# ---- impl-queue: the same track may be queued several times on NAS too
+async def test_nas_can_queue_the_same_track_twice(ctrl):
+    await add_smb(ctrl)
+    uri = "nas:file:fileserver:Miles%20Davis/Sketches%20of%20Spain/01%20Concierto.flac"
+    await ctrl.handle_cmd(None, "browse.play", {"uri": uri, "action": "now"})
+    await ctrl.handle_cmd(None, "browse.play", {"uri": uri, "action": "queue"})
+    await ctrl.handle_cmd(None, "browse.play", {"uri": uri, "action": "queue"})
+    q = await ctrl.handle_cmd(None, "queue.get", {"source": "nas"})
+    assert [i["name"] for i in q["upcoming"]] == ["Concierto de Aranjuez"] * 2

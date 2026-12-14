@@ -98,11 +98,11 @@ def current_item(now: dict | None) -> dict | None:
 
 class SpotifyQueue:
     """Spotify's Connect queue = Soloist's. `soloist` is the SoloistClient (queue/context_name/now), `web` is unused (kept for the
-    constructor signature), `jump_fn(n)` skips n tracks ahead (the controller wraps SoloistClient.skip_next_n)."""
+    constructor signature), `jump_fn(n, uri)` skips n tracks ahead (the controller wraps SoloistClient.skip_next_n)."""
     name = "SPOTIFY"
     capabilities = {"remove": False, "move": False, "clear": False, "jump": True, "add": True}
 
-    def __init__(self, soloist: Any, web: Any, jump_fn: Callable[[int], Awaitable[None]]):
+    def __init__(self, soloist: Any, web: Any, jump_fn: Callable[[int, str | None], Awaitable[None]]):
         self.soloist, self.web, self.jump_fn = soloist, web, jump_fn
 
     def _now(self) -> dict:
@@ -142,7 +142,7 @@ class SpotifyQueue:
     async def jump(self, index: int | None = None, id: str | None = None) -> None:
         q = await self.get()
         it = self._find(q, index, id)
-        await self.jump_fn(it["index"] + 1)
+        await self.jump_fn(it["index"] + 1, it["uri"])
 
     async def remove(self, index: int | None = None, id: str | None = None) -> None:
         raise QueueError("not supported for Spotify")

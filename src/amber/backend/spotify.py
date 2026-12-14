@@ -282,15 +282,17 @@ class SoloistClient:
             self._quiet()                               # Soloist answers with volume_changed: not a user slider move
         return await self._send_raw(command, **args)
 
-    async def skip_next_n(self, n: int, gap_s: float | None = None) -> bool:
+    async def skip_next_n(self, n: int, gap_s: float | None = None) -> int:
         """Soloist has no "play queue entry N" command: skip_next n times (Soloist's own queue order: user-queued tracks first, then
-        the context), `gap_s` apart. False when Soloist is not connected or a send failed (some skips may already have happened)."""
+        the context), `gap_s` apart. Returns how many were sent (less than n: Soloist went away part way, the queue has moved)."""
+        sent = 0
         for i in range(n):
             if i:
                 await asyncio.sleep(SKIP_GAP_S if gap_s is None else gap_s)
             if not await self._send_raw("skip_next"):
-                return False
-        return True
+                break
+            sent += 1
+        return sent
 
     async def _send_raw(self, command: str, **args) -> bool:
         ws = self._ws

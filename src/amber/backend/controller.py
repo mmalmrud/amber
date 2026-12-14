@@ -156,6 +156,7 @@ class Controller:
         self._queue_handle: asyncio.TimerHandle | None = None
         self._queue_sources: set[str] = set()
         self.queue_delay_s = 0.15
+        self.jump_wait_s = 3.0                    # JUMP HERE: how long the output stays ducked waiting for the target track to start
         self._yt_sig: tuple | None = None
         self._queue_rev = 0                       # stamped on every queue payload when its computation starts (the shell drops older ones)
         self._display_fails, self._display_retry_at = 0, 0.0      # failed sway calls in a row / earliest next try (backoff 1, 2, 4 ... 30 s)
@@ -391,15 +392,27 @@ class Controller:
         self.queue_changed(source)
         return None
 
-    async def _queue_jump(self, skips: int) -> None:
-        """JUMP HERE: Soloist has no "play entry N", so skip `skips` tracks ahead (entry index + 1). The Web API is not involved."""
+    async def _queue_jump(self, skips: int, target_uri: str | None = None) -> None:
+        """JUMP HERE: Soloist has no "play entry N", so skip `skips` tracks ahead (entry index + 1). The Web API is not involved.
+        The main output is ducked meanwhile (the tracks skipped over start for a moment) and restored, following the user's mute /
+        standby, once `target_uri` is the playing track or after `jump_wait_s`."""
         self._need_soloist()
         if not self._spotify_here():
             raise CommandError("SPOTIFY IS PLAYING ON ANOTHER DEVICE: PLAY SOMETHING HERE FIRST")
         self.queue_feed.cancel()                  # a jump supersedes tracks still waiting to be added
         await self._select_source("spotify")
-        if not await self.spotify.skip_next_n(skips):
-            raise CommandError("Spotify (Soloist) is not connected")
+        await self._duck(True)
+        try:
+            sent = await self.spotify.skip_next_n(skips)
+            if sent < skips:
+                if sent == 0:
+                    raise CommandError("Spotify (Soloist) is not connected")
+                raise CommandError("JUMP STOPPED HALFWAY: SPOTIFY LOST CONTACT")
+            end = self.clock() + self.jump_wait_s
+            while target_uri and (getattr(self.spotify, "now", None) or {}).get("uri") != target_uri and self.clock() < end:
+                await asyncio.sleep(0.05)
+        finally:
+            await self._duck(False)
 
     def _spawn(self, coro) -> None:
         t = asyncio.get_running_loop().create_task(coro)

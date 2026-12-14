@@ -1128,13 +1128,13 @@ prompts) -> DESIGN -> RESULT (graph measured / corrected / target, APPLY, A/B BY
   source is selected (coalesced to 0.15 s). It is separate from the state snapshot. The shell keeps `store.queues[source]`.
 - **Spotify provider**: Soloist is the live source. `SoloistClient` keeps the last `queue_changed` entries (`{uid, source, item}`, item decoded with `parse_item`)
   and asks `get_queue {limit: 0}` on connect, and (debounced 0.3 s) after every `track_changed` and `context_changed`; a `queue_changed` that carries 10 entries on
-  a side is treated as a capped broadcast (Soloist caps broadcasts at 10) and triggers a full request. When Soloist's `upcoming` is empty and the Web API is
-  signed in, `GET /me/player/queue` (3 s cache, `SpotifyWeb.queue_get`) fills the list (origin `context`, not jumpable). `origin` comes from the entry's
+  a side is treated as a capped broadcast (Soloist caps broadcasts at 10) and triggers a full request. Soloist's queue is the one truth: Amber keeps
+  no queue of its own and does not read the Web API queue; it re-requests Soloist's after every add. `origin` comes from the entry's
   `source` string: contains "queue"/"user" = `queue`, "autoplay"/"radio"/"recommend" = `autoplay`, otherwise `context` (the fixture only shows `context`;
   verify the other values on the Pi). The group title is `NEXT FROM <context name>` (name from `context_changed`/`playback_state`).
-  Capabilities `{jump: true, add: true}`; remove/move/clear raise "not supported for Spotify". **Jump** = Web API play with `context_uri` + `offset {uri}`
-  for an item with `origin: "context"` when the playing context is an album or playlist (shuffle untouched), never the Soloist fallback (that would restart
-  the context); it needs the Web API sign-in. Adding stays `browse.play` (`next`/`queue`).
+  Capabilities `{jump: true, add: true}`; remove/move/clear raise "not supported for Spotify". **Jump** = `index + 1` Soloist `skip_next` commands (0.15 s apart), for user-queued and context entries alike: Soloist has no
+  jump-to-entry command (probed on the Pi 2026-12-14: skip_to, jump, ... are "unknown command"). The main output is ducked (`_duck`) during the skips and
+  restored when the target track plays (max 3 s), following the user's mute/standby. A failure part way says so (the queue has moved). Adding stays `browse.play` (`next`/`queue`).
 - **NAS provider** (`NasQueue`, `nas_queue.py`): MPD's queue. `current` = `status.song`, `previous` = the last 10 songs before it, `upcoming` = the rest (cap 500,
   origin `queue`, every row jumpable); jump = `playid`, remove = `deleteid`, move = `moveid` (indexes in `upcoming` + the current position), clear = `delete cur+1:END`
   (`clear` when nothing plays). The payload also carries `modes: {random, repeat: off|all|one}` and the queue screen shows SHUFFLE / REPEAT buttons when it is present.

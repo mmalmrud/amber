@@ -96,10 +96,11 @@ async def test_a_queue_jump_cancels_the_pending_tracks(ctrl):
 
     async def skip_next_n(n):
         skipped.append(n)
-        return True
+        return n
     ctrl.spotify.skip_next_n = skip_next_n
     await play(ctrl, uri="spotify:playlist:big", action="queue")
     await asyncio.sleep(0)
+    ctrl.jump_wait_s = 0
     await ctrl._queue_jump(2)
     assert skipped == [2]
     assert not ctrl.queue_feed.busy and not ctrl.queue_feed.pending

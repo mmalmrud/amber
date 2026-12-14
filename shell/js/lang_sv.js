@@ -380,7 +380,6 @@ export const SV = {
   'that video is no longer in the queue': 'VIDEON ÄR INTE LÄNGRE I KÖN',
   'that move is outside the queue': 'FLYTTEN LIGGER UTANFÖR KÖN',
   'not supported for Spotify': 'FINNS INTE FÖR SPOTIFY',
-  'JUMP only works for tracks of the playing album or playlist': 'HOPP FUNGERAR BARA FÖR LÅTAR I DET SPELANDE ALBUMET ELLER SPELLISTAN',
   '{source} has no queue': '{source} HAR INGEN KÖ',
   'nothing is playing': 'INGET SPELAS',
   'MPD is not reachable': 'MPD KAN INTE NÅS',
@@ -444,5 +443,7 @@ export const SV = {
   'server error {why}': 'SERVERFEL {why}',
   'token endpoint refused ({status}): {err} {desc}': 'TOKENSERVERN NEKADE ({status}): {err} {desc}',
   'Spotify API {name} failed ({status}) {msg}': 'SPOTIFY API {name} MISSLYCKADES ({status}) {msg}',
+  // impl-queue
+  'JUMP STOPPED HALFWAY: SPOTIFY LOST CONTACT': 'HOPPET AVBRÖTS: SPOTIFY TAPPADE KONTAKTEN',
 };
 
