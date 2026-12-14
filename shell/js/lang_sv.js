@@ -6,6 +6,7 @@ export const SV = {
   // ---- tabs and the fixed top-bar chips (index.html)
   'NOW': 'SPELAS NU', 'SRC': 'KÄLLA', 'DSP': 'TON', 'SYS': 'SYSTEM',
   'NO LINK TO AMBER · RETRYING': 'INGEN LÄNK TILL AMBER · FÖRSÖKER IGEN', 'RESTARTING…': 'STARTAR OM…', 'PRESSES ARE PAUSED UNTIL AMBER IS BACK': 'TRYCK PAUSAS TILLS AMBER ÄR TILLBAKA',
+  'APPLY SAMPLE RATE?': 'TILLÄMPA SAMPLINGSFREKVENS?', 'A SHORT DROPOUT, THEN THE PANEL RESTARTS': 'ETT KORT LJUDBORTFALL, SEDAN STARTAR PANELEN OM', 'INSTALL FAILED: {why}': 'INSTALLATIONEN MISSLYCKADES: {why}',
   'SAMPLE RATE CHANGE NEEDS INSTALL (NOT ACTIVE YET)': 'NY SAMPLINGSFREKVENS KRÄVER INSTALLATION (INTE AKTIV ÄN)', 'NAV': 'NAV', 'VOL': 'VOL', 'CLIP': 'CLIP', 'DSP OFFLINE': 'DSP AV', 'KBD': 'TGB', 'on-screen keyboard': 'tangentbord på skärmen',
   'MUTE': 'TYST', 'VOL {db}': 'VOL {db}', 'ETH': 'ETH', 'WIFI': 'WIFI', 'WIFI {n}%': 'WIFI {n}%', 'OFFLINE': 'INGET NÄT',
   'ENGINE EXPIRED': 'MOTOR UTGÅNGEN', 'ENGINE {n}D': 'MOTOR {n}D', 'ENGINE CHECK FAILED': 'MOTORKONTROLL MISSLYCKADES',
@@ -390,7 +391,7 @@ export const SV = {
   'AT MOST {MAX_SERVERS} SERVERS': 'HÖGST {MAX_SERVERS} SERVRAR',
   'an update check is already running': 'EN UPPDATERINGSKONTROLL PÅGÅR REDAN',
   'an update is being installed': 'EN UPPDATERING INSTALLERAS',
-  'an update is already being installed': 'EN UPPDATERING INSTALLERAS REDAN',
+  'an update is already being installed': 'EN UPPDATERING INSTALLERAS REDAN', 'an update check is running: try again in a moment': 'EN UPPDATERINGSKONTROLL PÅGÅR: FÖRSÖK IGEN OM ETT ÖGONBLICK',
   'no update available: run CHECK FOR UPDATES first': 'INGEN UPPDATERING FINNS: KÖR SÖK UPPDATERINGAR FÖRST',
   'Spotify session expired; sign in again': 'SPOTIFY-SESSIONEN HAR GÅTT UT: LOGGA IN IGEN',
   'sign in again for the playback permission': 'LOGGA IN IGEN FÖR UPPSPELNINGSBEHÖRIGHETEN',

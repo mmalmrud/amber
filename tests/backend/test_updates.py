@@ -603,3 +603,84 @@ async def test_run_loop_calls_startup_after_resume():
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
     assert svc.state()["current"] == "a44826f" and svc.state()["status"] == "up_to_date"
+
+
+# ---- install the current checkout only (APPLY for a setting at apply level install)
+@pytest.fixture
+def datadir(tmp_path, monkeypatch):
+    from amber import paths
+    monkeypatch.setattr(paths, "DATA", tmp_path)
+    return tmp_path
+
+
+def git_calls(fake):
+    return [c[3:] for c in fake.calls if c[0] == "git"]
+
+
+async def test_install_current_starts_the_unit_with_no_pull_or_fetch(datadir):
+    svc, fake, clock, _ = make()
+    fake.unit[:] = ["activating", "success", "0"]
+    await svc.install_current()
+    assert svc.state()["status"] == "applying"
+    assert ("systemctl", "start", "--no-block", "amber-update.service") in [c[:4] for c in fake.calls]
+    assert (datadir / "install-only").exists()                       # the unit consumes it and skips `git pull`
+    assert not [a for a in git_calls(fake) if a[0] in ("pull", "fetch", "rev-list", "rev-parse")]
+    fake.unit[:] = ["inactive", "success", "0"]                      # seen running, now done
+    for _ in range(40):
+        await asyncio.sleep(0)
+    assert svc.state()["status"] == "up_to_date"
+    assert not [a for a in git_calls(fake) if a[0] in ("pull", "fetch", "rev-list", "rev-parse")]
+    await svc.stop()
+
+
+async def test_install_current_refuses_a_duplicate_and_a_running_update(datadir):
+    svc, fake, _, _ = make()
+    fake.unit[:] = ["activating", "success", "0"]
+    await svc.install_current()
+    starts = lambda: len([c for c in fake.calls if c[:2] == ("systemctl", "start")])
+    with pytest.raises(UpdateError, match="already"):
+        await svc.install_current()
+    with pytest.raises(UpdateError, match="already"):
+        await svc.apply()
+    assert starts() == 1
+    await svc.stop()
+
+
+async def test_install_current_failure_is_reported_logged_and_clears_the_marker(datadir, caplog):
+    svc, fake, _, _ = make()
+    fake.start = (1, "Access denied\n")
+    with pytest.raises(UpdateError, match="could not start"):
+        await svc.install_current()
+    assert svc.state()["status"] == "failed" and "could not start" in svc.state()["error"]
+    assert not (datadir / "install-only").exists()
+    assert "could not start" in caplog.text
+    fake.start = (0, "")
+    fake.unit[:] = ["failed", "exit-code", "1"]                      # the installer itself fails
+    await svc.install_current()
+    for _ in range(40):
+        await asyncio.sleep(0)
+    assert svc.state()["status"] == "failed" and "exit 1" in svc.state()["error"] and "journalctl" in svc.state()["error"]
+    assert not (datadir / "install-only").exists()
+    await svc.stop()
+
+
+async def test_a_normal_update_never_leaves_or_inherits_the_marker(datadir):
+    svc, fake, _, _ = make()
+    (datadir / "install-only").write_text("stale")
+    fake.git["count"] = (0, "1\n")
+    await svc.check()
+    await svc.apply()
+    assert not (datadir / "install-only").exists()
+    await svc.stop()
+
+
+async def test_install_command_through_the_controller(ctrl, datadir):
+    svc, fake, _, _ = make()
+    with pytest.raises(CommandError):
+        await ctrl.handle_cmd(None, "update.install", {})
+    ctrl.updates = svc
+    fake.unit[:] = ["activating", "success", "0"]
+    assert await ctrl.handle_cmd(None, "update.install", {}) is None
+    with pytest.raises(CommandError, match="already"):
+        await ctrl.handle_cmd(None, "update.install", {})
+    await svc.stop()

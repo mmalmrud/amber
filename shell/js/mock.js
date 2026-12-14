@@ -275,7 +275,7 @@ export function createMock(store) {
   let ti = 0, grabbed = false, timer;
   const volDb = { speakers: -30, headphones: -45 };
   const st = {
-    version: 'mock', now: { source: 'nas', title: '', artist: '', album: '', duration: 0, position: 0, updated_at: 0, playing: true, cover_url: null },
+    version: 'mock', audio: { rate_pending: null }, now: { source: 'nas', title: '', artist: '', album: '', duration: 0, position: 0, updated_at: 0, playing: true, cover_url: null },
     volume: { db: -30, min_db: -80, max_db: -6, muted: false, output: 'speakers' },
     output: { mode: 'sub_mono', headphones: false, label: LABEL.sub_mono },
     dsp: { bypass: false, preset: 'custom', clipped: false, clip: { count: 0, last_at: null }, user_presets: [], headroom_db: 3, state: 'running' },
@@ -661,6 +661,7 @@ export function createMock(store) {
         push();
       }
       if (a.key.startsWith('outputs.')) { syncDevices(); push(); }
+      if (a.key === 'audio.sample_rate') { st.audio.rate_pending = a.value !== 48000 ? { requested: a.value, running: 48000 } : null; setTimeout(push, 20); }     // the installed rate is 48000
       pushSettings(); return sk?.apply || 'live';
     },
     // same rules as controller.set_extra_output / remove_extra_output
@@ -740,6 +741,12 @@ export function createMock(store) {
     'update.apply': () => {
       if (st.update.status !== 'available') throw new Error('no update available: run CHECK FOR UPDATES first');
       dev.updateCalls.push('apply'); st.update.status = 'applying'; push();
+      if (new URLSearchParams(location.search).get('update') === 'fail') setTimeout(() => { st.update.status = 'failed'; st.update.error = 'the update failed (exit-code, exit 1); see: journalctl -u amber-update.service'; push(); }, 600);
+    },
+    // update.install: the installer on the current checkout (APPLY for the sample rate). ?update=fail: it fails after 600 ms. dev.updateCalls gets 'install'.
+    'update.install': () => {
+      if (st.update.status === 'applying') throw new Error('an update is already being installed');
+      dev.updateCalls.push('install'); st.update.status = 'applying'; st.update.error = null; push();
       if (new URLSearchParams(location.search).get('update') === 'fail') setTimeout(() => { st.update.status = 'failed'; st.update.error = 'the update failed (exit-code, exit 1); see: journalctl -u amber-update.service'; push(); }, 600);
     },
     // both lists are read by tests: dev.systemCalls (update screen), dev.sysCalls (restart/reboot-needed banner)

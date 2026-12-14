@@ -15,6 +15,7 @@ def test_update_unit_and_polkit_rule_installed_from_templates(env, capsys):
     unit = (env.root / "etc/systemd/system/amber-update.service").read_text()
     assert "{{" not in unit and "Type=oneshot" in unit and "User=pi" in unit
     assert f"WorkingDirectory={env.repo}" in unit and "git pull --ff-only" in unit and "./install.sh --yes" in unit
+    assert "data/install-only" in unit and unit.index("rm data/install-only") < unit.rindex("git pull") < unit.index("exec ./install.sh")   # marker: skip the pull
     assert "[Install]" not in unit and "NoNewPrivileges" not in unit.replace("must not\n# set NoNewPrivileges", "")
     rule = (env.root / "etc/polkit-1/rules.d/53-amber-update.rules").read_text()
     assert 'subject.user == "pi"' in rule and '"amber-update.service"' in rule and "{{" not in rule

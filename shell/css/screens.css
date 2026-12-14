@@ -433,3 +433,4 @@ html.short .netip .iprow{margin-top:4px}
 .syspage .row.sysinfo{height:48px}
 .syspage .syspwr{margin-top:16px}
 .syspage .syspwr .btn{flex:1}
+.sheet .d{font-size:var(--fs-m);padding:2px 0 8px}

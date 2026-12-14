@@ -2,7 +2,7 @@
 import { store } from './store.js';
 import { h, clamp, pct, labelFor, fmtValue, pretty } from './dom.js';
 import { focus } from './focus.js';
-import { t, errText } from './i18n.js';
+import { t, tr, errText, onLang } from './i18n.js';
 
 let ctl = { cmd: () => Promise.resolve() };
 export const bindControls = c => { ctl = c; };
@@ -14,19 +14,32 @@ export function setValue(key, value) {
 
 // ---- RESTART NEEDED / REBOOT NEEDED: a setting with apply restart|reboot takes effect only after that. The banner stays (bottom of the
 // content area, above everything) until its button is pressed; a reboot need supersedes a restart need. One helper for every screen.
-let needed = null, bar = null, installNeeded = false;
+let needed = null, bar = null, installNeeded = false, installing = false, sawApplying = false, installError = null;
 export const applyNeeded = () => needed;
 export function noteApply(level) {
-  if (level === 'install') { installNeeded = true; drawBar(); return; }               // stored, but only install.sh makes it so: a note, no button
+  if (level === 'install') { installNeeded = true; drawBar(); return; }               // stored, but only the installer makes it so: a note and an APPLY button
   if (level !== 'restart' && level !== 'reboot') return;
   if (needed === 'reboot') return;
   needed = level; drawBar();
 }
-store.sub(k => { if (k === 'state' && installNeeded && store.state?.audio && !store.state.audio.rate_pending) { installNeeded = false; drawBar(); } });
+store.sub(k => {
+  if (k !== 'state') return;
+  const u = store.state?.update;
+  if (installing) {                                                    // APPLY pressed: RESTARTING shows until the new backend is back; a failed install ends it here
+    if (u?.status === 'applying') sawApplying = true;
+    else if (sawApplying && u?.status === 'failed') { installing = false; installError = String(u.error || 'UNKNOWN ERROR'); store.setRestarting(false); drawBar(); return; }
+  }
+  const pend = store.state?.audio?.rate_pending;
+  if (pend && !installNeeded && needed == null) { installNeeded = true; drawBar(); return; }          // a rate is pending (also after a panel reload or a failed install)
+  if (installNeeded && store.state?.audio && !pend) { installNeeded = installing = false; installError = null; drawBar(); }
+});
+onLang(() => { if (bar) drawBar(); });                                 // the note and its button follow a language change
 function drawBar() {
   bar?.remove(); bar = null;
   if (!needed && installNeeded) {
-    bar = h('div', { class: 'applybar', 'data-need': 'install' }, h('span', {}, t('SAMPLE RATE CHANGE NEEDS INSTALL (NOT ACTIVE YET)')));
+    const kids = [h('span', {}, installError ? t('INSTALL FAILED: {why}', { why: tr(installError).toUpperCase().slice(0, 90) }) : t('SAMPLE RATE CHANGE NEEDS INSTALL (NOT ACTIVE YET)')),
+      h('button', { class: 'btn big tbtn', 'data-act': 'apply-install', onclick: () => confirmApply('install', t('APPLY')) }, t('APPLY'))];
+    bar = h('div', { class: 'applybar' + (installError ? ' bad' : ''), 'data-need': 'install' }, ...kids);
     (document.getElementById('content') || document.body).append(bar); return;
   }
   if (!needed) return;
@@ -41,11 +54,15 @@ let confirmEl = null;
 function closeConfirm() { if (!confirmEl) return; const c = confirmEl; confirmEl = null; c.el.remove(); ctl.refresh?.(); focus.setIndex(c.idx); ctl.syncInput?.(); }
 function confirmApply(lv, word) {
   if (confirmEl) return;
-  const run = () => { closeConfirm(); bar?.remove(); bar = null; needed = null; store.setRestarting(true); ctl.cmd('system.' + lv).catch(e => { store.setRestarting(false); ctl.fail?.(e); }); };
+  const inst = lv === 'install';
+  const run = inst ? () => {                                           // the installer on this checkout (no pull): the panel restarts when it is done
+    closeConfirm(); installError = null; installing = true; sawApplying = false; store.setRestarting(true);
+    ctl.cmd('update.install').catch(e => { installing = false; store.setRestarting(false); ctl.fail?.(e); });
+  } : () => { closeConfirm(); bar?.remove(); bar = null; needed = null; store.setRestarting(true); ctl.cmd('system.' + lv).catch(e => { store.setRestarting(false); ctl.fail?.(e); }); };
   const cancel = h('button', { class: 'btn big sbtn', 'data-act': 'apply-cancel', onclick: closeConfirm }, t('CANCEL'));
   const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'apply-confirm', onclick: run }, word);
   const el = h('div', { class: 'sheetwrap', 'data-sheet': 'apply' }, h('div', { class: 'scrim', onclick: closeConfirm }),
-    h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, t('{what} NOW?', { what: word }))), h('div', { class: 'sgrid' }, cancel, ok)));
+    h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, inst ? t('APPLY SAMPLE RATE?') : t('{what} NOW?', { what: word }))), inst ? h('div', { class: 'd', 'data-role': 'apply-text' }, t('A SHORT DROPOUT, THEN THE PANEL RESTARTS')) : null, h('div', { class: 'sgrid' }, cancel, ok)));
   confirmEl = { el, idx: focus.index() };
   (document.getElementById('content') || document.body).append(el);
   focus.set([{ el: cancel, kind: 'press', activate: closeConfirm }, { el: ok, kind: 'press', activate: run }]); focus.setIndex(0); focus.show(); ctl.syncInput?.();

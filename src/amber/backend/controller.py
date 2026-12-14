@@ -1826,13 +1826,16 @@ class Controller:
             else:
                 await self.restart_backend()
             return None
-        if cmd in ("update.check", "update.apply"):
+        if cmd in ("update.check", "update.apply", "update.install"):
             if self.updates is None:
                 raise CommandError("updates are not available")
             try:
                 if cmd == "update.check":
                     return await self.updates.check()
-                await self.updates.apply()
+                if cmd == "update.install":     # APPLY of a setting at apply level install: the installer on this checkout, no git pull
+                    await self.updates.install_current()
+                else:
+                    await self.updates.apply()
             except updates_mod.UpdateError as e:
                 raise CommandError(str(e))
             return None

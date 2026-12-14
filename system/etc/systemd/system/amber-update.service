@@ -2,6 +2,7 @@
 # Started by the backend (`systemctl start --no-block amber-update.service`, allowed by polkit rule 53-amber-update.rules),
 # never enabled and never restarted by the installer (that would kill the update that is running it).
 # A separate unit, not a child of the backend: the installer restarts amber-backend.service half way through.
+# With the marker data/install-only (the backend's update.install) it skips the pull and installs the checkout as it is.
 # Runs as the login user like a hand-run `./install.sh`; the installer uses sudo for the system steps, so this unit must not
 # set NoNewPrivileges. Progress and errors: journalctl -u amber-update.service
 [Unit]
@@ -15,6 +16,6 @@ User={{AMBER_USER}}
 WorkingDirectory={{AMBER_ROOT}}
 Environment=HOME={{AMBER_HOME}}
 # the installer (it refuses to run as root) calls sudo for the system steps: that needs passwordless sudo for the login user (the Raspberry Pi OS default)
-ExecStart=/bin/sh -c 'sudo -n true || { echo "amber update: {{AMBER_USER}} needs passwordless sudo to run the installer" >&2; exit 77; }; git pull --ff-only && exec ./install.sh --yes --no-reboot-prompt'
+ExecStart=/bin/sh -c 'sudo -n true || { echo "amber update: {{AMBER_USER}} needs passwordless sudo to run the installer" >&2; exit 77; }; { rm data/install-only 2>/dev/null || git pull --ff-only; } && exec ./install.sh --yes --no-reboot-prompt'
 TimeoutStartSec=30min
 Nice=10

@@ -35,6 +35,7 @@ SETTLE_S = 6.0                     # inactive and never seen running this long: 
 WATCH_S = 3.0                      # while applying: how often the unit is polled
 CHANGELOG_MAX = 5                  # commit subjects shown between the installed and the available version
 PROBE_RETRY_S = 300.0              # a start-up check that found no network is retried this often (until one succeeds)
+INSTALL_ONLY = "install-only"       # marker in the data dir: the next run of the unit installs without `git pull`
 JOURNAL_HINT = "journalctl -u amber-update.service"
 
 Run = Callable[..., Awaitable[tuple[int, str]]]
@@ -87,6 +88,7 @@ class UpdateService:
         self._inv_before = ""
         self._head_before: str | None = None
         self._probe_at: float | None = None         # next start-up probe (set by startup() when it found no network)
+        self._install_only = False                  # the running job installs the current checkout (no git pull / fetch)
         self._unit_failed = False                   # the failed status comes from the unit (kept across backend restarts)
 
     # ------------------------------------------------------------ state
@@ -158,14 +160,55 @@ class UpdateService:
             raise UpdateError("an update is already being installed")
         if self.st["status"] != "available":
             raise UpdateError("no update available: run CHECK FOR UPDATES first")
-        self._head_before = await self._head()
+        self._clear_marker()
+        self._install_only = False
+        await self._start_unit()
+
+    async def install_current(self) -> None:
+        """Run the installer on the current checkout only: no git pull, fetch or compare, here or in the unit. Same unit, same watcher;
+        the marker file `INSTALL_ONLY` tells the unit (which consumes it first thing) to skip the pull. Used to finish settings that only
+        install.sh can apply (the sample rate). Refused while an install or update runs (a second press must not start a second job)."""
+        if self.st["status"] == "applying":
+            raise UpdateError("an update is already being installed")
+        if self.st["status"] == "checking":
+            raise UpdateError("an update check is running: try again in a moment")
+        marker = self._marker()
+        try:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("install the current checkout only\n")
+        except OSError as e:
+            msg = f"cannot prepare the install: {e.strerror or e}"
+            log.error("install of the current checkout: %s", msg)
+            self._set(status="failed", error=msg)
+            raise UpdateError(msg) from e
+        self._install_only = True
+        try:
+            await self._start_unit()
+        except UpdateError:
+            self._clear_marker()
+            self._install_only = False
+            raise
+
+    def _marker(self) -> Path:
+        return paths.DATA / INSTALL_ONLY
+
+    def _clear_marker(self) -> None:
+        try:
+            self._marker().unlink()
+        except OSError:
+            pass
+
+    async def _start_unit(self) -> None:
+        self._head_before = None if self._install_only else await self._head()
         self._inv_before = (await self._unit())["inv"]          # a finished earlier run keeps Result=success: tell runs apart
         rc, out = await self._run("systemctl", "start", "--no-block", UNIT, timeout=SYSTEMCTL_TIMEOUT_S)
         if rc != 0:
             msg = f"could not start {UNIT}: {_first_line(out)}"
+            log.error("%s", msg)
             self._set(status="failed", error=msg)
             raise UpdateError(msg)
-        log.warning("update started (%s -> %s)", self.st["current"], self.st["available"])
+        log.warning("%s started (%s)", "install of the current checkout" if self._install_only else "update",
+                    self.st["current"] if self._install_only else f"{self.st['current']} -> {self.st['available']}")
         self._set(status="applying", error=None)
         self._start_watch()
 
@@ -190,6 +233,13 @@ class UpdateService:
 
     async def _finished_ok(self) -> None:
         """The unit ended fine: re-read the checkout (current/available/behind) so the panel shows the new version."""
+        if self._install_only:                          # nothing was pulled: no fetch either; the version is what it was
+            self._install_only = False
+            rc, out = await self._git("log", "-1", "--format=%h %cs", "HEAD")
+            cur = out.strip().split(" ", 1) if rc == 0 and out.strip() else None
+            self._set(status="available" if self.st["behind"] else "up_to_date", error=None, **({"current": cur[0], "current_date": cur[1] if len(cur) > 1 else None} if cur else {}))
+            log.warning("install of the current checkout finished")
+            return
         try:
             res = await self._check()
         except Exception as e:
@@ -221,14 +271,20 @@ class UpdateService:
                 misses, quiet = 0, None
             elif u["active"] == "failed" or (started and u["result"] not in ("", "success")):
                 self._unit_failed = True
+                log.error("%s", self._failure(u))
+                self._clear_marker()
                 self._set(status="failed", error=self._failure(u))
             elif u["active"] == "inactive":
                 quiet = self.wall() if quiet is None else quiet
                 if started:
                     await self._finished_ok()
+                elif self._install_only and self.wall() - quiet >= SETTLE_S and not self._marker().exists():
+                    await self._finished_ok()           # the unit consumed the marker, so it ran, and was unloaded between two polls
                 elif self.wall() - quiet >= SETTLE_S and self._head_before is not None and (await self._head()) != self._head_before:
                     await self._finished_ok()           # ran and was unloaded between two polls
                 elif self.wall() - t0 >= START_TIMEOUT_S:
+                    log.error("%s did not start", UNIT)
+                    self._clear_marker()
                     self._set(status="failed", error=f"{UNIT} did not start; see: {JOURNAL_HINT}")
             else:
                 misses += 1
