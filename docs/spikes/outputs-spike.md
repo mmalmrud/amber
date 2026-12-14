@@ -531,7 +531,7 @@ Run A before 23:00: bridges clean for 17 min. Then the primary bridge's resample
 there, level swinging 585-1631 frames around a 1024 target) and it underruns every 26-61 s, which is audible as a dropout on the MAINS. The
 manager's restart rule (`XRUN_RESTART` = 3 underruns in 60 s, `bridges.py`) did NOT restart it: no `restarting it` line in the backend journal
 (only the 23:09:44 stop when I removed the extra). By the code it should have fired where 3 underruns fell within 56 s (23:07:56, 08:22, 08:52), but that
-window is so tight that a poll every 5 s plus journalctl time can miss it, and the other gaps are wider. Not explained further: the rule is marginal
+window is so tight that the poll every 5 s (`POLL_S` in `bridges.py`) plus journalctl time can miss it, and the other gaps are wider. Not explained further: the rule is marginal
 for 26-61 s gaps (an "N in 5 min" rule would catch them). This is the third occurrence (the same bench produced
 27 on 2026-12-10 at about 19 min), always on the primary/HDMI bridge, never on the CODEC one, never with extras off. It starts 11-20 min after the
 bridges start. Not NTP (kernel clock frequency -3.8 ppm, `timesyncd` log empty), not PipeWire (ERR 0). CPU (mean over run A): main 2.0 %, primary
@@ -539,7 +539,7 @@ bridge 3.4 %, CODEC bridge 3.0 % of one core; main load 1.15 % (max 1.96); buffe
 With the DAC8x as primary (I2S, not HDMI) this may not happen; not testable on the bench. Decision for the user: until the DAC8x exists, a bench
 with extras on and the HDMI test output as primary will drop out on the mains after about 17 minutes.
 
-### 12.2 Main CamillaDSP as SCHED_FIFO 40 (extras on, music, 5 min each; harness `chrt -f -a -p 40` on the live main, 8 busy `while :` loops at nice 0 on the 4 cores, `/proc/<pid>/task/*/schedstat` summed over all threads: field 1 = run ns, field 2 = run-queue wait ns, field 3 = number of time slices; per slice = wait delta / slices delta; harness `/tmp/ib/rt.sh` on the Pi, its logic is the one-line description here)
+### 12.2 Main CamillaDSP as SCHED_FIFO 40 (extras on, music, 5 min each; harness `chrt -f -a -p 40` on the live main, 8 busy `while :` loops at nice 0 on the 4 cores, `/proc/<pid>/task/*/schedstat` summed over all threads: field 1 = run ns, field 2 = run-queue wait ns, field 3 = number of time slices; per slice = wait delta / slices delta; harness `tools/measure/rt_sched.sh LABEL SECONDS LOADERS`, run on the Pi as `/tmp/ib/rt.sh`)
 
 | case | main underruns | CPU run time | run-queue wait total | per slice |
 |---|---|---|---|---|
@@ -568,7 +568,7 @@ original parameters restored after each; the throwaway units on ports 1236/1237 
 2. **Primary written directly by the main in a `multi`, only the extras bridged** (`ib_multi` = `hdmi:CARD=vc4hdmi0,DEV=0` + `hw:Loopback2,1,0`, the
    timer-slaved leg read by the CODEC bridge with the normal stdin + AsyncSinc Balanced; section 9.1's arrangement now that nothing uses the rate
    shift; main FIFO 40, volume -40 dB as a Gain filter). 00:06:33 - 00:46:36 (40 min, music): clean for 11 min (started 00:06:33), then the MAIN underran 15 times
-   (00:17:58, 00:20:08, 00:21:28, 00:22:21, 00:23:07, 00:24:02, 00:24:46, 00:26:07, 00:39:28, 00:41:28, 00:42:27, 00:43:15, 00:44:07, 00:45:07, 00:45:57) and the CODEC bridge once (00:39:35); the CODEC
+   (00:17:58, 00:20:08, 00:21:28, 00:22:21, 00:23:07, 00:24:02, 00:24:46, 00:26:07, 00:39:28, 00:41:28, 00:42:27, 00:43:15, 00:44:07, 00:45:07, 00:45:57) and the throwaway CODEC bridge once (00:39:35; that is the transient unit `ib-bridge`, whose camilladsp logs under its `sh` pid 173222, so `journalctl -u 'amber-bridge@*'` correctly shows nothing for it); the CODEC
    bridge's ratio swung to 1.0007 (level 22 at 00:18:34). Delays: HDMI 1180 frames, CODEC 2100. So the mains stay exact in principle but the whole
    arrangement misbehaves from the same 11-20 min point as run A, which suggests (hypothesis, not measured: e.g. the HDMI audio clock, which derives from the display's pixel clock) the HDMI card/clock rather
    than the resampler or the fabric. Not implementable on this evidence, and it would also need the installer to set

@@ -2,7 +2,11 @@
 """CPU of one CamillaDSP stdin bridge per resampler profile (run ON the Pi, ~/amber/.venv/bin/python; needs numpy, pyyaml).
 A paced stereo 44.1 kHz noise feed (1024 frames per 23.2 ms), File playback to /dev/null, 40 s per profile, first 5 s ignored;
 prints percent of one core (includes about 0.7 % base cost, see the 'none' row). Throwaway instance on port 1238, scratch config /tmp/ib/prof.yml."""
-import subprocess, sys, time, os, struct, random, yaml
+import os
+import subprocess
+import time
+
+import yaml
 profiles = [("AsyncSinc","VeryFast"),("AsyncSinc","Fast"),("AsyncSinc","Balanced"),("AsyncSinc","Accurate"),("AsyncPoly","Cubic"),("none",None)]
 import numpy as np
 hz = os.sysconf("SC_CLK_TCK")
