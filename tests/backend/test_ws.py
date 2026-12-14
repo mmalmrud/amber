@@ -200,15 +200,18 @@ async def test_ws_rejects_foreign_origin_but_allows_local_and_missing(shell):
 
 
 async def test_shutdown_closes_the_websockets_going_away_without_waiting_for_the_page(shell):
-    """aiohttp would wait (60 s by default) for a page that does not hang up; the shell must learn at once that the backend restarts."""
+    """aiohttp would wait (60 s by default) for a page that does not hang up; the shell must learn at once that the backend restarts.
+    Every wait is bounded, so a regression fails here instead of hanging the run."""
     ctrl, client = await make_client()
     ws = await client.ws_connect("/ws")
-    await ws.receive()                                                    # the state push
-    t0 = asyncio.get_running_loop().time()
-    await asyncio.wait_for(client.app.shutdown(), 5)                      # the on_shutdown hooks of a stopping server
-    msg = await asyncio.wait_for(ws.receive(), 2)
-    while msg.type == aiohttp.WSMsgType.TEXT:
-        msg = await asyncio.wait_for(ws.receive(), 2)
-    assert msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED) and ws.close_code == aiohttp.WSCloseCode.GOING_AWAY
-    assert asyncio.get_running_loop().time() - t0 < 5
-    await client.close()
+    try:
+        await ws.receive(timeout=2)                                           # the state push
+        await asyncio.wait_for(client.app.shutdown(), 5)                      # the on_shutdown hooks of a stopping server
+        async with asyncio.timeout(5):                                        # state pushes may keep coming until the close frame
+            msg = await ws.receive()
+            while msg.type == aiohttp.WSMsgType.TEXT:
+                msg = await ws.receive()
+        assert msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED) and ws.close_code == aiohttp.WSCloseCode.GOING_AWAY
+    finally:
+        await ws.close()
+        await asyncio.wait_for(client.close(), 5)
