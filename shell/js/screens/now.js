@@ -21,6 +21,8 @@ const btHint = s => { const c = btConnected(s); return c ? t('CONNECTED: {name}'
 // old title/cover/progress until the player reports progress (position >= PLAYED_S) or pauses, and until the new cover is loaded and converted
 // in the current cover style (at most coverMaxMs). Fallbacks if no progress report comes: Soloist's lag is not measured (no phone to cast
 // from during development), so Spotify uses a short guess, spotifyFallbackMs; other sources hold at most maxHoldMs (20 s, above the 15 s measured).
+// only sources whose position restarts at 0 and then counts with the sound; USB, Bluetooth and YouTube have no such signal and update at once
+const HOLD_SOURCES = ['spotify', 'nas'];
 export const TIMING = { spotifyFallbackMs: 1500, maxHoldMs: 20000, coverMaxMs: 1500, playedS: 0.3, loadingMs: 1500 };
 
 export function createNow(ctx) {
@@ -125,7 +127,7 @@ export function createNow(ctx) {
 
   // a track change that starts from the top while playing, after another track was on screen (not a seek, a pause, a source or language change)
   function holdable(n, base) {
-    return key !== null && n.playing && n.title && titleTxt.textContent && (n.position || 0) < 3 && key.split('\u0001')[3] === n.source;
+    return HOLD_SOURCES.includes(n.source) && key !== null && n.playing && n.title && titleTxt.textContent && (n.position || 0) < 3 && key.split('\u0001')[3] === n.source;
   }
 
   function position() {

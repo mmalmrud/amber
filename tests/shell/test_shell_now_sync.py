@@ -180,3 +180,13 @@ def test_no_progress_hold_cap_is_above_the_measured_gap_and_applies(open_now):
     pg.wait_for_function("() => document.querySelector('.now .title').innerText.trim() === 'NO PROGRESS'", timeout=2500)
     pg.wait_for_timeout(300)
     assert not pg.evaluate("() => document.querySelector('.now').classList.contains('loading')")
+
+
+@pytest.mark.parametrize("source", ["usb", "bluetooth", "youtube"])
+def test_sources_without_a_position_signal_update_at_once(open_now, source):
+    pg = open_now("source=spotify")
+    pg.evaluate("(src) => { const m = window.amberMock; Object.assign(m.state.now, { source: src, title: 'FIRST ' + src, position: 0, playing: true }); m.push(); }", source)
+    pg.wait_for_timeout(400)
+    pg.evaluate("(src) => { const m = window.amberMock; Object.assign(m.state.now, { title: 'SECOND ' + src, position: 0, playing: true }); m.push(); }", source)
+    pg.wait_for_function("(t) => document.querySelector('.now .title').innerText.trim() === t", arg="SECOND " + source.upper(), timeout=1200)   # well before any hold (spotify/nas wait >= 1.5 s)
+    assert not pg.evaluate("() => document.querySelector('.now').classList.contains('loading')")
