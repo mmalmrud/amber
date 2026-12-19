@@ -369,7 +369,8 @@ def test_top_bar_fits_960x544_with_a_32_char_device_name(page):
     assert page.evaluate("() => { const e = document.getElementById('st-bt'); return e.scrollWidth > e.clientWidth; }")      # truncated with an ellipsis
     assert page.inner_text("#st-net") == "WIFI 72%" and page.inner_text("#st-play") == "[>]"
     out, kbd, st = page.locator("#st-out").bounding_box(), page.locator("#kbd").bounding_box(), page.locator("#status").bounding_box()
-    assert out["x"] + out["width"] <= kbd["x"] and out["x"] + out["width"] <= st["x"] + st["width"] + 0.5
+    edge = kbd["x"] if kbd else 960                                   # KBD shows only with a text field (UX2-29)
+    assert out["x"] + out["width"] <= edge and out["x"] + out["width"] <= st["x"] + st["width"] + 0.5
     mock(page, "s.network.wifi.state = 'disconnected'; s.now.playing = false")
     page.wait_for_function("document.getElementById('st-net').textContent === 'OFFLINE' && document.getElementById('st-play').textContent === '[||]'")
 
