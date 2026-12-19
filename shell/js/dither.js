@@ -47,7 +47,7 @@ function logoPlaceholder() {
     const x = 16 + i * 50;
     g.fillStyle = i % 2 ? '#000' : grey(92); g.fillRect(x, 116, 44, 44);
     g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(x + 1, 117, 42, 42);
-    g.save(); g.translate(x + 10, 126); g.scale(6, 4); g.lineWidth = .75; g.lineJoin = 'miter'; g.stroke(new Path2D(d)); g.restore();
+    g.save(); g.translate(x + 10, 126); g.scale(6, 4); g.lineWidth = 1.1; g.lineJoin = 'miter'; g.stroke(new Path2D(d)); g.restore();
   });
   g.fillStyle = grey(144); g.fillRect(16, 99, 244, 2); g.fillRect(16, 175, 244, 2);
   g.fillStyle = grey(144); g.fillRect(16, 104, 244, 3); g.fillRect(16, 169, 244, 3);

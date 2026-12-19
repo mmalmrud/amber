@@ -50,3 +50,12 @@ def test_now_shows_logo_for_a_no_cover_track_and_real_covers_are_unchanged(page)
 def test_phone_placeholder_kept():
     src = (SHELL / "js/dither.js").read_text()
     assert "function phonePlaceholder()" in src and "if (kind === 'phone') return phonePlaceholder();" in src
+
+
+def test_letter_strokes_survive_at_list_thumbnail_size(page):
+    # the M tile (outlined, black inside) at 132 px: the glyph interior (inside the 1 px tile outline) must keep plenty of lit pixels
+    n = page.evaluate("""async () => { const c = await (await import('/js/dither.js')).ditherCover(null, 132), k = 132 / 276;
+      const x0 = Math.round(70 * k), x1 = Math.round(106 * k), y0 = Math.round(120 * k), y1 = Math.round(156 * k);
+      const d = c.getContext('2d').getImageData(x0, y0, x1 - x0, y1 - y0).data; let lit = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] > 150) lit++; return lit; }""")
+    assert n >= 60
