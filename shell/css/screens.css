@@ -173,7 +173,7 @@
 .brow .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--fs-l);line-height:30px}
 .brow .sb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--fs-s);line-height:24px;margin-top:3px}
 .brow .rt{flex:none;min-width:48px;text-align:right;font-size:var(--fs-m)}
-.brow .plus{flex:none;width:64px;min-width:64px;height:64px;padding:0;font-size:var(--fs-xl);line-height:52px;margin-right:-8px}      /* the visible way to the action sheet */
+.brow .plus{flex:none;width:64px;min-width:64px;height:64px;padding:0;font-size:var(--fs-xl);line-height:52px;margin-right:0}      /* the visible way to the action sheet */
 .ldg::after{content:'|';margin-left:12px;animation:spin .8s steps(1) infinite}
 @keyframes spin{0%{content:'|'}25%{content:'/'}50%{content:'-'}75%{content:'\\'}}
 .brow.dim{opacity:.4}
@@ -457,3 +457,7 @@ html.short .netip .iprow{margin-top:4px}
 /* impl-notes */
 .brow .qdone{margin-left:10px;padding:0 6px;background:var(--a);color:#000}        /* QUEUED tag on a row added to the queue this session */
 .bnote.qhint{margin:4px 0}
+/* impl-sheet: '+' queues, '...' opens the sheet; both 64 px; the sheet title is --fs-l */
+.brow .more{flex:none;width:64px;min-width:64px;height:64px;padding:0 0 12px;font-size:var(--fs-xl);line-height:52px;margin-right:-8px}
+.brow .plus.done{background:var(--a);color:#000}
+.stitle .nm{font-size:var(--fs-l);color:var(--a)}

@@ -244,12 +244,19 @@ export function createBrowse(ctx) {
     el.addEventListener('contextmenu', e => e.preventDefault());
   }
 
-  // the visible way to the action sheet (PLAY NEXT, ADD TO QUEUE ...): a 64 x 64 + at the right edge of a playable row. Tap or long press of the row work too.
+  // impl-sheet: two 64 x 64 buttons at the right edge of a playable row. '+' = ADD TO QUEUE straight away (tracks, videos); '...' = the full sheet (all playable
+  // rows). Tap on a track row plays from there, a long press opens the sheet too. The encoder pushes a row to open the sheet (it reaches every action there).
   function plusBtn(item, f, index) {
-    const b = h('button', { class: 'btn plus', 'data-act': 'actions', 'aria-label': 'actions', onclick: e => { e.stopPropagation(); openSheet(item, f, index); } }, '+');
+    const b = h('button', { class: 'btn plus', 'data-act': 'queue', 'aria-label': t('ADD TO QUEUE'), onclick: e => { e.stopPropagation(); runAction({ args: { uri: item.uri, action: 'queue' } }, item); } }, '+');
     b.addEventListener('pointerdown', e => e.stopPropagation());              // not the start of a long press on the row
     return b;
   }
+  function moreBtn(item, f, index) {
+    const b = h('button', { class: 'btn more', 'data-act': 'actions', 'aria-label': t('MORE'), onclick: e => { e.stopPropagation(); openSheet(item, f, index); } }, '...');
+    b.addEventListener('pointerdown', e => e.stopPropagation());
+    return b;
+  }
+  const directQueue = item => (item.type === 'track' || item.kind === 'video') && !!(CAPS[srcOf(item.uri)] || {}).queue;
   const loadingNote = () => h('div', { class: 'bnote d ldg' }, t('LOADING...'));
 
   // impl-notes: what was queued this session, per URI: {queue: n, next: n} taps. Persistent feedback for ADD TO QUEUE / PLAY NEXT: a tag on the row and the
@@ -262,18 +269,22 @@ export function createBrowse(ctx) {
     if (!n) { tag?.remove(); return; }
     if (!tag) { tag = h('span', { class: 'qdone' }); el.querySelector('.sb')?.append(tag); }
     tag.textContent = qTagText(n);
+    el.querySelector('.plus')?.classList.add('done');
   }
   // one 72 px list row
   function rowEl(item, f, index) {
-    const act = () => (item.browsable ? open(item) : item.unplayable ? null : openSheet(item, f, index));
+    const tap = () => { const a = actionsFor(item, f, index)[0]; if (a) runAction(a, item); };         // impl-sheet: a track row plays from here
+    const act = () => (item.browsable ? open(item) : item.unplayable ? null : item.type === 'track' && !item.kind ? tap() : openSheet(item, f, index));
+    const push = () => (item.browsable ? open(item) : item.unplayable ? null : openSheet(item, f, index));
     const el = h('div', { class: 'brow' + (item.browsable ? ' br-b' : ' br-t') + (item.unplayable ? ' dim' : ''), role: 'button', 'data-uri': item.uri },
       cover(item.image, 56),
       h('div', { class: 'tx' }, h('div', { class: 'nm' }, nm(item)), h('div', { class: 'sb d' }, [item.unplayable ? t('NOT PLAYABLE') : sub(item.subtitle, item).trim(), !item.browsable && item.duration_ms ? mmss(item.duration_ms / 1000) : ''].filter(Boolean).join(' · ') || ' ')),
       item.browsable ? h('div', { class: 'rt d' }, '>') : null,
-      item.playable && !item.unplayable ? plusBtn(item, f, index) : null);
+      item.playable && !item.unplayable && directQueue(item) ? plusBtn(item, f, index) : null,
+      item.playable && !item.unplayable ? moreBtn(item, f, index) : null);
     paintQTag(el, item.uri);
     bindPress(el, item, f, index, act);
-    focusItems.push({ el, kind: 'press', activate: act, uri: item.uri });
+    focusItems.push({ el, kind: 'press', activate: push, uri: item.uri });
     return el;
   }
 
@@ -462,7 +473,7 @@ export function createBrowse(ctx) {
       add(t('ADD TO QUEUE'), { uri: item.uri, action: 'queue' });
     } else if (item.type === 'track') {
       if (caps.fromHere && IN_CONTEXT.test(f.path || '') && f.kind === 'page') add(t('PLAY FROM HERE'), { path: f.path, action: 'from_here', from_item_id: item.uri, index, following: followingUris(f, index), ...(f.rev ? { order: 'reverse' } : {}) }, { go: true });
-      add(t('PLAY NOW'), { uri: item.uri, action: 'now' }, { go: true });
+      add(t('ONLY THIS TRACK'), { uri: item.uri, action: 'now' }, { go: true });
       if (caps.next) add(t('PLAY NEXT'), { uri: item.uri, action: 'next' });
       if (caps.queue) add(t('ADD TO QUEUE'), { uri: item.uri, action: 'queue' });
     } else {

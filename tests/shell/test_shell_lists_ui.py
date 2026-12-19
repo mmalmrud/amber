@@ -121,15 +121,20 @@ def open_chill(pg):
     pg.wait_for_selector(".brow.br-t")
 
 
-def test_plus_button_on_track_rows_opens_the_sheet(page):
+def test_plus_queues_directly_and_more_opens_the_sheet_on_track_rows(page):
     open_chill(page)
     row = page.locator(".brow.br-t").first
     plus = row.locator(".plus")
     b = plus.bounding_box()
     assert b["width"] == 64 and b["height"] == 64
-    plus.click()
+    more = row.locator(".more").bounding_box()
+    assert more["width"] == 64 and more["height"] == 64
+    plus.click()                                                           # direct add: no sheet, the row is tagged
+    page.wait_for_selector(".qdone")
+    assert page.locator(".sheet").count() == 0
+    row.locator(".more").click()
     page.wait_for_selector(".sheet")
-    assert "ADD TO QUEUE" in page.inner_text(".sheet")
+    assert "ADD TO QUEUE" in page.inner_text(".sheet") or "IN QUEUE" in page.inner_text(".sheet")
     page.click(".sheet .sx")
     assert ":" in row.locator(".sb").inner_text()           # the duration sits under the title
     assert row.locator(".rt").count() == 0

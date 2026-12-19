@@ -108,7 +108,7 @@ def open_chill_sheet(page):
     page.locator(".brow.all", has_text=re.compile("SEE ALL PLAYLISTS|VISA ALLA SPELLISTOR")).first.click()
     page.locator(".tile", has_text="Chill").first.click()
     page.wait_for_selector(".bdetail")
-    page.locator(".brow.br-t").nth(2).click()
+    page.locator(".brow.br-t").nth(2).locator(".more").click()
     page.wait_for_selector(".sheet")
 
 

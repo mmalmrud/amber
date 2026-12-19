@@ -138,7 +138,7 @@ def test_queue_count_row_tag_and_in_queue_label_after_add_and_double_add(page, s
     n0 = int(base.split()[-1]) if base.split()[-1].isdigit() else 0
     assert base.split()[0] == word_q
     row = go_chill_track(page, 2)
-    row.click()
+    row.locator('.more').click()
     page.wait_for_selector(".sheet")
     page.locator(".sbtn").nth(-1).click()                                   # ADD TO QUEUE
     page.wait_for_selector(".sbtn.done")

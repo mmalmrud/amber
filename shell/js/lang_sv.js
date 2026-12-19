@@ -479,5 +479,7 @@ export const SV = {
   'IN QUEUE ({n})': 'I KÖN ({n})', 'QUEUED': 'I KÖN', 'QUEUED x{n}': 'I KÖN x{n}',
   // impl-bt
   'AUTO SOURCE: A PHONE THAT STARTS PLAYING TAKES OVER (LAST STARTED WINS)': 'AUTOKÄLLA: EN TELEFON SOM BÖRJAR SPELA TAR ÖVER (SENAST STARTADE VINNER)',
+  // impl-sheet
+  'ONLY THIS TRACK': 'BARA DEN HÄR LÅTEN',
 };
 
