@@ -54,7 +54,8 @@ PLAYER = "org.bluez.MediaPlayer1"
 TRANSPORT = "org.bluez.MediaTransport1"
 AGENT_MANAGER = "org.bluez.AgentManager1"
 AGENT_PATH = "/amber/agent"
-AGENT_CAPABILITY = "NoInputNoOutput"            # Just Works pairing
+AGENT_CAPABILITY = "DisplayYesNo"               # numeric comparison: the panel shows the passkey, the user confirms it matches the phone
+CONFIRM_TIMEOUT_S = 30.0                        # no answer to a passkey prompt in this time: the pairing is refused
 REJECTED = "org.bluez.Error.Rejected"
 
 # A2DP source/sink, advanced audio distribution, AVRCP target/controller/remote control
@@ -325,6 +326,8 @@ class BluetoothService:
         self._until: Optional[float] = None             # wall-clock end of the pairing window
         self._pair_timer: Optional[asyncio.Task] = None
         self._pairing_devs: set[str] = set()            # devices that asked for pairing in the window
+        self.confirm_timeout_s = CONFIRM_TIMEOUT_S
+        self._confirm: Optional[dict] = None            # the passkey prompt being shown: {device, addr, name, passkey, until, fut}
         self._run_task: Optional[asyncio.Task] = None
         self._first: Optional[asyncio.Future] = None
         self._lost = asyncio.Event()
@@ -602,13 +605,14 @@ class BluetoothService:
 
     @staticmethod
     def _public(st: dict) -> dict:
-        return {k: v for k, v in st.items() if not k.startswith("_")}
+        return {k: v for k, v in st.items() if not k.startswith("_") and k not in ("fut", "device")}
 
     def snapshot(self) -> dict:
         devs = self.devices()
         ap = self._active_player()
         return {"available": self._available,
                 "pairing": {"active": self._until is not None, "until": self._until},
+                "confirm": self._public(self._confirm) if self._confirm else None,
                 "devices": devs,
                 "connected": any(d["connected"] for d in devs),
                 "playing": any(s == "active" for s in self._transports.values()),
@@ -724,6 +728,7 @@ class BluetoothService:
         was = self._until is not None
         self._until = None
         self._pairing_devs.clear()
+        self._drop_confirm("window closed")
         if self._adapter:
             for prop in ("Discoverable", "Pairable"):
                 try:
@@ -837,14 +842,58 @@ class BluetoothService:
 
     async def agent_cancel(self) -> None:
         log.debug("bluetooth pairing cancelled by the remote or bluetoothd")
+        self._drop_confirm("cancelled by the phone")
 
     def _window_open(self) -> bool:
         return self._until is not None
 
     async def agent_request_confirmation(self, device: str, passkey: int) -> None:
+        """Numeric comparison: show the 6-digit passkey on the panel and wait for CONFIRM / REJECT (bt.pair_confirm).
+        Reject, timeout, the window closing or a new request for another device refuse the pairing."""
         if not self._window_open():
             raise AgentRejected("pairing window closed")
         self._pairing_devs.add(device)
+        self._drop_confirm("replaced")
+        props = self._dev.get(device, {})
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future = loop.create_future()
+        self._confirm = {"device": device, "addr": addr_of(device, props),
+                         "name": str(props.get("Alias") or props.get("Name") or addr_of(device, props)),
+                         "passkey": f"{int(passkey):06d}", "until": self._clock() + self.confirm_timeout_s, "fut": fut}
+        log.info("pairing passkey requested by %s", self._confirm["addr"])
+        self._notify()
+        try:
+            ok = await asyncio.wait_for(asyncio.shield(fut), self.confirm_timeout_s)
+        except asyncio.TimeoutError:
+            ok = False
+            log.info("pairing passkey not answered: refused")
+        except asyncio.CancelledError:
+            ok = False
+            raise
+        finally:
+            if self._confirm is not None and self._confirm["fut"] is fut:
+                self._confirm = None
+            if not fut.done():
+                fut.cancel()
+            self._notify()
+        if not ok:
+            self._pairing_devs.discard(device)
+            raise AgentRejected("passkey not confirmed")
+
+    def _drop_confirm(self, why: str) -> None:
+        """Resolve the pending prompt as refused (its agent call raises Rejected)."""
+        c = self._confirm
+        if c and not c["fut"].done():
+            log.info("pairing passkey prompt dropped: %s", why)
+            c["fut"].set_result(False)
+
+    def pair_confirm(self, accept: bool) -> bool:
+        """The user's answer to the passkey prompt. False when there is none (already timed out or cancelled)."""
+        c = self._confirm
+        if not c or c["fut"].done():
+            return False
+        c["fut"].set_result(bool(accept))
+        return True
 
     async def agent_request_authorization(self, device: str) -> None:
         if not self._window_open():
@@ -887,6 +936,7 @@ class MockBluetooth:
         self._until: Optional[float] = None
         self._timer: Optional[asyncio.Task] = None
         self._devs = {"AA:BB:CC:00:11:22": {"name": "Mock Phone", "connected": False, "trusted": True}}
+        self._confirm: Optional[dict] = None            # the passkey prompt of simulate_pair(confirm=True)
         self._playing = False
         self._status = "stopped"
         self._pos, self._t0 = 0.0, clock()
@@ -942,6 +992,7 @@ class MockBluetooth:
             player = {"status": self._status, "title": "Mock Stream", "artist": "Mock Phone",
                       "album": "Bluetooth", "duration_s": 240.0, "position_s": pos, "updated_at": self._clock()}
         return {"available": True, "pairing": {"active": self._until is not None, "until": self._until},
+                "confirm": dict(self._confirm) if self._confirm else None,
                 "devices": devs, "connected": connected, "playing": connected and self._playing,
                 "player": player}
 
@@ -960,10 +1011,21 @@ class MockBluetooth:
         self._timer = None
         await self.pair_cancel()
 
+    def pair_confirm(self, accept):
+        c, self._confirm = self._confirm, None
+        if not c:
+            return False
+        if accept:
+            self._devs[c["addr"]] = {"name": c["name"], "connected": True, "trusted": True}
+            self._until = None
+        self._fire()
+        return True
+
     async def pair_cancel(self):
         t, self._timer = self._timer, None
         if t and t is not asyncio.current_task():
             t.cancel()
+        self._confirm = None
         if self._until is not None:
             self._until = None
             self._fire()
@@ -1014,8 +1076,11 @@ class MockBluetooth:
     prev = next
 
     # dev helpers
-    def simulate_pair(self, addr="DD:EE:FF:33:44:55", name="Mock Visitor"):
-        if self._until is not None:
+    def simulate_pair(self, addr="DD:EE:FF:33:44:55", name="Mock Visitor", confirm=False):
+        if self._until is not None and confirm:         # numeric comparison: the passkey waits for pair_confirm()
+            self._confirm = {"addr": addr, "name": name, "passkey": "123456", "until": self._clock() + CONFIRM_TIMEOUT_S}
+            self._fire()
+        elif self._until is not None:
             self._devs[addr] = {"name": name, "connected": True, "trusted": True}
             self._until = None
             t, self._timer = self._timer, None

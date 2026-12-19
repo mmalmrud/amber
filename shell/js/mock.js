@@ -283,7 +283,7 @@ export function createMock(store) {
     dsp: { bypass: false, preset: 'custom', clipped: false, clip: { count: 0, last_at: null }, user_presets: [], headroom_db: 3, state: 'running' },
     display: { power: 'on' }, sleep: { minutes: 0, remaining_s: 0 }, standby: false,
     spotify: spotifyState(new URLSearchParams(location.search).get('signed') !== '0'),
-    bluetooth: { available: true, pairing: { active: false, until: null }, connected: false, playing: false,
+    bluetooth: { available: true, pairing: { active: false, until: null }, confirm: null, connected: false, playing: false,
       devices: [{ addr: 'AA:BB:CC:00:11:22', name: 'Mock Phone', paired: true, connected: false, trusted: true }, { addr: 'AA:BB:CC:33:44:55', name: 'Kitchen Tablet With A Rather Long Name', paired: true, connected: false, trusted: true }] },
     nas: { servers: [], scanning: false, discovering: false, discovered: [] }, youtube: { available: true, running: false, video: false, video_hidden: false },
     usb: { available: false, state: 'idle', error: null, device: null, name: null, level_db: null, inputs: [] },
@@ -412,6 +412,10 @@ export function createMock(store) {
   const netSync = () => { netBuild(); push(); };
   netBuild();
   const needNet = () => { if (!nm.avail) throw new Error('NETWORK MANAGER NOT AVAILABLE'); };
+  // a phone asks to pair: the passkey prompt (window.amberMock.btPrompt(); the backend drops it after 30 s, or when the phone cancels: btPromptCancel())
+  let btPromptTimer = 0;
+  const btPromptCancel = () => { clearTimeout(btPromptTimer); st.bluetooth.confirm = null; push(); };
+  const btPrompt = (name = 'Mock Visitor', passkey = '123456') => { clearTimeout(btPromptTimer); st.bluetooth.confirm = { addr: 'DD:EE:FF:33:44:55', name, passkey, until: nowS() + 30 }; btPromptTimer = setTimeout(btPromptCancel, 30000); push(); };
   const btPairEnd = () => { clearTimeout(btTimer); st.bluetooth.pairing = { active: false, until: null }; push(); };
   const sp = (name, f) => (a = {}) => {                       // browse commands: honour sign-in, a forced failure and a fake latency
     if (!st.spotify.signed_in && !/^(nas|youtube):/.test(String(a.path || '')) && a.source !== 'nas' && a.source !== 'youtube') throw new Error('not signed in to Spotify');
@@ -637,6 +641,12 @@ export function createMock(store) {
       const secs = a.seconds || settings.values.bluetooth.pair_window_s;
       clearTimeout(btTimer); btTimer = setTimeout(btPairEnd, secs * 1000);
       st.bluetooth.pairing = { active: true, until: nowS() + secs }; push(); return { until: st.bluetooth.pairing.until };
+    },
+    'bt.pair_confirm': a => {
+      const c = st.bluetooth.confirm; dev.btCalls.push({ cmd: 'pair_confirm', ...a });
+      if (!c) throw new Error('NO PAIRING TO CONFIRM');
+      clearTimeout(btPromptTimer); st.bluetooth.confirm = null;
+      if (a.accept) { st.bluetooth.devices.push({ addr: c.addr, name: c.name, paired: true, connected: false, trusted: true }); btPairEnd(); } else push();
     },
     'bt.pair_cancel': () => { dev.btCalls.push({ cmd: 'pair_cancel' }); btPairEnd(); },
     'usb.play': a => { dev.usbCalls.push({ cmd: 'play', ...a }); if (!st.usb.inputs.some(i => i.id === a.device)) throw new Error('NO SUCH USB INPUT'); usbPlay(a.device); push(); },
@@ -881,7 +891,7 @@ export function createMock(store) {
     usbRefresh(); push();
   };
   const expireSleep = () => { if (!st.sleep.minutes) return; st.sleep = { minutes: 0, remaining_s: 0 }; st.now.playing = false; store.event('notice', { text: 'SLEEP TIMER: STOPPED' }); sync(true); };
-  window.amberMock = { expireSleep, usbUnplug, handlers, queue: mq, pushQueue, event: (n, d) => store.event(n, d), dev, state: st, settings, push, pushSettings, setHeadphones, loadTrack: i => { loadTrack(i); sync(true); }, grabbed: () => grabbed };
+  window.amberMock = { btPrompt, btPromptCancel, expireSleep, usbUnplug, handlers, queue: mq, pushQueue, event: (n, d) => store.event(n, d), dev, state: st, settings, push, pushSettings, setHeadphones, loadTrack: i => { loadTrack(i); sync(true); }, grabbed: () => grabbed };
   return {
     onopen: null,
     start() {
