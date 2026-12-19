@@ -8,6 +8,7 @@ import { createOutputs, outputsSummary } from './outputs.js';
 import { createUpdate, isUpdate } from './update.js';
 import { createSystem, isSystem } from './system.js';
 import { createNetwork, networkSummary } from './network.js';
+import { createApply, isApply } from './apply.js';
 import { createRoom, isRoom, roomSummary } from './roomcorr.js';
 import { t, tr } from '../i18n.js';
 
@@ -59,7 +60,7 @@ function oneCol(ctx, items, title, groups, note) {
 }
 function audio(ctx, items) {
   const keys = store.keys(/^(audio|vu)\./), fmt = keys.filter(k => /sample_rate|resampler|dither|bits|limiter/.test(k));
-  return oneCol(ctx, items, t('SYS / AUDIO SETTINGS'), [[t('FORMAT & LIMITS'), fmt], [t('LEVELS & METERS'), keys.filter(k => !fmt.includes(k))]], t('SAMPLE RATE ALSO NEEDS ./INSTALL.SH TO MATCH PIPEWIRE · BRIEF DROPOUT ON CHANGE'));
+  return oneCol(ctx, items, t('SYS / AUDIO SETTINGS'), [[t('FORMAT & LIMITS'), fmt], [t('LEVELS & METERS'), keys.filter(k => !fmt.includes(k))]], t('SETTINGS WITH > OPEN A PAGE: CHOOSE, THEN APPLY · APPLYING CAUSES A BRIEF DROPOUT'));
 }
 function display(ctx, items) {
   const dk = DISPLAY_KEYS.filter(k => store.schemaFor(k) && store.schemaFor(k).ui !== false);
@@ -68,17 +69,18 @@ function display(ctx, items) {
 }
 const isOut = sub => sub === 'outputs' || (sub || '').startsWith('out:') || (sub || '').startsWith('dev:');
 export function createSys(ctx, route) {
-  const outs = createOutputs(ctx, route), upd = createUpdate(ctx, route), net = createNetwork(ctx, route), room = createRoom(ctx, route), sysp = createSystem(ctx, route);
+  const outs = createOutputs(ctx, route), upd = createUpdate(ctx, route), net = createNetwork(ctx, route), room = createRoom(ctx, route), sysp = createSystem(ctx, route), apl = createApply(ctx);
   const isNet = () => route.sub === 'network';
   return {
-    sig: () => store.state ? (isNet() ? net.sig() : isRoom(route.sub) ? room.sig() : isSystem(route.sub) ? sysp.sig() : isOut(route.sub) ? outs.sig() : isUpdate(route.sub) ? upd.sig() : JSON.stringify([route.sub, store.state.output, store.settings.values, Object.keys(store.settings.schema).length, route.sub ? 0 : [outputsSummary(), store.state.update?.status, networkSummary()]])) : '',
+    sig: () => store.state ? (isApply(route.sub) ? apl.sig() : isNet() ? net.sig() : isRoom(route.sub) ? room.sig() : isSystem(route.sub) ? sysp.sig() : isOut(route.sub) ? outs.sig() : isUpdate(route.sub) ? upd.sig() : JSON.stringify([route.sub, store.state.output, store.settings.values, Object.keys(store.settings.schema).length, route.sub ? 0 : [outputsSummary(), store.state.update?.status, networkSummary()]])) : '',
     keepScroll: () => isOut(route.sub) || route.sub === 'audio' || route.sub === 'display',      // plain list pages: a push keeps the scroll (wizards and scans start at the top)
-    sheetOpen: () => outs.sheetOpen() || net.sheetOpen(), back: () => (net.sheetOpen() ? net.back() : outs.back()), leave: () => { outs.leave(); net.leave(); room.leave(); sysp.leave(); },
+    sheetOpen: () => outs.sheetOpen() || net.sheetOpen(), back: () => (net.sheetOpen() ? net.back() : outs.back()), leave: () => { apl.leave(); outs.leave(); net.leave(); room.leave(); sysp.leave(); },
     navSticky: () => isRoom(route.sub),                            // the room-correction wizard keeps NAV (the knob) until it ends
     onLong: () => isRoom(route.sub) && room.onLong(),            // encoder long-press: the wizard asks before it cancels a run
-    parent: sub => (sub === 'system:reboot' || sub === 'poweroff' ? 'system' : isRoom(sub) ? room.parent(sub) : isOut(sub) ? outs.parent(sub) : sub?.startsWith('update:') ? 'update' : null),          // BACK from OUTPUTS sub-screens goes one level up
+    parent: sub => (isApply(sub) ? apl.parent() : sub === 'system:reboot' || sub === 'poweroff' ? 'system' : isRoom(sub) ? room.parent(sub) : isOut(sub) ? outs.parent(sub) : sub?.startsWith('update:') ? 'update' : null),          // BACK from OUTPUTS sub-screens goes one level up
     build(items) {
       if (!store.state) return h('div');
+      if (isApply(route.sub)) return apl.build(items);
       if (isOut(route.sub)) return outs.build(items);
       if (isUpdate(route.sub)) return upd.build(items);
       if (isSystem(route.sub)) return sysp.build(items);

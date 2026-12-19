@@ -2,6 +2,7 @@
 import { store } from './store.js';
 import { h, clamp, pct, labelFor, fmtValue, pretty } from './dom.js';
 import { focus } from './focus.js';
+import { openApply, needsApply } from './screens/apply.js';
 import { t, tr, errText, onLang } from './i18n.js';
 
 let ctl = { cmd: () => Promise.resolve() };
@@ -9,72 +10,7 @@ export const bindControls = c => { ctl = c; };
 
 export function setValue(key, value) {
   store.setLocal(key, value);
-  return ctl.cmd('settings.set', { key, value }).then(level => { noteApply(level); return level; }, e => { ctl.fail?.(e); });
-}
-
-// ---- RESTART NEEDED / REBOOT NEEDED: a setting with apply restart|reboot takes effect only after that. The banner stays (bottom of the
-// content area, above everything) until its button is pressed; a reboot need supersedes a restart need. One helper for every screen.
-// state.audio.pending ({key: {requested, running}} for every restart-level setting whose value differs from the running one) is the
-// authority for RESTART NEEDED when the backend sends it: changing a value back clears the note. Without it (older backend) the note is sticky.
-let needed = null, restartPend = false, bar = null, installNeeded = false, installing = false, sawApplying = false, installError = null;
-export const applyNeeded = () => needed;
-export function noteApply(level) {
-  if (level === 'install') { installNeeded = true; drawBar(); return; }               // stored, but only the installer makes it so: a note and an APPLY button
-  if (level !== 'restart' && level !== 'reboot') return;
-  if (level === 'restart' && store.state?.audio?.pending !== undefined) return;     // the backend tracks it: the next state decides
-  if (needed === 'reboot') return;
-  needed = level; drawBar();
-}
-store.sub(k => {
-  if (k !== 'state') return;
-  const u = store.state?.update;
-  if (installing) {                                                    // APPLY pressed: RESTARTING shows until the new backend is back; a failed install ends it here
-    if (u?.status === 'applying') sawApplying = true;
-    else if (sawApplying && u?.status === 'failed') { installing = false; installError = String(u.error || 'UNKNOWN ERROR'); store.setRestarting(false); drawBar(); return; }
-  }
-  const sp = store.state?.audio?.pending;
-  if (sp !== undefined) {
-    const rp = Object.keys(sp || {}).length > 0;
-    if (rp !== restartPend) { restartPend = rp; drawBar(); }
-  }
-  const pend = store.state?.audio?.rate_pending;
-  if (pend && !installNeeded && needed == null) { installNeeded = true; drawBar(); return; }          // a rate is pending (also after a panel reload or a failed install)
-  if (installNeeded && store.state?.audio && !pend) { installNeeded = installing = false; installError = null; drawBar(); }
-});
-onLang(() => { if (bar) drawBar(); });                                 // the note and its button follow a language change
-function drawBar() {
-  bar?.remove(); bar = null;
-  const need = needed || (restartPend ? 'restart' : null);
-  if (!need && installNeeded) {
-    const kids = [h('span', {}, installError ? t('INSTALL FAILED: {why}', { why: tr(installError).toUpperCase().slice(0, 90) }) : t('SAMPLE RATE CHANGE NEEDS INSTALL (NOT ACTIVE YET)')),
-      h('button', { class: 'btn big tbtn', 'data-act': 'apply-install', onclick: () => confirmApply('install', t('APPLY')) }, t('APPLY'))];
-    bar = h('div', { class: 'applybar' + (installError ? ' bad' : ''), 'data-need': 'install' }, ...kids);
-    (document.getElementById('content') || document.body).append(bar); return;
-  }
-  if (!need) return;
-  const lv = need, word = lv === 'reboot' ? t('REBOOT') : t('RESTART');
-  const go = () => confirmApply(lv, word);
-  bar = h('div', { class: 'applybar', 'data-need': lv }, h('span', {}, t('{what} NEEDED', { what: word })), h('button', { class: 'btn big tbtn', 'data-act': 'apply-' + lv, onclick: go }, t('{what} NOW', { what: word })));
-  (document.getElementById('content') || document.body).append(bar);
-}
-
-// The banner button first opens a confirm sheet; only its confirm button sends the command. CANCEL sends nothing and keeps the banner.
-let confirmEl = null;
-function closeConfirm() { if (!confirmEl) return; const c = confirmEl; confirmEl = null; c.el.remove(); ctl.refresh?.(); focus.setIndex(c.idx); ctl.syncInput?.(); }
-function confirmApply(lv, word) {
-  if (confirmEl) return;
-  const inst = lv === 'install';
-  const run = inst ? () => {                                           // the installer on this checkout (no pull): the panel restarts when it is done
-    closeConfirm(); installError = null; installing = true; sawApplying = false; store.setRestarting(true);
-    ctl.cmd('update.install').catch(e => { installing = false; store.setRestarting(false); ctl.fail?.(e); });
-  } : () => { closeConfirm(); bar?.remove(); bar = null; needed = null; store.setRestarting(true); ctl.cmd('system.' + lv).catch(e => { store.setRestarting(false); ctl.fail?.(e); }); };
-  const cancel = h('button', { class: 'btn big sbtn', 'data-act': 'apply-cancel', onclick: closeConfirm }, t('CANCEL'));
-  const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'apply-confirm', onclick: run }, word);
-  const el = h('div', { class: 'sheetwrap', 'data-sheet': 'apply' }, h('div', { class: 'scrim', onclick: closeConfirm }),
-    h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, inst ? t('APPLY SAMPLE RATE?') : t('{what} NOW?', { what: word }))), inst ? h('div', { class: 'd', 'data-role': 'apply-text' }, t('A SHORT DROPOUT, THEN THE PANEL RESTARTS')) : null, h('div', { class: 'sgrid' }, cancel, ok)));
-  confirmEl = { el, idx: focus.index() };
-  (document.getElementById('content') || document.body).append(el);
-  focus.set([{ el: cancel, kind: 'press', activate: closeConfirm }, { el: ok, kind: 'press', activate: run }]); focus.setIndex(0); focus.show(); ctl.syncInput?.();
+  return ctl.cmd('settings.set', { key, value }).catch(e => { ctl.fail?.(e); });
 }
 
 // ---- text entry for string settings. Rules come from the schema entry: min_len, max_len, pattern (regex source), values (enum-like list).
@@ -98,7 +34,7 @@ export function editText(key) {
   const save = async () => {
     const p = textProblem(sc, input.value); if (p) { msg.textContent = p; msg.classList.add('bad'); return; }
     const v = input.value.trim();
-    try { await ctl.cmd('settings.set', { key, value: v }); store.setLocal(key, v); input.blur(); closeTextSheet(); noteApply(sc.apply); }
+    try { await ctl.cmd('settings.set', { key, value: v }); store.setLocal(key, v); input.blur(); closeTextSheet(); }
     catch (e) { msg.textContent = errText(e, 60); msg.classList.add('bad'); }
   };
   ok.onclick = save;
@@ -162,7 +98,11 @@ export function settingRow(key, items, opts = {}) {
   const v = store.get(key), step = stepper(key);
   const label = labelFor(key, sc);
   let row;
-  if (sc.type === 'bool') {
+  if (needsApply(key)) {                                              // restart / install / reboot level: its own sub-menu with APPLY and RETURN, nothing is written here
+    const go = () => openApply(key);
+    row = h('button', { class: 'row pad', 'data-apply': key, onclick: go }, h('span', { class: 'lbl' + (opts.dim ? ' d' : '') }, label), h('span', { class: 'v' }, fmtValue(sc, v) + ' >'));
+    items.push({ el: row, kind: 'press', activate: go });
+  } else if (sc.type === 'bool') {
     row = h('button', { class: 'row pad', onclick: () => step(1) }, h('span', { class: 'lbl' }, label), h('span', { class: v ? '' : 'd' }, v ? '[X] ' + t('ON') : '[ ] ' + t('OFF')));
     items.push({ el: row, kind: 'press', activate: () => step(1) });
   } else if (sc.type === 'string') {

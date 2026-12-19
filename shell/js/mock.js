@@ -277,7 +277,7 @@ export function createMock(store) {
   let ti = 0, grabbed = false, timer;
   const volDb = { speakers: -30, headphones: -45 };
   const st = {
-    version: 'mock', audio: { rate_pending: null, pending: {} }, now: { source: 'nas', title: '', artist: '', album: '', duration: 0, position: 0, updated_at: 0, playing: true, cover_url: null },
+    version: 'mock', audio: { running: {} }, now: { source: 'nas', title: '', artist: '', album: '', duration: 0, position: 0, updated_at: 0, playing: true, cover_url: null },
     volume: { db: -30, min_db: -80, max_db: -6, muted: false, output: 'speakers' },
     output: { mode: 'sub_mono', headphones: false, label: LABEL.sub_mono },
     dsp: { bypass: false, preset: 'custom', clipped: false, clip: { count: 0, last_at: null }, user_presets: [], headroom_db: 3, state: 'running' },
@@ -294,6 +294,12 @@ export function createMock(store) {
     services: { camilladsp: true, mpd: true, bluetooth: true, spotify: true, spotify_paired: true }, hardware: { dac_present: false, encoder: false, headphone_detect: false },
   };
   const settings = { schema: SCHEMA, values: structuredClone(VALUES) };
+  // state.audio.running: what every restart / reboot / install level setting runs with. A restart or reboot makes the saved values the running ones;
+  // the installed sample rate (48000 here) changes only when the install finishes.
+  const getPath = k => k.split('.').reduce((o, x) => o?.[x], settings.values);
+  const runNow = () => { for (const [k, sk] of Object.entries(SCHEMA)) if (sk.apply === 'restart' || sk.apply === 'reboot') st.audio.running[k] = structuredClone(getPath(k)); push(); };
+  for (const [k, sk] of Object.entries(SCHEMA)) if (sk.apply === 'restart' || sk.apply === 'reboot') st.audio.running[k] = structuredClone(getPath(k));
+  st.audio.running['audio.sample_rate'] = 48000;
   // ?outputs=extra: the CODEC is mapped as the extra output "rear" (bridges running). ?outputs=missing: the same, but the CODEC is unplugged.
   const scenario = new URLSearchParams(location.search).get('outputs');
   st.devices = [
@@ -666,12 +672,6 @@ export function createMock(store) {
         push();
       }
       if (a.key.startsWith('outputs.')) { syncDevices(); push(); }
-      if (a.key === 'audio.sample_rate') { st.audio.rate_pending = a.value !== 48000 ? { requested: a.value, running: 48000 } : null; setTimeout(push, 20); }     // the installed rate is 48000
-      if (sk?.apply === 'restart') {                                                        // pending until the value is back at what the backend started with
-        const run = (dev.running ||= {}); if (!(a.key in run)) run[a.key] = structuredClone(prev);
-        if (JSON.stringify(run[a.key]) === JSON.stringify(a.value)) delete st.audio.pending[a.key]; else st.audio.pending[a.key] = { requested: a.value, running: run[a.key] };
-        setTimeout(push, 20);
-      }
       pushSettings(); return sk?.apply || 'live';
     },
     // same rules as controller.set_extra_output / remove_extra_output
@@ -758,10 +758,11 @@ export function createMock(store) {
       if (st.update.status === 'applying') throw new Error('an update is already being installed');
       dev.updateCalls.push('install'); st.update.status = 'applying'; st.update.error = null; push();
       if (new URLSearchParams(location.search).get('update') === 'fail') setTimeout(() => { st.update.status = 'failed'; st.update.error = 'the update failed (exit-code, exit 1); see: journalctl -u amber-update.service'; push(); }, 600);
+      else if (!dev.holdInstall) setTimeout(() => { st.audio.running['audio.sample_rate'] = settings.values.audio.sample_rate; st.update.status = 'up_to_date'; push(); }, 300);   // the installer finished; the backend re-read the rate
     },
-    // both lists are read by tests: dev.systemCalls (update screen), dev.sysCalls (restart/reboot-needed banner)
-    'system.reboot': () => { dev.systemCalls.push('reboot'); dev.sysCalls = (dev.sysCalls || []).concat('reboot'); },
-    'system.restart': () => { dev.systemCalls.push('restart'); dev.sysCalls = (dev.sysCalls || []).concat('restart'); },
+    // both lists are read by tests: dev.systemCalls (update screen), dev.sysCalls (apply sub-menu); a restart / reboot makes the saved values the running ones
+    'system.reboot': () => { dev.systemCalls.push('reboot'); dev.sysCalls = (dev.sysCalls || []).concat('reboot'); runNow(); },
+    'system.restart': () => { dev.systemCalls.push('restart'); dev.sysCalls = (dev.sysCalls || []).concat('restart'); runNow(); },
     // ---- room correction wizard (SYS > ROOM CORRECTION). ?rc=nomic: no capture device, ?rc=quiet: an uncabled input's noise floor, ?rc=nolan: no network address, ?rc=weak: the first sweep is too quiet, ?rc=cal: a calibration file is active, ?rc=flat: the result has no bands (nothing to correct).
     // window.amberMock.dev.rcCalls records the commands; a sweep takes 300 ms per channel here; dev.rcPlaying = true simulates other audio playing.
     'rc.status': () => rcState(),
