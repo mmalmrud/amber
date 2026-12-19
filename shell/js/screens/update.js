@@ -1,4 +1,4 @@
-// SYS > UPDATE: version, last check, automatic updates, CHECK FOR UPDATES / UPDATE NOW, and a small SYSTEM section (REBOOT, RESTART BACKEND).
+// SYS > UPDATE: version, last check, automatic updates, CHECK FOR UPDATES / UPDATE NOW, and a small SYSTEM section (REBOOT, RESTART PLAYER).
 // Routes (all under tab 'sys'): 'update' is the screen, 'update:now' / 'update:reboot' / 'update:restart' are the confirm pages (like POWER DOWN).
 // The backend (state.update, commands update.check / update.apply / system.reboot / system.restart) does the work; see docs/ARCHITECTURE.md.
 import { store } from '../store.js';
@@ -109,7 +109,7 @@ export function createUpdate(ctx, route) {
       case 'update:os':
         return buildOs(items);
       case 'update:restart':
-        return confirmUpd(items, t('RESTART BACKEND?'), t('PLAYBACK STOPS BRIEFLY AND THE PANEL RECONNECTS'), t('RESTART'),
+        return confirmUpd(items, t('RESTART PLAYER?'), t('PLAYBACK STOPS BRIEFLY AND THE PANEL RECONNECTS'), t('RESTART'),
           () => { store.setRestarting(true); ctx.cmd('system.restart', {}).catch(e => { store.setRestarting(false); ctx.fail?.(e); }); });
       default: break;
     }
@@ -123,7 +123,7 @@ export function createUpdate(ctx, route) {
     const os = button(items, o.reboot_required ? t('OS UPDATES · REBOOT NEEDED') : o.total ? t('OS UPDATES · {n} WAITING', { n: o.total }) : t('OS UPDATES'), () => ctx.go('sys', 'update:os'), { id: 'os' });
     const sys = [
       button(items, t('REBOOT'), () => ctx.go('sys', 'update:reboot'), { id: 'reboot' }),
-      button(items, t('RESTART BACKEND'), () => ctx.go('sys', 'update:restart'), { id: 'restart' }),
+      button(items, t('RESTART PLAYER'), () => ctx.go('sys', 'update:restart'), { id: 'restart' }),
     ];
     return h('div', { class: 'scroll updscreen' }, head,
       h('div', { class: 'cols' },

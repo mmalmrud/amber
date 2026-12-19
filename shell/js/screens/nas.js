@@ -1,4 +1,4 @@
-// SRC / NAS: the configured servers (status, RESCAN, REMOVE) and the ADD NAS flow. Reached from SRC > NAS LIBRARY > EDIT.
+// SRC / NAS: the configured servers (status, RESCAN, REMOVE) and the ADD NAS flow. Reached from SRC > NAS LIBRARY > SETTINGS.
 // Routes (all under tab 'src'): 'nas' (the list) and 'nas:+' (the add flow, steps type > server > details > pick).
 //   type     SAMBA (SMB) | NFS | DLNA
 //   server   the servers found on the network (nas.discover) + ENTER MANUALLY

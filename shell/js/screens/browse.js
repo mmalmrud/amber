@@ -19,6 +19,7 @@ const HOME_ROWS = 5, LONG_MS = 500, DEBOUNCE_MS = 400, SEARCH_PAGE = 10, GROUPS 
 const srcOf = uri => String(uri || '').split(':', 1)[0];
 const IN_CONTEXT = /^(spotify:(album|playlist):[A-Za-z0-9]+|nas:(album|dir|dlna):.+)$/;
 const DETAIL = /^(spotify:(album|playlist|artist):|nas:(album|artist|dir|dlna):)/;
+const SEE_ALL = { 'spotify:recent': N_('SEE ALL RECENT'), 'spotify:playlists': N_('SEE ALL PLAYLISTS'), 'spotify:saved_albums': N_('SEE ALL SAVED ALBUMS') };   // full strings: Swedish needs different words (VISA ALLA SENAST SPELADE)
 const ALL = { 'spotify:recent': N_('RECENT'), 'spotify:playlists': N_('PLAYLISTS'), 'spotify:saved_albums': N_('SAVED ALBUMS') };   // home section -> full list (English; shown through t())
 // Fixed texts of the browse tree (the roots and library shortcuts the backend makes: `label: true`, and the NAS server rows, "SAMBA · OFFLINE") are
 // translated; names of music, artists, folders and servers are not.
@@ -371,7 +372,7 @@ export function createBrowse(ctx) {
         kids.push(section(tr(s.title), true));
         const capped = s.path && s.items.length > HOME_ROWS;
         (capped ? s.items.slice(0, HOME_ROWS) : s.items).forEach((it, i) => kids.push(rowEl(it, f, i)));
-        if (s.path) { const nm = ALL[s.path] || s.title; kids.push(pressRow('all', t('SEE ALL {name}', { name: tr(nm) }), () => open({ uri: s.path, name: nm }), '>')); }
+        if (s.path) { const nm = ALL[s.path] || s.title; kids.push(pressRow('all', SEE_ALL[s.path] ? t(SEE_ALL[s.path]) : t('SEE ALL {name}', { name: tr(nm) }), () => open({ uri: s.path, name: nm }), '>')); }
       }
       if (f.loaded && !shown && !f.signin && !f.error) kids.push(note(t('NOTHING HERE YET'), 'd'));
     } else {

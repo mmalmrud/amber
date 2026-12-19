@@ -434,7 +434,7 @@ def test_swedish_panel_has_no_untranslated_text(page):
     # DSP: presets in Swedish, the save and delete sheets, the crossover screen
     tab(page, "dsp")
     chips = page.evaluate("[...document.querySelectorAll('.chip')].map(c => c.textContent)")
-    assert chips[:5] == ["LINJÄR", "VARM", "LJUS", "RÖST", "LOUDNESS"], chips
+    assert chips[:5] == ["LINJÄR", "VARM", "LJUS", "RÖST", "LÅGVOLYM"], chips
     page.click("[data-act=save]"); settle(page, 200)
     page.fill(".sfield", "EGET 1"); page.fill(".sfield", "VARM"); settle(page, 100)
     assert "INBYGGT" in page.inner_text(".smsg")
