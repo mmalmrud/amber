@@ -222,7 +222,7 @@
 .abanner .atx{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--fs-m)}
 .abanner .abtn{min-width:160px;flex:none}
 .qback{width:124px;min-width:124px;height:64px;font-size:var(--fs-l);padding:0;flex:none}
-.qsrc .qlab{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qsrc .qlab{flex:1;min-width:0}
 
 /* BLUETOOTH screen (SRC > BLUETOOTH): header 76 px, status line, 72 px device rows with a 64 px FORGET button */
 .bhead .btpair{width:200px;min-width:200px;padding:0}
@@ -467,3 +467,10 @@ html.short .netip .iprow{margin-top:4px}
 .brow .more{flex:none;width:64px;min-width:64px;height:64px;padding:0 0 12px;font-size:var(--fs-xl);line-height:52px;margin-right:-8px}
 .brow .plus.done{background:var(--a);color:#000}
 .stitle .nm{font-size:var(--fs-l);color:var(--a)}
+
+/* impl-crumbs: the crumb of the one sub-head (screens/subhead.js): '<TAB> > PAGE > SUB', the last crumb bright, centred on the 64 px BACK button (the 76 px box, as high as the bar, is centred on it and so is its one line of text);
+   an overflow cuts the left end in JS (no text-overflow), so the last crumb stays visible */
+.crumb.title{text-overflow:clip;white-space:pre}
+.bhead.subhead .crumb.title{padding:0;margin:0;height:76px;line-height:76px;align-self:center;overflow:hidden;color:var(--d)}
+.crumb.title .cl{color:var(--a)}
+.qshare{padding:6px 16px 0;font-size:var(--fs-s);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:2px solid var(--b);padding-bottom:6px}

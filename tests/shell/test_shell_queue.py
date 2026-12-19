@@ -156,7 +156,7 @@ def test_queue_groups_rows_and_labels(page):
     open_queue(page)
     assert page.locator(".qcur .qtag").inner_text() == "NOW"
     assert "BLUE IN GREEN" in page.locator(".qcur .nm").inner_text().upper()
-    assert page.locator(".qlab").inner_text() == "SPOTIFY QUEUE · SHARED WITH YOUR PHONE"
+    assert page.locator(".qlab").inner_text() == "NOW > SPOTIFY QUEUE" and page.locator(".qshare").inner_text() == "SHARED WITH YOUR PHONE"
     assert page.locator(".bsec").all_inner_texts() == ["QUEUED BY YOU", "NEXT FROM KIND OF BLUE", "AUTOPLAY"]
     assert [page.locator(f".qrow[data-origin={o}]").count() for o in ("queue", "context", "autoplay")] == [3, 6, 2]
     assert page.evaluate("[...new Set([...document.querySelectorAll('.qrow')].map(r => r.offsetHeight))]") == [72]
@@ -218,7 +218,7 @@ def test_empty_state_has_browse_button(browser, server):
     shot(pg, "queue-empty")
     pg.locator(".qbrowse").click()
     pg.wait_for_selector(".brow")                                          # the Spotify browser
-    assert pg.locator(".crumb").inner_text().startswith("SPOTIFY")
+    assert pg.locator(".crumb").inner_text().startswith("SRC > SPOTIFY")
     assert pg.errors == []
     pg.close()
 
@@ -226,7 +226,7 @@ def test_empty_state_has_browse_button(browser, server):
 def test_nas_queue_empty_state(browser, server):
     pg = open_page(browser, server, "mock=1")                              # mock source is NAS
     open_queue(pg)
-    assert pg.locator(".qlab").inner_text() == "NAS QUEUE"
+    assert pg.locator(".qlab").inner_text() == "NOW > NAS QUEUE"
     assert "QUEUE IS EMPTY" in pg.locator(".qempty").inner_text()
     pg.close()
 
@@ -239,7 +239,7 @@ def test_youtube_queue_empty_state(page):
     page.click("[data-tab=now]")
     page.wait_for_timeout(350)
     open_queue(page)
-    assert page.locator(".qlab").inner_text() == "YOUTUBE"
+    assert page.locator(".qlab").inner_text() == "NOW > YOUTUBE"
     assert "QUEUE IS EMPTY" in page.locator(".qempty").inner_text()
 
 

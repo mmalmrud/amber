@@ -117,7 +117,7 @@ def test_menu_scrolls_to_the_last_row_with_the_encoder(opened):
 # ---------------------------------------------------------------- device list
 def test_device_list(opened):
     pg = opened("mock=1")
-    assert pg.inner_text(".subhead .title") == "SYS / OUTPUTS"
+    assert pg.inner_text(".subhead .title") == "SYS > OUTPUTS"
     rows = pg.locator(".dvrow")
     assert rows.count() == 3
     t = [rows.nth(i).inner_text().replace("\n", " | ") for i in range(3)]
@@ -146,7 +146,7 @@ def test_global_rows_on_the_list(opened):
     assert "OUTPUT MODE" in pg.inner_text("[data-row=mode]")
     pg.click("[data-row=mode]")                                                      # the global output mode keeps its own page
     pg.wait_for_function("document.querySelector('.subhead .title')?.textContent.includes('OUTPUT')")
-    assert pg.inner_text(".subhead .title") == "SYS / OUTPUTS / OUTPUT MODE"
+    assert pg.inner_text(".subhead .title") == "SYS > OUTPUTS > OUTPUT MODE"
     pg.click(".bk")                                                                  # BACK goes one level up, to OUTPUTS
     pg.wait_for_selector("[data-row=mode]")
 
@@ -181,7 +181,7 @@ def test_list_follows_other_clients(opened):
 def test_primary_page_has_every_fixed_output_with_its_settings(opened):
     pg = opened("mock=1")
     dev(pg, PRIMARY)
-    assert pg.inner_text(".subhead .title") == "SYS / OUTPUTS / DAC8X"
+    assert pg.inner_text(".subhead .title") == "SYS > OUTPUTS > DAC8X"
     assert pg.evaluate("[...document.querySelectorAll('[data-out]')].map(e => e.dataset.out)") == ["mains", "sub", "headphones", "vu"]
     assert pg.inner_text("[data-key=status] .v") == "ACTIVE" and "8CH" in pg.inner_text("[data-key=card] .v")
     assert pg.locator("[data-key=enabled]").count() == 0                               # the primary is always on
@@ -233,7 +233,7 @@ def test_primary_page_limits_and_delay_steps(opened):
 def test_card_off_page_has_the_enabled_toggle_and_no_settings(opened):
     pg = opened("mock=1")
     dev(pg, CODEC)
-    assert pg.inner_text(".subhead .title") == "SYS / OUTPUTS / BEHRINGER CODEC"
+    assert pg.inner_text(".subhead .title") == "SYS > OUTPUTS > BEHRINGER CODEC"
     assert pg.inner_text("[data-key=status] .v") == "OFF" and "[ ] OFF" in pg.inner_text("[data-key=enabled]")
     assert pg.locator("[data-out]").count() == 0 and pg.locator("[data-act=add]").count() == 0
 
@@ -373,7 +373,7 @@ def test_add_another_output_flow(opened):
     assert pg.locator("[data-out=rear] [data-act=remove]").count() == 0                # one output: ENABLED off removes it
     pg.click("[data-act=add]")
     pg.wait_for_selector(".sfield")
-    assert pg.inner_text(".subhead .title") == "SYS / OUTPUTS / ADD OUTPUT"
+    assert pg.inner_text(".subhead .title") == "SYS > OUTPUTS > ADD OUTPUT"
     assert pg.locator(".sfield").input_value() == "extra1"
     assert pg.inner_text("[data-key=device] .v") == "BEHRINGER CODEC" and pg.inner_text("[data-key=channels] .v") == "2"
     pg.locator(".sfield").fill("Rear Left")
@@ -381,7 +381,7 @@ def test_add_another_output_flow(opened):
     pg.locator(".sfield").fill("rl")
     pg.click("[data-act=save-extra]")
     pg.wait_for_selector("[data-out=rl]")                                              # back on the card's page
-    assert pg.inner_text(".subhead .title") == "SYS / OUTPUTS / BEHRINGER CODEC"
+    assert pg.inner_text(".subhead .title") == "SYS > OUTPUTS > BEHRINGER CODEC"
     assert calls(pg)[-1] == {"cmd": "set_extra", "name": "rl", "source": "mains", "device": CODEC, "channels": [1]}
     assert pg.locator("[data-out=rear] [data-act=remove]").count() == 1                # two outputs: each can go on its own
     pg.click("[data-out=rl] [data-act=remove]")
@@ -407,7 +407,7 @@ def test_add_flow_validates_the_name_and_cancel_returns_to_the_card(opened):
     assert pg.locator(".sfield").get_attribute("maxlength") == "16"
     pg.click("[data-act=cancel-add]")
     pg.wait_for_selector("[data-key=enabled]")
-    assert pg.inner_text(".subhead .title") == "SYS / OUTPUTS / BEHRINGER CODEC" and calls(pg) == []
+    assert pg.inner_text(".subhead .title") == "SYS > OUTPUTS > BEHRINGER CODEC" and calls(pg) == []
 
 
 def test_extra_limit_hides_the_add_button_and_refuses_enable(opened):
@@ -637,7 +637,7 @@ def test_back_navigation_levels(opened):
     pg = opened("mock=1&outputs=extra")
     dev(pg, CODEC)
     pg.click(".subhead .btn")                                                          # device page -> list
-    assert pg.inner_text(".subhead .title") == "SYS / OUTPUTS"
+    assert pg.inner_text(".subhead .title") == "SYS > OUTPUTS"
     pg.click(".subhead .btn")                                                          # list -> SYS menu
     pg.wait_for_selector("#view .sysmenu")
     pg.locator("#view .row", has_text="> OUTPUTS").click()

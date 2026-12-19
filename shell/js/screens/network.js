@@ -106,7 +106,7 @@ export function createNetwork(ctx, route) {
   function build(items) {
     const s = store.state; if (!s) return h('div');
     const n = s.network || { available: false };
-    const head = subhead(ctx, items, t('SYS / NETWORK'), api.back);
+    const head = subhead(ctx, items, t('NETWORK'), api.back);
     if (!n.available) return h('div', {}, head, h('div', { class: 'center netoff' }, h('div', {}, t('NETWORK MANAGER NOT AVAILABLE')), h('div', { class: 'd' }, t('WI-FI AND ETHERNET CANNOT BE MANAGED FROM HERE'))));
     if (!scanned && tab === 'wifi') { scanned = true; if (n.wifi.enabled) setTimeout(scan, 0); }
 

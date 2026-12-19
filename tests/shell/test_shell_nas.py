@@ -85,7 +85,7 @@ def type_in(pg, key, text):
 # ------------------------------------------------------------------ add flow
 def test_add_samba_server_end_to_end(page):
     start_add(page, "smb")
-    assert title(page) == "SRC / NAS / SAMBA"
+    assert title(page) == "SRC > NAS > ADD > SAMBA"
     page.wait_for_selector(".nsrv")                                      # discovered servers
     assert page.locator(".nsrv").count() == 2 and "ENTER MANUALLY" in page.inner_text("#view")
     page.locator(".nsrv", has_text="FILESERVER").click()
@@ -94,7 +94,7 @@ def test_add_samba_server_end_to_end(page):
     type_in(page, "password", "hunter2")
     page.click("[data-act=pick]")                                        # share picker
     page.wait_for_selector(".nopt")
-    assert page.locator(".nopt").count() == 2 and title(page) == "SRC / NAS / SHARES"
+    assert page.locator(".nopt").count() == 2 and title(page) == "SRC > NAS > SHARES"
     page.locator(".nopt", has_text="Music").click()
     assert page.locator("[data-key=share] input").input_value() == "Music"
     assert page.locator("[data-key=password] input").get_attribute("type") == "password"
@@ -102,7 +102,7 @@ def test_add_samba_server_end_to_end(page):
     page.wait_for_function("document.querySelector('[data-row=msg]').textContent === 'SHARE OPENED'")
     page.click("[data-act=save]")
     page.wait_for_selector("[data-server=fileserver]")
-    assert title(page) == "SRC / NAS SERVERS" and "ONLINE" in page.locator("[data-server=fileserver]").inner_text()
+    assert title(page) == "SRC > NAS" and "ONLINE" in page.locator("[data-server=fileserver]").inner_text()
     add = [c for c in calls(page) if c["cmd"] == "add"][0]
     assert add["type"] == "smb" and add["host"] == "192.168.1.20" and add["share"] == "Music" and add["username"] == "me" and add["password"] == "hunter2"
     state = json.dumps(page.evaluate("window.amberMock.state"))
@@ -156,14 +156,14 @@ def test_back_walks_up_the_flow_and_nothing_found_still_allows_manual(page):
     start_add(page, "dlna")
     page.wait_for_selector(".nsrv")
     page.locator(".nsrv").first.click()
-    assert title(page) == "SRC / NAS / DLNA" and page.locator("[data-act=save]").count() == 1
+    assert title(page) == "SRC > NAS > ADD > DLNA" and page.locator("[data-act=save]").count() == 1
     page.click(".subhead .btn")                                          # details > server
     page.wait_for_selector(".nsrv")
     page.click(".subhead .btn")                                          # server > type
     page.wait_for_selector("[data-type=smb]")
     page.click(".subhead .btn")                                          # type > list
     page.wait_for_selector("[data-act=add]")
-    assert title(page) == "SRC / NAS SERVERS"
+    assert title(page) == "SRC > NAS"
     page.evaluate("window.amberMock.dev.nasNone = true")
     page.click("[data-act=add]")
     page.click("[data-type=dlna]")
@@ -249,7 +249,7 @@ def test_track_sheet_offers_play_from_here_and_queue_actions_edit_the_mpd_queue(
     nas.wait_for_selector(".qcur")
     assert "Blue in Green" in nas.locator(".qcur").inner_text()
     rows = nas.locator(".brow")
-    assert rows.count() == 2 and nas.locator(".qlab").inner_text() == "NAS QUEUE"
+    assert rows.count() == 2 and nas.locator(".qlab").inner_text() == "NOW > NAS QUEUE"
     rows.first.click()
     labels = nas.locator(".sheet .sbtn").all_inner_texts()
     assert labels == ["JUMP HERE", "MOVE DOWN", "REMOVE"]

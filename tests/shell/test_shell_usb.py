@@ -144,7 +144,7 @@ def test_edit_page_sets_trim_and_auto_switch_per_input(open_src):
     pg = open_src("usb=two")
     usb_row(pg).locator(".edit").click()
     pg.wait_for_selector("[data-row^='trim:']")
-    assert "USB SETTINGS" in pg.locator(".subhead").inner_text()
+    assert "USB > SETTINGS" in pg.locator(".subhead").inner_text()
     pg.locator(f"[data-row='trim:{CODEC}'] .arr").nth(1).click()
     pg.wait_for_function(f"document.querySelector(\"[data-row='trim:{CODEC}'] .v\").textContent.includes('+0.5')")
     pg.locator(f"[data-row='auto:{CODEC}']").click()

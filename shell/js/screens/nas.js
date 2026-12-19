@@ -69,7 +69,7 @@ export function createNas(ctx, route) {
   // ---------------------------------------------------------------- list
   function listView(items) {
     const n = store.state?.nas || { servers: [], scanning: false };
-    const headEl = head(items, t('SRC / NAS SERVERS'), () => ctx.go('src'));
+    const headEl = head(items, t('NAS'), () => ctx.go('src'));
     const rows = n.servers.map(s => {
       const rescan = () => ctx.cmd('nas.rescan', { id: s.id }).catch(fail(ctx));
       const remove = () => removeSheet(s);
@@ -102,7 +102,7 @@ export function createNas(ctx, route) {
       items.push({ el: b, kind: 'press', activate: go });
       return b;
     });
-    return h('div', { class: 'outs osub nasv scroll' }, head(items, t('SRC / NAS / ADD')), h('div', { class: 'lab' }, t('WHAT KIND OF SERVER?')), h('div', { class: 'stack' }, rows),
+    return h('div', { class: 'outs osub nasv scroll' }, head(items, [t('NAS'), t('ADD')]), h('div', { class: 'lab' }, t('WHAT KIND OF SERVER?')), h('div', { class: 'stack' }, rows),
       h('div', { class: 'note' }, t('NOT SURE? A NAS OR A WINDOWS/MAC SHARE IS SAMBA · LINUX EXPORTS ARE NFS · MEDIA APPS (MINIDLNA, PLEX, JELLYFIN) ARE DLNA')));
   }
 
@@ -132,7 +132,7 @@ export function createNas(ctx, route) {
     const rescan = () => { discover(); update(); };
     const rb = h('button', { class: 'btn big wide', 'data-act': 'rescan', onclick: rescan }, f.found ? t('SEARCH AGAIN') : t('SEARCHING...'));
     items.push({ el: mb, kind: 'press', activate: manual }, { el: rb, kind: 'press', activate: rescan });
-    return h('div', { class: 'outs osub nasv scroll' }, head(items, `${t('SRC / NAS')} / ${NAME[f.type]}`),
+    return h('div', { class: 'outs osub nasv scroll' }, head(items, [t('NAS'), t('ADD'), NAME[f.type]]),
       h('div', { class: 'lab' }, f.found ? (rows.length ? t('FOUND ON THE NETWORK') : t('NOTHING FOUND')) : t('LOOKING FOR SERVERS...')),
       h('div', { class: 'stack' }, rows, mb), h('div', { class: 'gap' }, rb),
       f.msg ? h('div', { class: 'note smsg' + (f.bad ? ' bad' : ''), 'data-row': 'msg' }, f.msg) : null);
@@ -173,7 +173,7 @@ export function createNas(ctx, route) {
 
   function detailsView(items) {
     const f = flow, discovered = f.type === 'dlna' && f.d.udn;
-    const stack = [head(items, `${t('SRC / NAS')} / ${NAME[f.type]}`)];
+    const stack = [head(items, [t('NAS'), t('ADD'), NAME[f.type]])];
     // TEST / SAVE sit ABOVE the fields (right under the header): the on-screen keyboard covers the bottom of the screen, so they are never cut off while typing.
     const test = () => testIt(), save = () => saveIt();
     testBtn = h('button', { class: 'btn big sbtn', 'data-act': 'test', onclick: test }, t('TEST'));
@@ -234,7 +234,7 @@ export function createNas(ctx, route) {
       items.push({ el: b, kind: 'press', activate: go });
       return b;
     });
-    return h('div', { class: 'outs osub nasv scroll' }, head(items, `${t('SRC / NAS')} / ${f.type === 'smb' ? t('SHARES') : t('EXPORTS')}`),
+    return h('div', { class: 'outs osub nasv scroll' }, head(items, [t('NAS'), f.type === 'smb' ? t('SHARES') : t('EXPORTS')]),
       rows.length ? h('div', { class: 'stack' }, rows) : h('div', { class: 'note', 'data-row': 'none' }, f.type === 'smb' ? t('NO SHARES LISTED · CHECK THE LOGIN OR TYPE THE SHARE NAME') : t('NO EXPORTS LISTED · TYPE THE EXPORT PATH')));
   }
 

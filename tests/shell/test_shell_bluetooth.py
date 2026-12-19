@@ -124,7 +124,7 @@ def test_not_available(browser, server):
 def test_src_bluetooth_settings(page):
     page.click("[data-tab=src]")
     page.click(".srow:has-text('BLUETOOTH') .edit")
-    assert "SRC / BLUETOOTH SETTINGS" in page.inner_text(".subhead")
+    assert "SRC > BLUETOOTH > SETTINGS" in page.inner_text(".subhead")
     text = page.inner_text("#view")
     assert "BLUETOOTH NAME" in text and "AMBER" in text and "PAIRING WINDOW" in text and "2 MIN" in text
     page.get_by_text("AUTO-SWITCH TO BLUETOOTH").click()

@@ -10,7 +10,7 @@ import { subhead } from './dsp.js';
 import { t, tr, errText, N_ } from '../i18n.js';
 
 const LABELS = {
-  spotify: N_('SPOTIFY QUEUE · SHARED WITH YOUR PHONE'), nas: N_('NAS QUEUE'), bluetooth: 'BLUETOOTH', youtube: 'YOUTUBE', usb: N_('USB INPUT'),
+  spotify: N_('SPOTIFY QUEUE'), nas: N_('NAS QUEUE'), bluetooth: N_('BLUETOOTH'), youtube: N_('YOUTUBE'), usb: N_('USB INPUT'),
 };
 const HINT = { spotify: N_('CHANGE QUEUED TRACKS IN THE SPOTIFY APP') };       // tapping a row that has no action
 const covers = new Map();                                                   // "url|g" -> dithered canvas
@@ -112,7 +112,7 @@ export function createQueue(ctx) {
     if (clear) items.push({ el: clear, kind: 'press', activate: confirmClear });
     headN = items.length;
     lab.classList.add('qsrc'); lab.querySelector('.bk').classList.add('qback'); lab.querySelector('.crumb').classList.add('qlab');
-    head.replaceChildren(lab, now);
+    head.replaceChildren(lab, ...(src === 'spotify' ? [h('div', { class: 'qshare d' }, t('SHARED WITH YOUR PHONE'))] : []), now);
 
     // up next
     const kids = [];

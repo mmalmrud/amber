@@ -72,7 +72,7 @@ def test_nas_entry_is_greyed_and_opens_the_add_wizard(page):
     assert "NOT SET UP" in nas.inner_text() and "NAS LIBRARY" in nas.inner_text()
     nas.click()
     page.wait_for_timeout(300)
-    assert page.locator(".brow").count() == 0 and "SRC / NAS" in page.inner_text(".subhead .title")      # the ADD NAS wizard, not a note
+    assert page.locator(".brow").count() == 0 and "SRC > NAS" in page.inner_text(".subhead .title")      # the ADD NAS wizard, not a note
     assert page.evaluate("window.amberMock.state.now.source") == "nas"          # the source was not changed either
     assert page.errors == []
 
@@ -89,11 +89,11 @@ def test_home_sections_drill_down_and_breadcrumb(page):
     page.get_by_text("SEE ALL PLAYLISTS").click()
     page.locator(".tile", has_text="Chill").first.click()
     page.wait_for_selector(".bdetail")
-    assert page.inner_text(".crumb") == "SPOTIFY › PLAYLISTS › Chill"
+    assert page.inner_text(".crumb") == "SRC > SPOTIFY > PLAYLISTS > Chill"
     assert "PLAY" in page.inner_text(".bdetail") and "SHUFFLE" in page.inner_text(".bdetail")
     page.click(".bk")                                                     # BACK, one level
     page.wait_for_selector(".tile")
-    assert page.inner_text(".crumb") == "SPOTIFY › PLAYLISTS"
+    assert page.inner_text(".crumb") == "SRC > SPOTIFY > PLAYLISTS"
     page.click(".bk")
     page.click(".bk")                                                     # from the root: SRC
     assert page.locator(".src").count() == 1
@@ -291,7 +291,7 @@ def test_encoder_rotates_highlight_pushes_and_long_press_goes_back(page):
     page.evaluate("window.amberMock.event('encoder_long', {})")           # long-press closes the sheet first ...
     page.wait_for_selector(".sheet", state="detached")
     page.evaluate("window.amberMock.event('encoder_long', {})")           # ... then goes back one level
-    page.wait_for_function("document.querySelector('.crumb')?.textContent === 'SPOTIFY' && !document.querySelector('.bdetail')")
+    page.wait_for_function("document.querySelector('.crumb')?.textContent === 'SRC > SPOTIFY' && !document.querySelector('.bdetail')")
     page.evaluate("window.amberMock.event('encoder_long', {})")           # at the root: home
     page.wait_for_selector(".now .title")
     assert page.errors == []
@@ -343,7 +343,7 @@ def test_not_signed_in_and_error_retry_and_unavailable_section(browser, server):
     assert "NOT SIGNED IN" in pg.inner_text(".blist")
     pg.click(".signin")                                                    # spotify.login -> signed in -> the page loads by itself
     pg.wait_for_selector(".brow")
-    assert pg.inner_text(".crumb") == "SPOTIFY"
+    assert pg.inner_text(".crumb") == "SRC > SPOTIFY"
     pg.close()
 
     pg = open_page(browser, server)

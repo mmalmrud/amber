@@ -6,6 +6,7 @@ import { store } from '../store.js';
 import { h, blocks } from '../dom.js';
 import { settingRow, setValue } from '../controls.js';
 import { subhead } from './dsp.js';
+import { crumb } from './subhead.js';
 import { t, tr, errText, N_ } from '../i18n.js';
 
 export const isRoom = sub => sub === 'room' || (sub || '').startsWith('room:');
@@ -177,7 +178,7 @@ export function createRoom(ctx, route) {
   function cal(items, r) {
     const c = r.cal, p = c.pending;
     if (p && orientFor !== p.filename + p.serial) { orient = p.orientation; orientFor = p.filename + p.serial; }
-    const head = subhead(ctx, items, t('SYS / MIC CALIBRATION'), () => ctx.go('sys', 'room'));
+    const head = subhead(ctx, items, [t('ROOM CORRECTION'), t('MIC CALIBRATION')], () => ctx.go('sys', 'room'));
     const remaining = Math.max(0, Math.ceil((c.window.remaining_s || 0) - (performance.now() - store.stateAt) / 1000));
     if (c.window.open && remaining > 0) {
       if (!tick) tick = setInterval(() => { if (route.sub !== 'room:cal') stopTick(); else ctx.refresh(); }, 1000);
@@ -229,7 +230,7 @@ export function createRoom(ctx, route) {
     const body = { idle, setup, measure, move, result, applied }[r.step];
     const inner = r.step === 'design' ? h('div', {}, h('div', { class: 'center', 'data-role': 'design' }, t('DESIGNING THE CORRECTION...')), h('div', { class: 'seg act' }, button(items, t('CANCEL'), () => ctx.go('sys', 'room:cancel'), { id: 'cancel' }))) : body ? body(items, r) : h('div', { class: 'center' }, t('NOT AVAILABLE'));
     // While a run is in progress the header has no BACK: the action row's CANCEL (or DISCARD / DONE) is the one exit, so two buttons never do different things.
-    const head = RUNNING.includes(r.step) ? h('div', { class: 'subhead rchead' }, h('span', { class: 'title' }, t('SYS / ROOM CORRECTION'))) : subhead(ctx, items, t('SYS / ROOM CORRECTION'));
+    const head = RUNNING.includes(r.step) ? h('div', { class: 'subhead rchead' }, crumb(ctx, t('ROOM CORRECTION'))) : subhead(ctx, items, t('ROOM CORRECTION'));
     return h('div', { class: 'scroll rcscreen', 'data-step': r.step }, head,
       r.step !== 'idle' ? steps(r) : null, inner);
   }

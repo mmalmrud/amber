@@ -7,6 +7,7 @@ import { focus } from '../focus.js';
 import { ditherCover, coverStyle } from '../dither.js';
 import { authBanner, authState, netDown } from '../banner.js';
 import { subhead } from './dsp.js';
+import { setCrumb } from './subhead.js';
 import { t, tr, errText, N_ } from '../i18n.js';
 
 // What each source's queue supports. Spotify: one Connect queue shared with phones, no remove/reorder. NAS: the MPD queue, full editing.
@@ -89,11 +90,6 @@ export function createBrowse(ctx) {
     if (fromEncoder) ctx.home(); else ctx.go('src');
   }
   const crumbs = () => stack.map(f => tr(f.label || f.title || '')).filter(Boolean);
-  function crumbText() {
-    const c = crumbs();
-    while (c.length > 1 && c.join(' › ').length > 44) c.shift(), c[0] = '… › ' + c[0];       // keep the tail, mark the cut
-    return c.join(' › ');
-  }
 
   // ------------------------------------------------------------------ view hooks
   function sig() { return `${cur?.id}/${signedIn()}/${authState()}`; }
@@ -122,7 +118,7 @@ export function createBrowse(ctx) {
       if (!cur.q && !cur.autofocused) { cur.autofocused = true; setTimeout(() => input?.isConnected && input.focus(), 60); }
     } else {
       revBtn = h('button', { class: 'btn big brev', 'data-act': 'reverse', onclick: () => toggleRev(cur), hidden: true }, t('REVERSE'));
-      head = subhead(ctx, [], crumbText(), () => api.back(false), revBtn,
+      head = subhead(ctx, [], crumbs(), () => api.back(false), revBtn,
         h('button', { class: 'btn big', onclick: () => api.search(srcOf(cur.path)) }, t('SEARCH')));
       crumbEl = head.querySelector('.crumb');
       headEls = [head.querySelector('.bk'), revBtn, head.lastElementChild];
@@ -160,7 +156,7 @@ export function createBrowse(ctx) {
         if (f.items.length >= MAX_REVERSE) { f.rev = false; revSet(f.path, false); f.tooLong = true; }
         else queueMicrotask(() => load(f, true));
       }
-      if (f === cur) { if (crumbEl && f.title) crumbEl.textContent = crumbText(); renderBody(); }
+      if (f === cur) { if (crumbEl && f.title) setCrumb(ctx, crumbEl, crumbs()); renderBody(); }
     }
   }
   // REVERSE: the order is flipped in the shell over the whole list. The backend pages (50 Spotify / 100 NAS rows) cannot be sorted from the end,

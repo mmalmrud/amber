@@ -63,7 +63,7 @@ def test_output_mode_has_one_home_under_outputs(browser, server):
     assert "OUTPUT MODE" not in pg.inner_text(".sysmenu")
     pg.locator(".sysmenu .row", has_text="OUTPUTS").click()
     pg.click("[data-row=mode]")
-    pg.wait_for_function("document.querySelector('.subhead .title')?.textContent === 'SYS / OUTPUTS / OUTPUT MODE'")
+    pg.wait_for_function("document.querySelector('.subhead .title')?.textContent === 'SYS > OUTPUTS > OUTPUT MODE'")
     pg.click(".bk")
     pg.wait_for_selector("[data-row=mode]")                           # back to OUTPUTS, not the SYS menu
     assert pg.errors == []

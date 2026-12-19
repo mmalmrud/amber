@@ -137,7 +137,7 @@ export function createOutputs(ctx, route) {
     const devs = listedDevices();
     const lat = store.get('outputs.bridge_latency_ms'), latSc = store.schemaFor('outputs.bridge_latency_ms');
     const n = Object.keys(extrasOf()).length, anyOn = devs.some(d => d.role === 'extra' && d.bridge && d.bridge.state === 'running');
-    const head = subhead(ctx, items, t('SYS / OUTPUTS'), () => back());
+    const head = subhead(ctx, items, t('OUTPUTS'), () => back());
     let view = null;
     const rows = devs.map(d => deviceRow(d, items, () => view));
     const goMode = () => ctx.go('sys', 'output');
@@ -226,7 +226,7 @@ export function createOutputs(ctx, route) {
   }
   function deviceView(items, id) {
     const d = devById(id);
-    const head = subhead(ctx, items, t('SYS / OUTPUTS') + ' / ' + up(d ? d.name : '?'), () => back());
+    const head = subhead(ctx, items, [t('OUTPUTS'), up(d ? d.name : '?')], () => back());
     if (!d) return h('div', { class: 'outs' }, head, h('div', { class: 'center' }, h('div', {}, t('THIS DEVICE NO LONGER EXISTS'))));
     const names = outputNames().filter(n => outputOf(n)?.device === d.id);
     const extraCard = d.role === 'extra', st = devStatus(d), top = [];
@@ -327,7 +327,7 @@ export function createOutputs(ctx, route) {
     const sr = cycleRow('source', t('SIGNAL'), SIGNALS.map(k => ({ k, v: k })), draft.source, t('{src} COPY', { src: t(up(draft.source)) }), v => { draft.source = v; ctx.refresh(); });
     const dr = cycleRow('device', t('DEVICE'), devs.map(d => ({ k: d.id, v: d.id })), draft.device, devName(draft.device), id => { draft.device = id; draft.channels = null; ctx.refresh(); });
     const cr = cycleRow('channels', t('CHANNELS'), chs.map(l => ({ k: l.join(), v: l })), (draft.channels || []).join(), draft.channels ? chText(draft.channels) : '--', v => { draft.channels = v; ctx.refresh(); });
-    const head = subhead(ctx, items, t('SYS / OUTPUTS / ADD OUTPUT'), cancelAdd);
+    const head = subhead(ctx, items, [t('OUTPUTS'), t('ADD OUTPUT')], cancelAdd);
     items.push({ el: nameRow, kind: 'press', activate: () => { input.focus(); input.select(); } });
     if (sr.item) items.push(sr.item);
     if (dr.item) items.push(dr.item);

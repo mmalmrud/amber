@@ -85,7 +85,7 @@ export function createUpdate(ctx, route) {
           t('INSTALL'), () => ctx.cmd('update.os_install', {}).catch(fail));
       default: break;
     }
-    const head = subhead(ctx, items, t('SYS / UPDATE'));            // built first: BACK leads the encoder ring
+    const head = subhead(ctx, items, t('UPDATE'));            // built first: BACK leads the encoder ring
     const checkedAt = Math.max(u.last_checked || 0, o.checked_at || 0) || null;
     const ver = u.current ? u.current.toUpperCase() + (u.current_date ? ' · ' + u.current_date : '') : '—';
     const auto = settingRow('system.auto_update', items);

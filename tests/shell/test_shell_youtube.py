@@ -112,7 +112,7 @@ def test_play_video_then_queue_next_and_add(page):
 
 def test_edit_opens_settings_with_mode_and_resolution(page):
     page.locator(".srow", has_text="YOUTUBE").locator(".edit").click()
-    page.wait_for_function("document.querySelector('.subhead .title')?.textContent === 'SRC / YOUTUBE SETTINGS'")
+    page.wait_for_function("document.querySelector('.subhead .title')?.textContent === 'SRC > YOUTUBE > SETTINGS'")
     assert page.locator("[data-key='youtube.default_mode'] .btn.on").inner_text() == "VIDEO"
     assert page.locator("[data-key='youtube.max_height'] .btn").all_inner_texts() == ["480P", "540P", "720P"]
     page.locator("[data-key='youtube.max_height'] .btn", has_text="540P").click()
