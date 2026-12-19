@@ -166,10 +166,10 @@ def test_browse_network_down_shows_a_retry_row(page):
     page.evaluate("window.amberMock.dev.fail = 'Spotify API unreachable: ClientConnectorError'")
     go_tab(page, "src")
     page.get_by_text("SPOTIFY").first.click()
-    page.wait_for_selector(".brow.retry")
+    page.wait_for_selector(".neterr .retry")
     assert "NETWORK DOWN" in page.inner_text(".blist") and "COULD NOT LOAD" not in page.inner_text(".blist")
-    assert page.locator(".brow.retry").evaluate("e => e.offsetHeight") >= 56
-    page.click(".brow.retry")
+    assert page.locator(".neterr .retry").evaluate("e => e.offsetHeight") == 64          # impl-states: a real 64 px button
+    page.click(".neterr .retry")
     page.wait_for_selector(".brow.br-b")
     assert page.errors == []
 

@@ -26,7 +26,7 @@ export function spotifyHint(s, engine = true) {       // engine: also report the
 export function sourceStatus(id, o) {
   const st = store.state;
   if (id === 'nas') {
-    if (o.nasOff) return ['off', 'NOT SET UP'];
+    if (o.nasOff) return ['act', 'ADD >'];      // impl-states: the row is an action (opens the ADD wizard), not a dead state
     // no reachability here: a server that cannot be reached shows when it is browsed or played
   } else if (id === 'usb') { if (o.usbOff) return ['off', 'NOT CONNECTED']; }
   else if (id === 'spotify') {
@@ -81,8 +81,8 @@ export function createSrc(ctx, route) {
         };
         const active = id === cur && !nasOff && !usbOff;
         // .srow carries the row border (and the amber fill when active); the source button fills it, SETTINGS sits at its right edge
-        const row = h('button', { class: 'row' + (nasOff || usbOff ? ' d nas' : '') + (id === 'spotify' && hint ? ' warn' : ''), onclick: pick },
-          h('span', {}, (active ? '> ' : '  ') + t(name)), h('span', { class: 'rt' }, nasOff ? null : h('small', {}, nas ? nasCount(store.state) : sub), h('b', { class: 'st st-' + st[0] }, t(st[1]))));
+        const row = h('button', { class: 'row' + (nasOff ? ' nas setup' : usbOff ? ' nas' : '') + (id === 'spotify' && hint ? ' warn' : ''), onclick: pick },
+          h('span', {}, nasOff ? '  ' + t('SET UP NAS') : (active ? '> ' : '  ') + t(name)), h('span', { class: 'rt' }, nasOff ? null : h('small', {}, nas ? nasCount(store.state) : sub), h('b', { class: 'st st-' + st[0] }, t(st[1]))));
         items.push({ el: row, kind: 'press', activate: pick });
         const box = h('div', { class: 'srow' + (active ? ' act' : '') }, row);
         if (EDIT[id]) {

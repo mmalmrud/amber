@@ -500,3 +500,21 @@ html.short .netip .iprow{margin-top:4px}
 .row.pad .v{min-width:0;text-align:right}
 .row.pad.ro{padding:0 18px 0 26px}
 .dspsub .row .lbl{white-space:normal;line-height:1}
+
+/* impl-states (UX2-17 / 18 / 20) ---------------------------------------------------------------------------------------------------------- */
+.stog.d{color:var(--a);border-style:solid}                                  /* an unset source toggle opens its setup: it is an action, so it does not look disabled */
+.src .row.setup .st-act{color:var(--a);border:2px solid var(--a);padding:2px 10px}
+.src .row.nas{color:inherit}
+.brow.all .nm{color:var(--a)}                                              /* SEE ALL rows are tappable */
+.bcenter.neterr{height:auto;min-height:300px;padding:24px 40px;gap:14px;border:0;white-space:normal;overflow:visible;font-size:var(--fs-l)}
+.bcenter.neterr .em{font-size:var(--fs-l);line-height:1.1}
+.bcenter.neterr .ec,.bcenter.neterr .es{font-size:var(--fs-m);line-height:1.1}
+.bcenter.neterr .es{font-size:var(--fs-s)}
+.bcenter.neterr .retry{min-width:240px;height:64px;border:2px solid var(--a);margin-top:6px}
+.btn.dis{border-style:dashed}
+/* link down: a 28 px banner row at the top of the content; the view moves down under it. BACK and the crumb stay lit and active; on a
+   tab-level screen (no sub-header) everything is dimmed and inert. */
+#nolink{height:28px;font-size:var(--fs-s)}
+#content.nolink #view{top:28px;opacity:1;pointer-events:auto}
+#content.nolink #view:not(:has(.bhead)){opacity:.3;pointer-events:none}
+#content.nolink #view:has(.bhead) :is(.bhead>:not(.bk):not(.crumb),.bhead~*){opacity:.3;pointer-events:none}

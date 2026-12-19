@@ -102,7 +102,7 @@ def test_a_link_down_for_a_minute_becomes_plain_no_link(page):
     page.evaluate(f"{STORE}.notify('link'))")
     page.wait_for_function("document.getElementById('nolink').textContent.startsWith('NO LINK')")
     box = page.locator("#nolink").bounding_box()
-    assert box["height"] == 40                                               # the banner, not the shield
+    assert box["height"] == 28                                               # the banner, not the shield
 
 
 def test_swedish(page):
