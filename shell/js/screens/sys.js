@@ -5,7 +5,7 @@ import { settingRow, segmented } from '../controls.js';
 import { fmtValue } from '../dom.js';
 import { subhead } from './dsp.js';
 import { createOutputs, outputsSummary } from './outputs.js';
-import { createUpdate, isUpdate } from './update.js';
+import { createUpdate, isUpdate, osOf } from './update.js';
 import { createSystem, isSystem } from './system.js';
 import { createNetwork, networkSummary } from './network.js';
 import { createApply, isApply } from './apply.js';
@@ -19,14 +19,14 @@ const col = (title, rows) => h('div', {}, h('div', { class: 'lab' }, title), h('
 function valueOf(key) { const sc = store.schemaFor(key); return sc ? fmtValue(sc, store.get(key)) : ''; }
 function audioSummary() {
   const sr = store.get('audio.sample_rate'), bits = store.get('audio.output_bits');
-  return [sr ? (sr / 1000) + ' KHZ' : '', bits ? bits + ' ' + t('BIT') : ''].filter(Boolean).join(' · ') || t('FORMAT · LIMITS');
+  return [sr ? fmtValue(store.schemaFor('audio.sample_rate') || { unit: 'Hz' }, sr) : '', bits ? bits + ' ' + t('BIT') : ''].filter(Boolean).join(' · ') || t('FORMAT · LIMITS');
 }
 function menu(ctx, items) {
   const s = store.state;
   const entries = [
-    [t('ROOM CORRECTION'), roomSummary(s), 'room'], [t('OUTPUT MODE'), tr(s.output.label), 'output'], [t('OUTPUTS'), outputsSummary(), 'outputs'], [t('AUDIO SETTINGS'), audioSummary(), 'audio'],
+    [t('AUDIO SETTINGS'), audioSummary(), 'audio'], [t('OUTPUTS'), outputsSummary(), 'outputs'],            // by frequency of use; OUTPUT MODE lives under OUTPUTS only
     [t('DISPLAY & IDLE'), t('LANGUAGE') + ' · ' + valueOf('display.language'), 'display'], [t('NETWORK'), networkSummary(), 'network'],
-    [t('UPDATE'), updateSummary(s.update), 'update'], [t('SYSTEM INFO'), t('CPU · RAM · STORAGE'), 'system'],
+    [t('UPDATE'), updateSummary(s.update), 'update'], [t('ROOM CORRECTION'), roomSummary(s), 'room'], [t('SYSTEM INFO'), t('CPU · RAM · STORAGE'), 'system'],
   ];
   const rows = entries.map(([name, sub, to]) => {
     const go = () => ctx.go('sys', to);
@@ -36,10 +36,14 @@ function menu(ctx, items) {
   return h('div', { class: 'scroll sysmenu' }, h('div', { class: 'stack' }, rows));
 }
 function updateSummary(u) {
-  return { available: t('AVAILABLE'), checking: t('CHECKING'), applying: t('INSTALLING'), failed: t('FAILED'), up_to_date: t('UP TO DATE') }[u?.status] || t('VERSION · AUTO');
+  const o = osOf(u), v = u?.current ? String(u.current).toUpperCase() : '';
+  const st = u?.status === 'available' ? t('UPDATE AVAILABLE') : u?.status === 'checking' || o.status === 'checking' ? t('CHECKING')
+    : u?.status === 'applying' || o.status === 'applying' ? t('INSTALLING') : u?.status === 'failed' || o.status === 'failed' ? t('FAILED')
+    : o.reboot_required ? t('REBOOT NEEDED') : o.total ? t('{n} OS UPDATES WAITING', { n: o.total }) : u?.status === 'up_to_date' || u?.last_checked || o.checked_at ? t('UP TO DATE') : t('NOT CHECKED YET');
+  return [v, st].filter(Boolean).join(' · ');
 }
 function output(ctx, items) {
-  const head = subhead(ctx, items, t('SYS / OUTPUT MODE'));          // built first: BACK is the first item of the ring
+  const head = subhead(ctx, items, t('SYS / OUTPUTS / OUTPUT MODE'));          // built first: BACK is the first item of the ring
   const s = store.state, mapRow = (a, b) => h('div', { class: 'row' }, h('span', {}, a), h('span', { class: 'd', style: 'padding-right:16px' }, b));
   const mode = store.schemaFor('output.mode')
     ? segmented('output.mode', items)
@@ -72,12 +76,12 @@ export function createSys(ctx, route) {
   const outs = createOutputs(ctx, route), upd = createUpdate(ctx, route), net = createNetwork(ctx, route), room = createRoom(ctx, route), sysp = createSystem(ctx, route), apl = createApply(ctx);
   const isNet = () => route.sub === 'network';
   return {
-    sig: () => store.state ? (isApply(route.sub) ? apl.sig() : isNet() ? net.sig() : isRoom(route.sub) ? room.sig() : isSystem(route.sub) ? sysp.sig() : isOut(route.sub) ? outs.sig() : isUpdate(route.sub) ? upd.sig() : JSON.stringify([route.sub, store.state.output, store.settings.values, Object.keys(store.settings.schema).length, route.sub ? 0 : [outputsSummary(), store.state.update?.status, networkSummary()]])) : '',
+    sig: () => store.state ? (isApply(route.sub) ? apl.sig() : isNet() ? net.sig() : isRoom(route.sub) ? room.sig() : isSystem(route.sub) ? sysp.sig() : isOut(route.sub) ? outs.sig() : isUpdate(route.sub) ? upd.sig() : JSON.stringify([route.sub, store.state.output, store.settings.values, Object.keys(store.settings.schema).length, route.sub ? 0 : [outputsSummary(), store.state.update, networkSummary()]])) : '',
     keepScroll: () => isOut(route.sub) || route.sub === 'audio' || route.sub === 'display',      // plain list pages: a push keeps the scroll (wizards and scans start at the top)
     sheetOpen: () => outs.sheetOpen() || net.sheetOpen(), back: () => (net.sheetOpen() ? net.back() : outs.back()), leave: () => { apl.leave(); outs.leave(); net.leave(); room.leave(); sysp.leave(); },
     navSticky: () => isRoom(route.sub),                            // the room-correction wizard keeps NAV (the knob) until it ends
     onLong: () => isRoom(route.sub) && room.onLong(),            // encoder long-press: the wizard asks before it cancels a run
-    parent: sub => (isApply(sub) ? apl.parent() : sub === 'system:reboot' || sub === 'poweroff' ? 'system' : isRoom(sub) ? room.parent(sub) : isOut(sub) ? outs.parent(sub) : sub?.startsWith('update:') ? 'update' : null),          // BACK from OUTPUTS sub-screens goes one level up
+    parent: sub => (isApply(sub) ? apl.parent() : sub === 'system:reboot' || sub === 'poweroff' ? 'system' : isRoom(sub) ? room.parent(sub) : sub === 'output' ? 'outputs' : isOut(sub) ? outs.parent(sub) : sub?.startsWith('update:') ? 'update' : null),          // BACK from OUTPUTS sub-screens goes one level up
     build(items) {
       if (!store.state) return h('div');
       if (isApply(route.sub)) return apl.build(items);

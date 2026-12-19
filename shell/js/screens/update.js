@@ -1,6 +1,6 @@
-// SYS > UPDATE: version, last check, automatic updates, CHECK FOR UPDATES / UPDATE NOW, and a small SYSTEM section (REBOOT, RESTART BACKEND).
-// Routes (all under tab 'sys'): 'update' is the screen, 'update:now' / 'update:reboot' / 'update:restart' are the confirm pages (like POWER DOWN).
-// The backend (state.update, commands update.check / update.apply / system.reboot / system.restart) does the work; see docs/ARCHITECTURE.md.
+// SYS > UPDATE: one page. A single CHECK FOR UPDATES checks both parts (update.check + update.os_check); two sections, AMBER and OPERATING SYSTEM,
+// each with its own status and install action (UPDATE AMBER / INSTALL OS UPDATES), both behind confirm pages ('update:now', 'update:os-install').
+// A needed reboot links to SYS > SYSTEM INFO, where REBOOT, RESTART PLAYER and POWER DOWN live (confirm helpers exported below).
 import { store } from '../store.js';
 import { h } from '../dom.js';
 import { settingRow } from '../controls.js';
@@ -24,13 +24,16 @@ export function confirmPage(ctx, items, back, title, text, label, run) {
 export const rebootConfirm = (ctx, items, back) => confirmPage(ctx, items, back, t('REBOOT?'), t('AUDIO STOPS AND THE STREAMER RESTARTS (ABOUT A MINUTE)'), t('REBOOT'),
   () => { store.setRestarting(true); ctx.cmd('system.reboot', {}).catch(e => { store.setRestarting(false); ctx.fail?.(e); }); });
 
+export const restartConfirm = (ctx, items, back) => confirmPage(ctx, items, back, t('RESTART PLAYER?'), t('PLAYBACK STOPS BRIEFLY AND THE PANEL RECONNECTS'), t('RESTART'),
+  () => { store.setRestarting(true); ctx.cmd('system.restart', {}).catch(e => { store.setRestarting(false); ctx.fail?.(e); }); });
+
 export function lastChecked(u, now = new Date()) {
   if (!u.last_checked) return t('NEVER');
   const d = new Date(u.last_checked * 1000), hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
   return d.toDateString() === now.toDateString() ? t('TODAY') + ' ' + hm : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm}`;
 }
 
-// SYS > UPDATE > OS UPDATES (apt packages and firmware; backend/osupdates.py): what waits, check, install everything, reboot when needed.
+// OS part of SYS > UPDATE (apt packages and firmware; backend/osupdates.py): what waits, check, install everything, reboot when needed.
 export function osStatus(o) {
   switch (o.status) {
     case 'checking': return t('CHECKING...');
@@ -69,71 +72,46 @@ export function createUpdate(ctx, route) {
 
   const confirmUpd = (items, title, text, label, run) => confirmPage(ctx, items, 'update', title, text, label, run);
 
-  function buildOs(items) {
-    const o = osOf(U()), busy = o.status === 'checking' || o.status === 'applying';
-    const head = subhead(ctx, items, t('SYS / UPDATE / OS'), () => ctx.go('sys', 'update'));
-    const row = (a, b) => h('div', { class: 'row' }, h('span', {}, a), h('span', { class: 'd', style: 'padding-right:16px' }, b));
-    const check = button(items, t('CHECK FOR UPDATES'), () => ctx.cmd('update.os_check', {}).catch(fail), { disabled: busy, id: 'os-check' });
-    const inst = button(items, t('INSTALL ALL'), () => ctx.go('sys', 'update:os-install'), { disabled: busy || !o.total, cls: o.total && !busy ? 'on' : '', id: 'os-install' });
-    const li = installNote(o.last_install, new Date());
-    const reboot = o.reboot_required ? button(items, t('REBOOT'), () => ctx.go('sys', 'update:os-reboot'), { cls: 'on', id: 'os-reboot' }) : null;
-    return h('div', { class: 'scroll updscreen' }, head,
-      h('div', { class: 'cols' },
-        h('div', {}, h('div', { class: 'lab' }, t('OS UPDATES')),
-          h('div', { class: 'stack' }, row(t('SECURITY'), String(o.security)), row(t('OTHER'), String(o.other)), row(t('HELD BACK'), String(o.held_n)), row(t('LAST CHECK'), lastChecked({ last_checked: o.checked_at }))),
-          h('div', { class: 'note' + (o.status === 'failed' ? ' bad' : ''), 'data-role': 'os-status' }, osStatus(o)),
-          o.reboot_required ? h('div', { class: 'note bad', 'data-role': 'os-reboot-note' }, t('A REBOOT IS NEEDED TO FINISH THE UPDATES')) : null,
-          li ? h('div', { class: 'note' + (o.last_install?.ok ? '' : ' bad'), 'data-role': 'os-last' }, li) : null,
-          o.held_n ? h('div', { class: 'note chlog', 'data-role': 'os-held' }, t('HELD BACK FROM THE NIGHTLY JOB (MAY NEED A REBOOT, CAN CHANGE THE SOUND): {list}', { list: o.held.map(x => String(x).toUpperCase()).join(' · ') })) : null),
-        h('div', {}, h('div', { class: 'lab' }, t('INSTALL')), h('div', { class: 'stack' }, check, inst, reboot),
-          h('div', { class: 'note' }, t('SECURITY UPDATES INSTALL BY THEMSELVES AT NIGHT WHILE AMBER IS IDLE · THE REST IS INSTALLED HERE')))));
-  }
-
   function build(items) {
-    const u = U(), busy = u.status === 'checking' || u.status === 'applying';
+    const u = U(), o = osOf(u), busy = u.status === 'checking' || u.status === 'applying' || o.status === 'checking' || o.status === 'applying';
     switch (route.sub) {
       case 'update:now':
-        return confirmUpd(items, t('UPDATE NOW?'), t('PLAYBACK STOPS WHILE IT INSTALLS AND THE PANEL RELOADS'), t('UPDATE'),
+        return confirmUpd(items, t('UPDATE AMBER?'), t('PLAYBACK STOPS WHILE IT INSTALLS AND THE PANEL RELOADS'), t('UPDATE'),
           () => ctx.cmd('update.apply', {}).catch(fail));
-      case 'update:reboot':
-        return rebootConfirm(ctx, items, 'update');
-      case 'update:os-reboot':
-        return rebootConfirm(ctx, items, 'update:os');
-      case 'update:os-install': {
-        const o = osOf(u);
-        return confirmPage(ctx, items, 'update:os', t('INSTALL OS UPDATES?'),
+      case 'update:os-install':
+        return confirmUpd(items, t('INSTALL OS UPDATES?'),
           o.held_n ? t('INSTALLS ALL {n}, ALSO {h} HELD-BACK PACKAGES (KERNEL, FIRMWARE, AUDIO) THAT CAN CHANGE THE SOUND AND MAY NEED A REBOOT', { n: o.total, h: o.held_n })
                    : t('INSTALLS {n} UPDATES · NO REBOOT UNLESS IT SAYS SO AFTERWARDS', { n: o.total }),
           t('INSTALL'), () => ctx.cmd('update.os_install', {}).catch(fail));
-      }
-      case 'update:os':
-        return buildOs(items);
-      case 'update:restart':
-        return confirmUpd(items, t('RESTART BACKEND?'), t('PLAYBACK STOPS BRIEFLY AND THE PANEL RECONNECTS'), t('RESTART'),
-          () => { store.setRestarting(true); ctx.cmd('system.restart', {}).catch(e => { store.setRestarting(false); ctx.fail?.(e); }); });
       default: break;
     }
     const head = subhead(ctx, items, t('SYS / UPDATE'));            // built first: BACK leads the encoder ring
-    const row = (a, b) => h('div', { class: 'row' }, h('span', {}, a), h('span', { class: 'd', style: 'padding-right:16px' }, b));
+    const checkedAt = Math.max(u.last_checked || 0, o.checked_at || 0) || null;
     const ver = u.current ? u.current.toUpperCase() + (u.current_date ? ' · ' + u.current_date : '') : '—';
     const auto = settingRow('system.auto_update', items);
-    const check = button(items, t('CHECK FOR UPDATES'), () => ctx.cmd('update.check', {}).catch(fail), { disabled: busy, id: 'check' });
-    const now = button(items, t('UPDATE NOW'), () => ctx.go('sys', 'update:now'), { disabled: u.status !== 'available', cls: u.status === 'available' ? 'on' : '', id: 'update-now' });
-    const o = osOf(u);
-    const os = button(items, o.reboot_required ? t('OS UPDATES · REBOOT NEEDED') : o.total ? t('OS UPDATES · {n} WAITING', { n: o.total }) : t('OS UPDATES'), () => ctx.go('sys', 'update:os'), { id: 'os' });
-    const sys = [
-      button(items, t('REBOOT'), () => ctx.go('sys', 'update:reboot'), { id: 'reboot' }),
-      button(items, t('RESTART BACKEND'), () => ctx.go('sys', 'update:restart'), { id: 'restart' }),
-    ];
+    // ONE check for both parts; each part below has its own status and install action.
+    const check = button(items, t('CHECK FOR UPDATES'), () => Promise.all([ctx.cmd('update.check', {}), ctx.cmd('update.os_check', {})].map(p => p.catch(fail))), { disabled: busy, id: 'check' });
+    const now = button(items, t('UPDATE AMBER'), () => ctx.go('sys', 'update:now'), { disabled: busy || u.status !== 'available', cls: u.status === 'available' && !busy ? 'on' : '', id: 'update-now' });
+    const inst = button(items, t('INSTALL OS UPDATES'), () => ctx.go('sys', 'update:os-install'), { disabled: busy || !o.total, cls: o.total && !busy ? 'on' : '', id: 'os-install' });
+    const li = installNote(o.last_install, new Date());
+    const goSys = o.reboot_required ? button(items, t('REBOOT: SYSTEM INFO >'), () => ctx.go('sys', 'system'), { cls: 'on', id: 'os-reboot' }) : null;
     return h('div', { class: 'scroll updscreen' }, head,
+      h('div', { class: 'updtop' }, check, h('span', { class: 'd', 'data-role': 'last-check' }, t('LAST CHECK') + ': ' + lastChecked({ last_checked: checkedAt }))),
       h('div', { class: 'cols' },
-        h('div', {}, h('div', { class: 'lab' }, t('VERSION')),
-          h('div', { class: 'stack' }, row(t('INSTALLED'), ver), row(t('LAST CHECK'), lastChecked(u)), auto),
+        h('div', {}, h('div', { class: 'lab' }, t('AMBER')),
+          h('div', { class: 'flat' }, t('INSTALLED') + ': ' + ver),
           h('div', { class: 'note' + (u.status === 'failed' ? ' bad' : ''), 'data-role': 'status' }, statusText(u)),
           u.status === 'available' && u.changelog?.length ? h('div', { class: 'note chlog', 'data-role': 'changelog' }, t('NEW: {list}', { list: u.changelog.map(x => String(x).toUpperCase()).join(' · ') })) : null,
-          h('div', { class: 'stack', style: 'margin-top:6px' }, os)),
-        h('div', {}, h('div', { class: 'lab' }, t('UPDATE')), h('div', { class: 'stack' }, check, now),
-          h('div', { class: 'lab', style: 'margin-top:12px' }, t('SYSTEM')), h('div', { class: 'seg' }, ...sys))));
+          h('div', { class: 'stack', style: 'margin-top:6px' }, now)),
+        h('div', {}, h('div', { class: 'lab' }, t('OPERATING SYSTEM')),
+          h('div', { class: 'flat', 'data-role': 'os-counts' }, [t('SECURITY') + ' ' + o.security, t('OTHER') + ' ' + o.other, t('HELD BACK') + ' ' + o.held_n].join(' · ')),
+          h('div', { class: 'note' + (o.status === 'failed' ? ' bad' : ''), 'data-role': 'os-status' }, osStatus(o)),
+          o.reboot_required ? h('div', { class: 'note bad', 'data-role': 'os-reboot-note' }, t('A REBOOT IS NEEDED TO FINISH THE UPDATES')) : null,
+          li ? h('div', { class: 'note' + (o.last_install?.ok ? '' : ' bad'), 'data-role': 'os-last' }, li) : null,
+          o.held_n ? h('div', { class: 'note chlog', 'data-role': 'os-held' }, t('HELD BACK FROM THE NIGHTLY JOB (MAY NEED A REBOOT, CAN CHANGE THE SOUND): {list}', { list: o.held.map(x => String(x).toUpperCase()).join(' · ') })) : null,
+          h('div', { class: 'stack', style: 'margin-top:6px' }, inst, goSys))),
+      h('div', { class: 'stack', style: 'margin-top:8px' }, auto),
+      h('div', { class: 'note' }, t('SECURITY UPDATES INSTALL BY THEMSELVES AT NIGHT WHILE AMBER IS IDLE · THE REST IS INSTALLED HERE')));
   }
   return { sig, build };
 }

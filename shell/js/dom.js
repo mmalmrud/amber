@@ -32,6 +32,7 @@ export function fmtValue(sc, v) {
       return s === 0 ? t('NEVER') : s < 60 ? s + ' ' + t('SEC') : (s / 60) + ' ' + t('MIN');
     }
     const n = Math.round(v * 100) / 100;
+    if (unit === 'Hz' && n >= 1000) return (Math.round(n / 10) / 100) + ' kHz';      // 48000 Hz reads '48 kHz' everywhere
     return (unit.toLowerCase() === 'db' && n > 0 ? '+' : '') + n + (unit ? (unit === '%' ? '%' : ' ' + unit.toUpperCase().replace('DBFS', 'dBFS').replace('DB', 'dB')) : '');
   }
   return t(pretty(v));

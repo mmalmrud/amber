@@ -155,7 +155,7 @@ def set_language(pg, value):
     """Through the panel itself: SYS > DISPLAY & IDLE > the language row (its ENGLISH | SVENSKA segments)."""
     pg.evaluate("document.querySelector('[data-tab=sys]').click()")
     settle(pg, 350)
-    pg.locator(".sysmenu .row").nth(4).click()
+    pg.locator(".sysmenu .row").nth(2).click()
     settle(pg, 350)
     row = pg.locator("[data-key='display.language']")
     row.locator(f"[data-val={value}]").click()                # segmented ENGLISH | SVENSKA
@@ -215,7 +215,7 @@ def test_swedish_screens_have_no_english_leftovers(page):
     tab(page, "sys"); check("sys")
     for i in range(page.locator(".sysmenu .row").count()):
         tab(page, "sys"); page.locator(".sysmenu .row").nth(i).click(); settle(page, 400); check(f"sys{i}")
-    tab(page, "sys"); page.locator(".sysmenu .row").nth(2).click(); settle(page, 300); page.locator(".dvrow").nth(1).click(); check("device")
+    tab(page, "sys"); page.locator(".sysmenu .row").nth(1).click(); settle(page, 300); page.locator(".dvrow").nth(1).click(); check("device")
     bad = {k: v for k, v in seen.items() if v}
     assert not bad, f"English left on Swedish screens: {bad}"
     assert page.errors == []
@@ -255,8 +255,8 @@ def walk(pg, mark):
     tab(pg, "sys"); at("sys")
     for i in range(pg.locator(".sysmenu .row").count()):
         tab(pg, "sys"); pg.locator(".sysmenu .row").nth(i).click(); settle(pg, 400); at(f"sys{i}")
-    tab(pg, "sys"); pg.locator(".sysmenu .row").nth(2).click(); settle(pg, 300); pg.locator(".dvrow").nth(1).click(); at("device")
-    tab(pg, "sys"); pg.locator(".sysmenu .row").nth(5).click(); settle(pg, 300); at("network")
+    tab(pg, "sys"); pg.locator(".sysmenu .row").nth(1).click(); settle(pg, 300); pg.locator(".dvrow").nth(1).click(); at("device")
+    tab(pg, "sys"); pg.locator(".sysmenu .row").nth(3).click(); settle(pg, 300); at("network")
     pg.click("[data-act=ipconfig]") if pg.locator("[data-act=ipconfig]").count() else None
     settle(pg, 300); at("network-sheet")
     return res
@@ -293,7 +293,7 @@ def test_backend_texts_are_translated_and_music_metadata_is_not(page):
 def test_language_is_in_display_settings_and_shows_native_names(page):
     page.evaluate("document.querySelector('[data-tab=sys]').click()")
     settle(page, 350)
-    page.locator(".sysmenu .row").nth(4).click()
+    page.locator(".sysmenu .row").nth(2).click()
     settle(page, 350)
     first = page.locator("#view .stack .row").first
     assert "LANGUAGE" in first.inner_text() and "ENGLISH" in first.inner_text()

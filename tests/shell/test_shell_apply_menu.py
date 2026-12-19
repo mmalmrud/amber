@@ -54,7 +54,7 @@ def page(browser, server):
 
 def audio_page(pg):
     pg.click("[data-tab=sys]")
-    pg.click(".row.menu:nth-child(4)")
+    pg.click(".row.menu:nth-child(1)")
     pg.wait_for_selector("[data-key='audio.sample_rate']")
 
 

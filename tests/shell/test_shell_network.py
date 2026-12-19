@@ -342,7 +342,7 @@ def test_details_toggle_frees_room_for_the_wifi_list(page):
 def set_lang(pg, value):
     pg.click("[data-tab=sys]")
     pg.wait_for_timeout(350)
-    pg.locator(".sysmenu .row").nth(4).click()
+    pg.locator(".sysmenu .row").nth(2).click()
     pg.wait_for_timeout(350)
     pg.locator("[data-key='display.language']").locator(f"[data-val={value}]").click()
     pg.wait_for_timeout(400)
