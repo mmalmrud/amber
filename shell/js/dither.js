@@ -54,6 +54,10 @@ function logoPlaceholder() {
   return c;
 }
 
+// The placeholders are greyscale drawings meant for the amber mapping: the FULL COLOUR style would show them as plain grey/white,
+// so they always use the amber dither (or duotone) instead.
+const phStyle = style => style === 'color' ? 'dither' : style;
+
 function placeholder(kind) {                  // used when there is no cover
   if (kind === 'phone') return phonePlaceholder();
   return logoPlaceholder();
@@ -181,7 +185,7 @@ export function showCover(canvas, url, progressive, kind) {
       try {
         if (hit) { const cx = canvas.getContext('2d'); cx.imageSmoothingEnabled = false; cx.drawImage(hit, 0, 0, canvas.width, canvas.height); }
         else {
-          level(canvas, src, g, style);
+          level(canvas, src, g, real ? style : phStyle(style));
           if (last && real) { const c = document.createElement('canvas'); c.width = c.height = g; c.getContext('2d').drawImage(canvas, 0, 0, g, g); remember(key, c); }
         }
       } catch { if (src !== ph) return run(ph, false); }
@@ -200,7 +204,7 @@ export async function ditherCover(url, g) {
   const style = coverStyle(), key = keyOf(style, g, url || '');
   if (url) { const hit = touch(key); if (hit) return hit; }
   const b = await loadBase(url), out = document.createElement('canvas'); out.width = out.height = g;
-  try { level(out, b || placeholder(), g, style); out.isPlaceholder = !b; } catch { level(out, placeholder(), g, style); out.isPlaceholder = true; }
+  try { level(out, b || placeholder(), g, b ? style : phStyle(style)); out.isPlaceholder = !b; } catch { level(out, placeholder(), g, phStyle(style)); out.isPlaceholder = true; }
   if (b && style === coverStyle()) remember(key, out);
   return out;
 }
