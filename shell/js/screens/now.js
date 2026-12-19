@@ -2,7 +2,7 @@
 import { store } from '../store.js';
 import { focus } from '../focus.js';
 import { h, mmss, pct, fmtDb } from '../dom.js';
-import { showCover } from '../dither.js';
+import { showCover, ditherCover } from '../dither.js';
 import { motion, marquee } from '../fx.js';
 import { spotifyHint } from './src.js';
 import { btConnected } from './bluetooth.js';
@@ -14,6 +14,16 @@ const hintText = s => spotifyHint(s) || t('CAST TO {name} FROM THE SPOTIFY APP',
 
 // Nothing loaded on BLUETOOTH: the connected phone (it has no AVRCP player), else how to pair one.
 const btHint = s => { const c = btConnected(s); return c ? t('CONNECTED: {name}', { name: String(c.name || c.addr) }) : t('PAIR A PHONE: SRC > BLUETOOTH'); };
+
+// A new track is announced when the player LOADS it, before its first sound. Measured on the Pi (NAS via MPD, quiet skip, capture RMS at
+// CamillaDSP): the new title arrived 1.7-4.8 s after the skip, the sound only 10-15 s after it (DLNA fetch); MPD reports position 0.0 for
+// the whole gap and the position starts counting when the sound does. So a track change that starts from position 0 while playing keeps the
+// old title/cover/progress until the player reports progress (position >= PLAYED_S) or pauses, and until the new cover is loaded and converted
+// in the current cover style (at most coverMaxMs). Fallbacks if no progress report comes: Soloist's lag is not measured (no phone to cast
+// from during development), so Spotify uses a short guess, spotifyFallbackMs; other sources hold at most maxHoldMs (20 s, above the 15 s measured).
+// only sources whose position restarts at 0 and then counts with the sound; USB, Bluetooth and YouTube have no such signal and update at once
+const HOLD_SOURCES = ['spotify', 'nas'];
+export const TIMING = { spotifyFallbackMs: 1500, maxHoldMs: 20000, coverMaxMs: 1500, playedS: 0.3, loadingMs: 1500 };
 
 export function createNow(ctx) {
   const canvas = h('canvas', { width: 276, height: 276 });
@@ -90,6 +100,9 @@ export function createNow(ctx) {
     try { await ctx.cmd('volume.set', { db }); } catch (e) { fail(e); } finally { volBusy = false; }
     if (volNext != null) { const d = volNext; volNext = null; sendVol(d); }
   }
+  // the pressed box is the volume box itself (its children do not take pointer events, see .volbox i / span in screens.css)
+  volBar.addEventListener('pointerdown', () => volBar.classList.add('pressed'));
+  for (const ev of ['pointerup', 'pointercancel']) volBar.addEventListener(ev, () => volBar.classList.remove('pressed'));
   barDrag(volBar, f => {
     const v = store.state?.volume; if (!v) return;
     const db = Math.round((v.min_db + f * (v.max_db - v.min_db)) * 2) / 2;
@@ -103,13 +116,18 @@ export function createNow(ctx) {
   // Long text scrolls with a pause at each end (shared marquee() in fx.js; ellipsis when dim or motion is reduced).
   const wanderLines = () => requestAnimationFrame(() => { marquee(title, titleTxt); marquee(artist); marquee(album); });
 
-  let key = null, typeTimer = 0, coverUrl = undefined, duration = 0, lastClock = '';
+  let key = null, typeTimer = 0, coverUrl = undefined, duration = 0, lastClock = '', pend = null;       // pend: a track change waiting for its sound / cover
   function typeTitle(text, animate) {
     clearTimeout(typeTimer); marquee(title, titleTxt, true);
     const done = () => { wanderLines(); setTimeout(() => cursor.classList.add('off'), 2500); };
     if (!animate || !text) { titleTxt.textContent = text; cursor.classList.add('off'); return done(); }
     cursor.classList.remove('off'); let i = 0;
     (function tick() { titleTxt.textContent = text.slice(0, ++i); if (i < text.length) typeTimer = setTimeout(tick, 38); else done(); })();
+  }
+
+  // a track change that starts from the top while playing, after another track was on screen (not a seek, a pause, a source or language change)
+  function holdable(n, base) {
+    return HOLD_SOURCES.includes(n.source) && key !== null && n.playing && n.title && titleTxt.textContent && (n.position || 0) < 3 && key.split('\u0001')[3] === n.source;
   }
 
   function position() {
@@ -125,7 +143,7 @@ export function createNow(ctx) {
     if (!store.state) return;
     paintSleep();
     const p = position(), c = mmss(p) + '|' + duration;
-    if (seekDrag != null) return;
+    if (seekDrag != null || pend) return;                     // a held track change keeps the old progress on screen
     if (store.state.now.source === 'usb') {                       // a USB input: the progress bar is the input level (peak dBFS, -60..0)
       const db = store.state.usb?.level_db, lc = 'usb|' + db;
       fill.style.clipPath = `inset(0 ${100 - (db == null ? 0 : pct(db, -60, 0))}% 0 0)`;
@@ -156,8 +174,21 @@ export function createNow(ctx) {
     const n = s.now, bt = n.source === 'bluetooth', hint = !n.title && (n.source === 'spotify' || bt), hintTxt = hint ? (bt ? btHint(s) : hintText(s)) : '';
     const base = [n.title, n.artist, n.album, n.source, hintTxt].join('\u0001'), k = base + '\u0001' + lang();
     const animate = key !== null && !key.startsWith(base + '\u0001') && motion() === 'full';      // a language change redraws the texts without the typewriter
-    duration = n.duration || 0; recordRecent(n);
-    if (k !== key) {
+    recordRecent(n);
+    if (pend && pend.k !== k) { clearTimeout(pend.t); clearTimeout(pend.slowT); pend = null; }          // the state moved on (or back): the held change is moot
+    if (k !== key && !pend && holdable(n, base)) {
+      const my = pend = { k, sound: false, cover: !n.cover_url, t: 0, slowT: 0, slow: false };
+      my.slowT = setTimeout(() => { if (pend === my) { my.slow = true; update(); } }, TIMING.loadingMs);       // a long wait: show it on the old track
+      my.t = setTimeout(() => { if (pend === my) { my.sound = my.cover = true; update(); } }, n.source === 'spotify' ? TIMING.spotifyFallbackMs : TIMING.maxHoldMs);
+      if (n.cover_url) Promise.race([ditherCover(n.cover_url, canvas.width), new Promise(r => setTimeout(r, TIMING.coverMaxMs))]).catch(() => {})
+        .then(() => { if (pend === my) { my.cover = true; update(); } });
+    }
+    if (pend && pend.k === k && (!n.playing || (n.position || 0) >= TIMING.playedS)) pend.sound = true;     // the player reports progress (or paused): the audio has started
+    let swapped = false;
+    const holding = !!pend && !(pend.sound && pend.cover) && k !== key;
+    if (!holding) duration = n.duration || 0;
+    if (k !== key && !holding) {                                              // (while holding, the old track stays on screen)
+      if (pend) { clearTimeout(pend.t); clearTimeout(pend.slowT); pend = null; swapped = true; }
       key = k; typeTitle((n.title || t('NOTHING PLAYING')).toUpperCase(), animate);
       marquee(artist, null, true); marquee(album, null, true);
       artist.textContent = (hint ? hintTxt : n.artist || '').toUpperCase();
@@ -165,7 +196,7 @@ export function createNow(ctx) {
       wanderLines();
       coverUrl = undefined; lastClock = '';       // force a cover redraw for the new track (and the clock texts, a language change)
     }
-    if (n.cover_url !== coverUrl) { coverUrl = n.cover_url; showCover(canvas, coverUrl, animate, bt ? 'phone' : undefined); }
+    if (!holding && n.cover_url !== coverUrl) { coverUrl = n.cover_url; showCover(canvas, coverUrl, animate && !swapped, bt ? 'phone' : undefined); }
     const seekable = (n.source === 'spotify' || n.source === 'youtube' || n.source === 'nas') && duration > 0, empty = !n.title && n.source !== 'usb';
     pg.classList.toggle('ro', !seekable); pg.setAttribute('role', seekable ? 'slider' : 'progressbar');       // transport.seek: Spotify, YouTube and NAS (not Bluetooth, not USB)
     el.classList.toggle('empty', empty); chooseBtn.textContent = t('CHOOSE A SOURCE'); muteBtn.textContent = t('MUTE');
@@ -176,7 +207,9 @@ export function createNow(ctx) {
     nowTxt.textContent = ' ' + t('NOW PLAYING') + ' · '; queueBtn.textContent = t('QUEUE'); vidBtn.textContent = t('SHOW VIDEO');
     srcLab.textContent = (n.source || '--').toUpperCase();
     glyph.textContent = n.playing ? '[>]' : '[||]';
-    glyph.className = 'glyph ' + (n.playing ? 'pulse' : 'paused');
+    const loading = holding && pend.slow && n.playing;                              // the new track is announced but not audible yet: LOADING on the old one
+    glyph.className = 'glyph ' + (n.playing ? 'pulse' : 'paused'); if (loading) glyph.textContent = '[..]';
+    el.classList.toggle('loading', loading); srcLab.textContent = (n.source || '--').toUpperCase() + (loading ? ' · ' + t('LOADING...') : '');
     playBtn.textContent = n.playing ? '||' : '>';
     vidBtn.style.display = n.source === 'youtube' && s.youtube?.video_hidden ? '' : 'none';
     lastFocus = [empty, n.source === 'usb', bt, n.source === 'youtube' && !!s.youtube?.video_hidden]; syncFocus(...lastFocus);
