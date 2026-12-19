@@ -45,14 +45,14 @@ def opened(browser, server):
         pg.click("[data-tab=sys]")
         pg.wait_for_timeout(350)
         if lang:
-            pg.locator(".sysmenu .row").nth(4).click()
+            pg.locator(".sysmenu .row").nth(2).click()
             pg.wait_for_timeout(300)
             pg.locator(f"[data-key='display.language'] [data-val={lang}]").click()
             pg.wait_for_timeout(400)
             pg.click("[data-tab=now]")
             pg.click("[data-tab=sys]")
             pg.wait_for_selector(".sysmenu")
-        pg.locator(".sysmenu .row").nth(7).click()
+        pg.locator(".sysmenu .row").nth(6).click()
         pg.wait_for_selector(".syspage")
         pg.wait_for_timeout(300)
         pages.append(pg)
@@ -104,7 +104,7 @@ def test_polls_every_two_seconds_only_while_open(opened):
     assert polls(pg) == n1                                              # BACK stopped the polling
     pg.click("[data-tab=now]")
     pg.click("[data-tab=sys]")
-    pg.locator(".sysmenu .row").nth(7).click()
+    pg.locator(".sysmenu .row").nth(6).click()
     pg.wait_for_selector(".syspage")
     pg.click("[data-tab=dsp]")
     n2 = polls(pg)
@@ -143,10 +143,10 @@ def test_knob_reaches_back_reboot_and_power_down_and_focus_survives_polling(open
     pg = opened()
     knob(pg, "encoder_push")                                            # NAV
     seen = []
-    for _ in range(3):
+    for _ in range(4):
         seen.append(pg.locator("#view .focus").inner_text().strip())
         knob(pg, "encoder", delta=1)
-    assert seen[0].endswith("BACK") and "REBOOT" in seen[1] and "POWER DOWN" in seen[2]
+    assert seen[0].endswith("BACK") and "RESTART PLAYER" in seen[1] and seen[2].endswith("REBOOT") and "POWER DOWN" in seen[3]
     pg.wait_for_timeout(2600)                                           # a poll in between must not move the focus
     assert "POWER DOWN" in pg.locator("#view .focus").inner_text()
     knob(pg, "encoder_push")

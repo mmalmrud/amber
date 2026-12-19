@@ -52,7 +52,7 @@ def tab(pg, name):
 
 def set_language(pg, value):
     tab(pg, "sys")
-    pg.locator(".sysmenu .row").nth(4).click()
+    pg.locator(".sysmenu .row").nth(2).click()
     pg.wait_for_timeout(350)
     pg.locator("[data-key='display.language']").locator(f"[data-val={value}]").click()
     pg.wait_for_timeout(400)

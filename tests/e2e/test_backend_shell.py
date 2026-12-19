@@ -212,6 +212,7 @@ def test_settings_edits_round_trip(page, backend):
 def test_output_mode_switches_dsp_config(page, backend):
     base, data = backend
     tab(page, "sys")
+    page.get_by_text("OUTPUTS", exact=True).click()                  # OUTPUT MODE lives under SYS > OUTPUTS
     page.get_by_text("OUTPUT MODE").click()
     page.wait_for_timeout(500)
     act_until(lambda: page.get_by_text("2.1 MONO SUB").click(),
@@ -235,6 +236,7 @@ def test_output_mode_switches_dsp_config(page, backend):
               lambda: saved(data)["sub"]["bass_management"] is False, "bass management off")
     shot(page, "dsp-crossover")
     tab(page, "sys")
+    page.get_by_text("OUTPUTS", exact=True).click()                  # OUTPUT MODE lives under SYS > OUTPUTS
     page.get_by_text("OUTPUT MODE").click()
     page.wait_for_timeout(500)
     act_until(lambda: page.get_by_text("STEREO", exact=True).first.click(),

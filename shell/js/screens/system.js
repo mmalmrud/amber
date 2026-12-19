@@ -3,10 +3,10 @@
 // The page polls every 2 s while it is open (leave() stops it) and writes into the existing elements, so the knob focus never moves.
 import { h } from '../dom.js';
 import { subhead } from './dsp.js';
-import { rebootConfirm } from './update.js';
+import { rebootConfirm, restartConfirm } from './update.js';
 import { t } from '../i18n.js';
 
-export const isSystem = sub => sub === 'system' || sub === 'system:reboot' || sub === 'poweroff';
+export const isSystem = sub => sub === 'system' || sub === 'system:reboot' || sub === 'system:restart' || sub === 'poweroff';
 export const POLL_MS = 2000;
 
 const GB = 1024 ** 3;
@@ -52,6 +52,7 @@ export function createSystem(ctx, route) {
 
   function build(items) {
     if (route.sub === 'system:reboot') return rebootConfirm(ctx, items, 'system');
+    if (route.sub === 'system:restart') return restartConfirm(ctx, items, 'system');
     if (route.sub === 'poweroff') {
       const cancel = () => ctx.go('sys', 'system'), ok = () => { ctx.cmd('system.poweroff', { confirm: true }).catch(e => ctx.fail?.(e)); ctx.go('sys', 'system'); };
       const b1 = h('button', { class: 'btn big', onclick: cancel }, t('CANCEL')), b2 = h('button', { class: 'btn big on', onclick: ok }, t('POWER OFF'));
@@ -59,16 +60,17 @@ export function createSystem(ctx, route) {
       return h('div', { class: 'confirm' }, h('div', { class: 'box' }, h('div', {}, t('POWER DOWN?')), h('div', { class: 'd', style: 'font-size:var(--fs-m)' }, t('AUDIO STOPS AND THE STREAMER SHUTS DOWN')), h('div', { class: 'seg' }, b1, b2)));
     }
     const head = subhead(ctx, items, t('SYS / SYSTEM INFO'));          // built first: BACK leads the encoder ring
-    const off = () => ctx.go('sys', 'poweroff'), reb = () => ctx.go('sys', 'system:reboot');
+    const off = () => ctx.go('sys', 'poweroff'), rst = () => ctx.go('sys', 'system:restart'), reb = () => ctx.go('sys', 'system:reboot');
     const bOff = h('button', { class: 'btn big', 'data-act': 'poweroff', onclick: off }, t('POWER DOWN'));
     const bReb = h('button', { class: 'btn big', 'data-act': 'reboot', onclick: reb }, t('REBOOT'));
-    items.push({ el: bReb, kind: 'press', activate: reb }, { el: bOff, kind: 'press', activate: off });        // visual order: REBOOT, POWER DOWN
+    const bRst = h('button', { class: 'btn big', 'data-act': 'restart', onclick: rst }, t('RESTART PLAYER'));
+    items.push({ el: bRst, kind: 'press', activate: rst }, { el: bReb, kind: 'press', activate: reb }, { el: bOff, kind: 'press', activate: off });        // visual order: RESTART PLAYER, REBOOT, POWER DOWN
     const info = (label, role) => h('div', { class: 'row sysinfo' }, h('span', {}, label), h('span', { class: 'd', 'data-role': role, style: 'padding-right:16px' }, '—'));
     root = h('div', { class: 'scroll syspage' }, head,
       h('div', { class: 'cols' },
         h('div', {}, h('div', { class: 'lab' }, t('CPU & MEMORY')), h('div', { class: 'stack' }, meter('cpu', t('CPU')), meter('ram', t('RAM')))),
         h('div', {}, h('div', { class: 'lab' }, t('STORAGE')), h('div', { class: 'stack', 'data-role': 'storage' }), h('div', { class: 'stack', style: 'margin-top:8px' }, info(t('UPTIME'), 'uptime'), info(t('VERSION'), 'version')))),
-      h('div', { class: 'seg syspwr' }, bReb, bOff));
+      h('div', { class: 'seg syspwr' }, bRst, bReb, bOff));
     paint(); start();
     return root;
   }

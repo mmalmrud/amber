@@ -59,7 +59,7 @@ def vol_db(pg):
 
 def set_language(pg, lang):
     tab(pg, "sys")
-    pg.locator(".sysmenu .row").nth(4).click()
+    pg.locator(".sysmenu .row").nth(2).click()
     pg.wait_for_timeout(300)
     pg.locator(f"[data-key='display.language'] [data-val={lang}]").click()
     pg.wait_for_timeout(400)
@@ -152,7 +152,7 @@ def test_no_glow_on_text_under_26_px(page):
 
 def test_high_contrast_turns_glow_and_scanlines_off_and_brightens_borders(page):
     tab(page, "sys")
-    page.locator(".sysmenu .row").nth(4).click()
+    page.locator(".sysmenu .row").nth(2).click()
     page.wait_for_timeout(300)
     assert page.evaluate("document.documentElement.dataset.contrast") is None
     page.locator("[data-key='display.high_contrast']").click()
@@ -249,14 +249,14 @@ def test_focus_marker_is_a_chevron_and_distinct_from_the_active_fill(page):
 
 def test_sheet_keeps_nav_without_a_timeout(page):
     tab(page, "sys")
-    page.locator(".sysmenu .row").nth(4).click()
+    page.locator(".sysmenu .row").nth(2).click()
     page.wait_for_timeout(300)
     page.evaluate("document.querySelector('[data-key=\"display.language\"]').scrollIntoView()")
     page.evaluate("window.amberMock.event('encoder_push', {})")
     assert page.inner_text("#st-mode") == "NAV"
     # a confirm page (POWER DOWN) is sticky: still NAV after more than 4 s
     tab(page, "sys")
-    page.locator(".sysmenu .row").nth(7).click()
+    page.locator(".sysmenu .row").nth(6).click()
     page.click("[data-act=poweroff]")
     page.wait_for_selector(".confirm")
     knob(page, "encoder_push")
@@ -267,7 +267,7 @@ def test_sheet_keeps_nav_without_a_timeout(page):
 
 def test_room_correction_wizard_is_usable_with_the_knob(page):
     tab(page, "sys")
-    page.locator(".sysmenu .row").first.click()
+    page.locator(".sysmenu .row").nth(5).click()
     page.wait_for_timeout(400)
     knob(page, "encoder_push")
     assert page.inner_text("#st-mode") == "NAV"
@@ -278,7 +278,7 @@ def test_room_correction_wizard_is_usable_with_the_knob(page):
 # ------------------------------------------------------------------------------------------------ F15 / F34 / F35: settings and SYS
 def test_display_page_uses_segments_arrows_and_rows_of_the_right_size(page):
     tab(page, "sys")
-    page.locator(".sysmenu .row").nth(4).click()
+    page.locator(".sysmenu .row").nth(2).click()
     page.wait_for_timeout(400)
     seg = page.evaluate("""() => [...document.querySelectorAll("[data-key='display.glow'] .seg .btn")].map(b => { const r = b.getBoundingClientRect(); return [r.width, r.height]; })""")
     assert len(seg) == 4 and all(h == 56 and w >= 72 for w, h in seg)
@@ -297,7 +297,7 @@ def test_display_page_uses_segments_arrows_and_rows_of_the_right_size(page):
 
 def test_long_enum_keeps_arrows_and_the_note_sits_under_the_row(page):
     tab(page, "sys")
-    page.locator(".sysmenu .row").nth(3).click()
+    page.locator(".sysmenu .row").nth(0).click()
     page.wait_for_timeout(400)
     assert page.locator("[data-key='audio.resampler']").inner_text().startswith("RESAMPLER")       # short label ...
     note = page.locator(".sitem:has([data-key='audio.resampler']) .note")                          # ... the explanation as a note
@@ -309,8 +309,8 @@ def test_long_enum_keeps_arrows_and_the_note_sits_under_the_row(page):
 def test_sys_menu_rows_show_values_and_power_down_is_no_longer_on_the_menu(page):
     tab(page, "sys")
     rows = page.locator(".sysmenu .row")
-    assert rows.count() == 8 and all(rows.nth(i).bounding_box()["height"] == 56 for i in range(8))
-    assert "LANGUAGE · ENGLISH" in rows.nth(4).inner_text()
+    assert rows.count() == 7 and all(rows.nth(i).bounding_box()["height"] == 56 for i in range(7))
+    assert "LANGUAGE · ENGLISH" in rows.nth(2).inner_text()
     assert page.locator("[data-act=poweroff]").count() == 0 and "POWER DOWN" not in page.inner_text("#view")
 
 
@@ -333,7 +333,7 @@ def test_swedish_wording_and_flexible_tabs(page):
 
 
 def test_back_is_in_the_ring_on_sys_sub_screens(page):
-    for i in (1, 3, 4, 5, 6):
+    for i in (0, 1, 2, 3, 4, 6):
         tab(page, "sys")
         page.locator(".sysmenu .row").nth(i).click()
         page.wait_for_selector("#view .subhead")                  # the sub-screen is built before the push (no race with the render)
@@ -348,7 +348,7 @@ def test_back_is_in_the_ring_on_sys_sub_screens(page):
 
 def test_numeric_setting_has_a_tap_and_drag_bar_next_to_the_arrows(page):
     tab(page, "sys")
-    page.locator(".sysmenu .row").nth(4).click()
+    page.locator(".sysmenu .row").nth(2).click()
     page.wait_for_selector("[data-key='display.brightness'] .nbar")
     bar = page.locator("[data-key='display.brightness'] .nbar")
     box = bar.bounding_box()

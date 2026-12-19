@@ -70,7 +70,7 @@ def test_pressed_state_on_now_controls(page):
 def test_pressed_state_on_rows_chips_tabs_segments(page):
     tab(page, "sys")
     press_cycle(page, ".sysmenu .row")
-    page.locator(".sysmenu .row").nth(4).click()               # SETTINGS display: segmented rows
+    page.locator(".sysmenu .row").nth(2).click()               # SETTINGS display: segmented rows
     page.wait_for_timeout(350)
     press_cycle(page, ".row .seg .btn")
     press_cycle(page, ".row .arr, .row .btn", "pointercancel")

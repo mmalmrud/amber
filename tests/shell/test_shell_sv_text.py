@@ -71,7 +71,7 @@ def make_page(browser, server, lang):
     pg.goto(server + "/index.html?mock=1")
     pg.wait_for_selector(".now .title")
     pg.click("[data-tab=sys]")
-    pg.locator(".sysmenu .row").nth(4).click()
+    pg.locator(".sysmenu .row").nth(2).click()
     pg.locator(f"[data-key='display.language'] [data-val={lang}]").click()
     pg.wait_for_timeout(400)
     return pg

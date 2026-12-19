@@ -446,6 +446,12 @@ html.short .netip .iprow{margin-top:4px}
 .btconfirm{position:absolute;inset:0;z-index:60;background:#000}
 .btconfirm .btkey{font-size:var(--fs-hero);line-height:1;letter-spacing:.12em;color:var(--a)}
 .btconfirm .btcount{font-size:var(--fs-m)}
+
+/* impl-sysmenu: one UPDATE page (a single CHECK row, then AMBER and OPERATING SYSTEM sections); counts are flat text, not bordered like buttons */
+.updscreen .updtop{display:flex;align-items:center;gap:16px;margin:6px 0 8px}
+.updscreen .updtop .btn{flex:none;min-width:300px}
+.updscreen .flat{font-size:var(--fs-m);padding:6px 0;color:var(--a)}
+.updscreen .chlog{display:block;-webkit-line-clamp:unset;overflow:visible}      /* impl-sysmenu: the held-back and changelog lists wrap in full, nothing is cut */
 /* impl-hp: HEADPHONES entry on DSP, headphone sub-page, top-bar chip */
 .dsp .sec .btn.hpb{display:flex;gap:16px;align-items:center;margin-right:auto;margin-left:0}
 .dsp .sec .hpb .d{color:var(--d)}

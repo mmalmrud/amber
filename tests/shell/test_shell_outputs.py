@@ -96,7 +96,7 @@ def test_sys_row_and_subtitle(opened):
     pg = opened("mock=1&outputs=extra", go=False)
     pg.click("[data-tab=sys]")
     names = pg.locator("#view .row > span:first-child").all_inner_texts()
-    assert [n.replace("> ", "") for n in names] == ["ROOM CORRECTION", "OUTPUT MODE", "OUTPUTS", "AUDIO SETTINGS", "DISPLAY & IDLE", "NETWORK", "UPDATE", "SYSTEM INFO"]
+    assert [n.replace("> ", "") for n in names] == ["AUDIO SETTINGS", "OUTPUTS", "DISPLAY & IDLE", "NETWORK", "UPDATE", "ROOM CORRECTION", "SYSTEM INFO"]
     assert "3 DEVICES · 1 EXTRA" in pg.locator("#view .row", has_text="> OUTPUTS").inner_text()
     pg2 = opened("mock=1", go=False)
     pg2.click("[data-tab=sys]")
@@ -146,7 +146,9 @@ def test_global_rows_on_the_list(opened):
     assert "OUTPUT MODE" in pg.inner_text("[data-row=mode]")
     pg.click("[data-row=mode]")                                                      # the global output mode keeps its own page
     pg.wait_for_function("document.querySelector('.subhead .title')?.textContent.includes('OUTPUT')")
-    assert pg.inner_text(".subhead .title") != "SYS / OUTPUTS"
+    assert pg.inner_text(".subhead .title") == "SYS / OUTPUTS / OUTPUT MODE"
+    pg.click(".bk")                                                                  # BACK goes one level up, to OUTPUTS
+    pg.wait_for_selector("[data-row=mode]")
 
 
 def test_loopback_cards_are_hidden(opened):

@@ -1,5 +1,5 @@
 """SYS > UPDATE: version / last check / status, the automatic-updates toggle, CHECK FOR UPDATES, UPDATE NOW with its confirm page,
-and REBOOT / RESTART PLAYER confirm pages (mock mode)."""
+and the one CHECK that covers both Amber and the OS (mock mode). REBOOT / RESTART PLAYER live on SYSTEM INFO (test_shell_sysmenu.py)."""
 import functools
 import http.server
 import threading
@@ -58,7 +58,7 @@ def test_update_row_in_the_sys_menu_and_screen_content(browser, server):
     pg = open_update(browser, server)
     text = pg.inner_text(".updscreen")
     assert "A44826F" in text and "2026-12-09" in text and "LAST CHECK" in text and "NEVER" in text and "NOT CHECKED YET" in text
-    assert "AUTOMATIC UPDATES" in text and "[ ] OFF" in text and "REBOOT" in text and "RESTART PLAYER" in text
+    assert "AUTOMATIC UPDATES" in text and "[ ] OFF" in text and "REBOOT" not in text and "RESTART" not in text
     assert pg.is_disabled("[data-act=update-now]")                  # nothing to install yet
     assert pg.errors == []
     pg.close()
@@ -76,7 +76,7 @@ def test_check_up_to_date(browser, server):
     pg = open_update(browser, server)
     pg.click("[data-act=check]")
     pg.wait_for_function("document.querySelector('[data-role=status]').textContent === 'UP TO DATE'")
-    assert calls(pg) == ["check"] and "TODAY" in pg.inner_text(".updscreen")
+    assert calls(pg) == ["check", "os_check"] and "TODAY" in pg.inner_text(".updscreen")
     assert pg.is_disabled("[data-act=update-now]")
     pg.close()
 
@@ -88,15 +88,15 @@ def test_check_finds_update_then_update_now_needs_confirm(browser, server):
     assert not pg.is_disabled("[data-act=update-now]")
     pg.click("[data-act=update-now]")
     box = pg.inner_text(".confirm")
-    assert "UPDATE NOW?" in box and "PLAYBACK STOPS" in box and "RELOADS" in box
-    assert calls(pg) == ["check"]
+    assert "UPDATE AMBER?" in box and "PLAYBACK STOPS" in box and "RELOADS" in box
+    assert calls(pg) == ["check", "os_check"]
     pg.click("[data-act=cancel]")                                   # cancel: back on the screen, nothing started
     pg.wait_for_selector(".updscreen")
-    assert calls(pg) == ["check"]
+    assert calls(pg) == ["check", "os_check"]
     pg.click("[data-act=update-now]")
     pg.click("[data-act=confirm]")
     pg.wait_for_function("window.amberMock.state.update.status === 'applying'")
-    assert calls(pg) == ["check", "apply"]
+    assert calls(pg) == ["check", "os_check", "apply"]
     pg.wait_for_function("document.querySelector('[data-role=status]').textContent.startsWith('INSTALLING')")
     assert pg.is_disabled("[data-act=check]") and pg.is_disabled("[data-act=update-now]")
     pg.close()
@@ -116,33 +116,12 @@ def test_offline_check_and_failed_update_show_the_reason(browser, server):
     pg.close()
 
 
-@pytest.mark.parametrize("act,title,cmd", [("reboot", "REBOOT?", "reboot"), ("restart", "RESTART PLAYER?", "restart")])
-def test_reboot_and_restart_need_confirm(browser, server, act, title, cmd):
-    pg = open_update(browser, server)
-    pg.click(f"[data-act={act}]")
-    assert title in pg.inner_text(".confirm") and calls(pg, "systemCalls") == []
-    pg.click("[data-act=cancel]")
-    pg.wait_for_selector(".updscreen")
-    assert calls(pg, "systemCalls") == []
-    pg.click(f"[data-act={act}]")
-    pg.click("[data-act=confirm]")
-    pg.wait_for_selector(".updscreen")
-    assert calls(pg, "systemCalls") == [cmd]
-    pg.close()
-
-
-
-def test_changelog_line_shows_the_new_commit_subjects_and_reboot_asks_first(browser, server):
+def test_changelog_line_shows_the_new_commit_subjects(browser, server):
     pg = open_update(browser, server, "mock=1&update=available")
     assert pg.locator("[data-role=changelog]").count() == 0                  # nothing known before a check
     pg.click("[data-act=check]")
     pg.wait_for_selector("[data-role=changelog]")
     assert pg.inner_text("[data-role=changelog]") == "NEW: FIX THE NAS ADD FLOW · BIGGER NOW TEXT"
-    h = pg.evaluate("() => { const e = document.querySelector('.updscreen'); return e.scrollHeight <= e.clientHeight + 1; }")
-    assert h
-    pg.click("[data-act=reboot]")                                            # REBOOT goes through a confirmation page, nothing is sent yet
-    assert "REBOOT?" in pg.inner_text(".confirm") and calls(pg, "systemCalls") == []
-    pg.click("[data-act=cancel]")
-    pg.wait_for_selector(".updscreen")
-    assert calls(pg, "systemCalls") == []
+    ok = pg.evaluate("() => ['[data-act=check]', '[data-act=update-now]', '[data-act=os-install]'].every(q => { const r = document.querySelector(q).getBoundingClientRect(); return r.bottom <= 544; })")
+    assert ok                                                                # the actions stay on the first screen; the footer rows may scroll
     pg.close()

@@ -129,7 +129,7 @@ def test_queue_count_row_tag_and_in_queue_label_after_add_and_double_add(page, s
     qb = lambda: page.locator(".qbtn")  # noqa: E731
     if sv:
         page.click("[data-tab=sys]")
-        page.locator(".sysmenu .row").nth(4).click()
+        page.locator(".sysmenu .row").nth(2).click()
         page.wait_for_timeout(350)
         page.locator("[data-key='display.language']").locator("[data-val=sv]").click()
         page.wait_for_timeout(400)
