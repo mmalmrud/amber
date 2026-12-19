@@ -139,3 +139,25 @@ def test_ux2_20_link_banner_leaves_back_usable(page):
     link(pg, True)
     pg.wait_for_selector("#nolink", state="hidden")
     assert pg.errors == []
+
+
+def test_ux2_20_encoder_skips_dimmed_controls_but_keeps_back(page):
+    pg = page
+    pg.click("[data-tab=src]")
+    pg.get_by_text("SPOTIFY").first.click()
+    pg.wait_for_selector(".bhead .bk")
+    pg.wait_for_selector(".brow")
+    link(pg, False)
+    pg.wait_for_selector("#nolink:not([hidden])")
+    pg.keyboard.press("ArrowDown")                               # first press enters NAV
+    pg.wait_for_timeout(100)
+    seen = set()
+    for _ in range(6):
+        pg.keyboard.press("ArrowDown")
+        pg.wait_for_timeout(60)
+        seen.add(pg.evaluate("(() => { const f = document.querySelector('#view .focus'); return f ? (f.classList.contains('bk') ? 'bk' : 'other') : 'none'; })()"))
+    assert seen <= {"bk"}, seen                                    # the ring only holds BACK while the link is down
+    pg.keyboard.press("Enter")
+    pg.wait_for_selector(".src .srow")                             # and a push on BACK acts
+    link(pg, True)
+    pg.wait_for_selector("#nolink", state="hidden")
