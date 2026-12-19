@@ -124,7 +124,7 @@ def power(page):
 
 def test_tabs_and_header_in_db(page, backend):
     base, _ = backend
-    for name, needle in [("src", "NAS LIBRARY"), ("dsp", "PRESET"), ("sys", "DISPLAY & IDLE"), ("now", "MOCK TRACK ONE")]:
+    for name, needle in [("src", "NAS LIBRARY"), ("dsp", "CROSSOVER / SUB"), ("sys", "DISPLAY & IDLE"), ("now", "MOCK TRACK ONE")]:
         tab(page, name)
         assert needle in page.inner_text("#view")
         shot(page, f"tab-{name}")
@@ -145,20 +145,19 @@ def test_volume_from_encoder(page, backend):
                            arg=f"{round((before + 3) * 2) / 2:g} dB")
     assert page.locator("#vol").count() == 0
     shot(page, "volume-topbar")
-    tab(page, "dsp")                                          # focusable screen: encoder is grabbed by the page
-    target = before + 3
+    tab(page, "dsp")                                          # a screen with a list: the shell holds the encoder (input.grab) but a turn is still the volume (VOL mode)
     vol = lambda: http(base, "/api/state")["volume"]["db"]
-    for _ in range(10):                                       # the page sends input.grab after rendering: until the backend has it, the encoder still turns the volume
-        page.wait_for_timeout(600)
-        if vol() != target:                                   # a turn went to the volume: put it back
-            http(base, f"/mock/encoder?delta={round(target - vol())}", "POST")
-            continue
-        http(base, "/mock/encoder?delta=1", "POST")
-        page.wait_for_timeout(600)
-        if vol() == target:                                   # grabbed: the turn moved the focus instead
-            break
-    assert http(base, "/api/state")["volume"]["db"] == before + 3
-    page.wait_for_selector(".focus")
+    page.wait_for_timeout(1000)                               # the page sends input.grab after rendering
+    http(base, "/mock/encoder?delta=1", "POST")
+    wait_for(lambda: vol() == before + 4, "volume +1 on the DSP screen (VOL mode)")
+    assert page.query_selector(".focus") is None              # no cursor in VOL mode
+    act_until(lambda: http(base, "/mock/push", "POST"),       # a push on a list screen enters NAV: the cursor shows
+              lambda: page.query_selector(".focus"), "NAV cursor after a push", each=2.0)
+    http(base, "/mock/encoder?delta=1", "POST")               # in NAV a turn moves the cursor, not the volume
+    page.wait_for_timeout(600)
+    assert vol() == before + 4
+    focus_el = page.locator(".focus").first
+    assert focus_el.count() == 1                              # the cursor is still there (NAV ends on its own after a few seconds of quiet)
 
 
 def test_dsp_edits_round_trip(page, backend):
@@ -166,7 +165,7 @@ def test_dsp_edits_round_trip(page, backend):
     tab(page, "dsp")
     page.wait_for_timeout(700)                               # the screen re-renders once after the page grabs the input
     preset = lambda: http(base, "/api/state")["dsp"]["preset"]
-    act_until(lambda: None if preset() == "warm" else page.get_by_text("PRESET:").locator("..").locator("button").last.click(),
+    act_until(lambda: None if preset() == "warm" else page.locator('[data-preset="warm"]').click(),
               lambda: preset() == "warm", "preset warm", each=3.0)
     wait_for(lambda: saved(data).get("dsp", {}).get("preset") == "warm" and saved(data)["dsp"]["bass_db"] == 3,
              "preset saved (settings.json is written ~1 s after the last change)")
@@ -180,11 +179,11 @@ def test_dsp_edits_round_trip(page, backend):
     assert saved(data)["dsp"]["bands"][0]["freq"] == 60
     shot(page, "dsp-edited")
     bypass = lambda: http(base, "/api/state")["dsp"]["bypass"]
-    act_until(lambda: None if bypass() else page.get_by_text("DSP ON").click(), bypass, "bypass on", each=3.0)   # click only while it is still off
+    act_until(lambda: None if bypass() else page.locator('[data-act="bypass"]').click(), bypass, "bypass on", each=3.0)   # click only while it is still off
     page.wait_for_timeout(1500)
     assert bypass(), "bypass flipped back on its own"
     wait_for(lambda: saved(data).get("dsp", {}).get("bypass") is True, "bypass saved")
-    act_until(lambda: page.get_by_text("BYPASS", exact=True).click() if bypass() else None, lambda: not bypass(), "bypass off", each=3.0)
+    act_until(lambda: page.locator('[data-act="bypass"]').click() if bypass() else None, lambda: not bypass(), "bypass off", each=3.0)
 
 
 def test_settings_edits_round_trip(page, backend):
@@ -192,7 +191,7 @@ def test_settings_edits_round_trip(page, backend):
     tab(page, "sys")
     page.get_by_text("DISPLAY & IDLE").click()
     page.wait_for_timeout(500)                               # let the sub-screen render and settle
-    act_until(lambda: row(page, "display.glow").locator("button.arr").last.click(),
+    act_until(lambda: row(page, "display.glow").locator('button[data-val="high"]').click(),
               lambda: saved(data).get("display", {}).get("glow") == "high", "glow high")
     assert page.evaluate("getComputedStyle(document.getElementById('app')).getPropertyValue('--glow-a')").strip() == "0.7"
     act_until(lambda: row(page, "display.dim_after_min").locator("button.arr").last.click(),
@@ -201,7 +200,7 @@ def test_settings_edits_round_trip(page, backend):
     act_until(lambda: row(page, "display.off_after_min").locator("button.arr").first.click(),
               lambda: saved(data)["display"]["off_after_min"] == 5, "off after 5 min")
     shot(page, "sys-display")
-    page.get_by_text("BACK").click()
+    page.locator("button.bk").click()
     page.get_by_text("AUDIO SETTINGS").click()
     row(page, "audio.sample_rate").click()                      # an install-level setting opens its own sub-menu: no bar, nothing saved yet
     page.wait_for_selector(".applymenu")
