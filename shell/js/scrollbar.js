@@ -4,8 +4,8 @@
 // hidden while the list does not overflow. While dragging, a bubble shows the first letter of the row at the top.
 import { h } from './dom.js';
 
-const MIN_THUMB = 56;
-const STRIP = 44;                                      // px: the touch strip (a list gives up this width on the right while the strip shows)                                  // px: a finger-sized thumb however long the list is
+const MIN_THUMB = 56;                                  // px: a finger-sized thumb however long the list is
+const STRIP = 44;                                      // px: the touch strip (a list gives up this width on the right while the strip shows)
 
 export function attachBars(root) {
   const lists = [...root.querySelectorAll('.scroll')];
