@@ -73,18 +73,18 @@ def encoder(pg, name, **data):
     pg.evaluate("([n, d]) => window.amberMock.event(n, d)", [name, data])
 
 
-def test_four_tabs_at_128_px_and_the_status_line_fits(page):
+def test_four_tabs_at_132_px_and_the_status_line_fits(page):
     page.evaluate("""() => { const m = window.amberMock; m.setHeadphones(true); m.state.volume.db = -45; m.push();
       document.getElementById('st-clip').hidden = false; }""")
     page.wait_for_timeout(100)
     box = lambda sel: page.locator(sel).bounding_box()
     assert page.locator(".tab").count() == 4 and page.locator("[data-tab=que]").count() == 0
     tabs = [box(f"[data-tab={t}]") for t in ("now", "src", "dsp", "sys")]
-    assert [t["width"] for t in tabs] == [128] * 4 and all(t["height"] == 56 for t in tabs)
-    assert [t["x"] for t in tabs] == [12, 148, 284, 420]                   # 8 px gaps, as before S4
-    status, kbd = box("#status"), box("#kbd")
+    assert [t["width"] for t in tabs] == [132] * 4 and all(t["height"] == 56 for t in tabs)
+    assert [t["x"] for t in tabs] == [12, 152, 292, 432]                   # 8 px gaps; one fixed width (UX2-26)
+    status = box("#status")
     assert status["x"] >= tabs[-1]["x"] + tabs[-1]["width"] + 8
-    assert status["x"] + status["width"] <= kbd["x"] and kbd["x"] + kbd["width"] <= 960
+    assert page.locator("#kbd").is_hidden() and status["x"] + status["width"] <= 960        # no text field: the status area has the corner (UX2-29)
     fits = "() => { const e = document.getElementById('status'); return e.scrollWidth <= e.clientWidth; }"
     assert page.evaluate(fits)                                              # headphones + volume + CLIP
     page.evaluate("async () => (await import('/js/store.js')).store.setConnected(false)")

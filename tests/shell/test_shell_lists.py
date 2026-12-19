@@ -161,7 +161,7 @@ def test_bars_and_observers_do_not_leak_across_screens(browser, server):
         pg.evaluate("document.querySelector('#view').replaceChildren()")   # every list is gone: their observers disconnect on the next size event
         pg.wait_for_timeout(300)
         assert pg.evaluate("document.querySelectorAll('.sbar').length") == 0
-        assert pg.evaluate("window.__live.size") <= 3   # the permanent ones (incl. the marquee row watcher), the same after 1 or 8 rounds
+        assert pg.evaluate("window.__live.size") <= 4   # the permanent ones (incl. the marquee row watcher and the KBD visibility watcher), the same after 1 or 8 rounds
     finally:
         pg.close()
 

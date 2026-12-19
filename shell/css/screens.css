@@ -72,7 +72,7 @@
 .src .edit{flex:none;width:96px;height:64px;margin-right:14px;padding:0;font-size:var(--fs-m);border:2px solid var(--b);background:transparent;color:var(--d)}
 .src .row.warn small{color:var(--a)}
 .src .shead{display:flex;align-items:center;gap:12px;flex:none;height:64px}
-.src .shead .srch{width:150px;height:64px;font-size:var(--fs-l);padding:0;flex:none}
+.src .shead .srch{width:var(--hb-s);height:64px;font-size:var(--fs-m);padding:0;flex:none}
 .src .edit{width:176px;font-size:var(--fs-s)}
 .src .rt{display:flex;align-items:center;gap:20px;min-width:0}
 .src .rt small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -139,12 +139,12 @@
 #view>.br{padding:0}
 .br{display:flex;flex-direction:column}
 .bhead{height:76px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;border-bottom:2px solid var(--b)}
-.bhead .bk{width:124px;min-width:124px;height:64px;font-size:var(--fs-l);padding:0;flex:none}
+.bhead .bk{width:var(--hb-s);min-width:var(--hb-s);height:64px;font-size:var(--fs-m);padding:0;flex:none}
 /* the shared sub-screen header (subhead() in screens/dsp.js): on the padded settings screens it bleeds to the view edge so BACK sits at the same spot as in browse */
 .bhead.subhead{margin:-16px -24px 8px;gap:12px}
 .br .bhead.subhead{margin:0}
 .bhead.subhead .crumb.title{padding:6px 0 0;font-size:var(--fs-m);color:var(--d)}
-.bhead .btn.big{height:64px}
+.bhead .btn.big{height:64px;font-size:var(--fs-m)}
 .crumb{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--fs-m);color:var(--d)}
 .sfield{flex:1;min-width:0;height:64px;background:#000;color:var(--a);border:2px solid var(--b);font:inherit;font-size:var(--fs-l);padding:0 14px;outline:none;text-shadow:inherit;border-radius:0;user-select:text;-webkit-user-select:text}
 .sfield:focus{border-color:var(--a)}
@@ -152,13 +152,13 @@
 .stoggle{display:flex;gap:8px;flex:none}
 .stog{width:128px;min-width:0;height:64px;font-size:var(--fs-m);padding:0}
 .stog.d{color:var(--d);border-style:dashed}       /* not configured: dashed, text at the readable dim colour (was border colour, 2.1:1) */
-.schips{display:flex;flex-wrap:wrap;gap:10px;padding:8px 12px}
+.schips{display:flex;flex-wrap:wrap;gap:10px;padding:8px 12px 8px var(--inset)}
 .schip{height:56px;min-width:0;padding:0 18px;font-size:var(--fs-m);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bcenter.nores{height:260px;font-size:var(--fs-l)}
 .bcenter.nores .d{font-size:var(--fs-m)}
 .blist{position:relative;flex:1;min-height:0}
-.bsec{height:36px;line-height:36px;padding:0 16px;font-size:var(--fs-s);letter-spacing:1px;border-bottom:1px solid var(--b)}
-.brow{height:72px;display:flex;align-items:center;gap:14px;padding:0 16px 0 16px;border:2px solid transparent;border-bottom-color:var(--b);cursor:pointer;touch-action:pan-y;-webkit-touch-callout:none}
+.bsec{height:36px;line-height:36px;padding:0 16px 0 var(--inset);font-size:var(--fs-s);letter-spacing:1px;border-bottom:1px solid var(--b)}
+.brow{height:72px;display:flex;align-items:center;gap:14px;padding:0 16px 0 var(--inset);border:2px solid transparent;border-bottom-color:var(--b);cursor:pointer;touch-action:pan-y;-webkit-touch-callout:none}
 .brow:active{border-color:var(--a)}
 .brow .cv{width:56px;height:56px;flex:none;border:1px solid var(--b);image-rendering:pixelated;background:#000}
 .brow .tx{flex:1;min-width:0}
@@ -169,15 +169,15 @@
 .ldg::after{content:'|';margin-left:12px;animation:spin .8s steps(1) infinite}
 @keyframes spin{0%{content:'|'}25%{content:'/'}50%{content:'-'}75%{content:'\\'}}
 .brow.dim{opacity:.4}
-.brow.util{height:56px;padding-left:16px;justify-content:space-between}
+.brow.util{height:56px;padding-left:var(--inset);justify-content:space-between}
 .brow.util .nm{flex:1;min-width:0}
 .brow.all .nm,.brow.retry .nm{color:var(--d)}
 .brow.focus .nm,.brow.focus .rt,.brow.focus .sb{color:var(--a)}
-.bnote{padding:18px 16px;font-size:var(--fs-m)}
+.bnote{padding:18px 16px 18px var(--inset);font-size:var(--fs-m)}
 .bcenter{height:300px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;text-align:center;font-size:var(--fs-l)}
 .bcenter .signin{min-width:360px;height:72px;font-size:var(--fs-l)}
 .sentinel{height:8px}
-.bdetail{display:flex;gap:20px;padding:14px 16px;border-bottom:2px solid var(--b)}
+.bdetail{display:flex;gap:20px;padding:14px 16px 14px var(--inset);border-bottom:2px solid var(--b)}
 .bdetail .cover{width:136px;height:136px}
 .bdetail .cover canvas{width:132px;height:132px}
 .dinfo{flex:1;min-width:0;display:flex;flex-direction:column;height:136px}
@@ -196,13 +196,13 @@
 
 /* QUEUE: current track strip (88 px), source label (36 px), then the 72 px browse rows */
 .qhead{flex:none}
-.qcur{height:88px;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:2px solid var(--b)}
+.qcur{height:88px;display:flex;align-items:center;gap:14px;padding:0 16px 0 var(--inset);border-bottom:2px solid var(--b)}
 .qcur .cv{width:64px;height:64px;flex:none;border:1px solid var(--a);image-rendering:pixelated;background:#000}
 .qcur .tx{flex:1;min-width:0}
 .qcur .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--fs-l);line-height:34px}
 .qcur .sb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--fs-m);line-height:26px;margin-top:4px}
 .qtag{display:inline-block;background:var(--a);color:#000;text-shadow:none;font-size:var(--fs-s);line-height:22px;padding:0 6px;margin-right:10px;vertical-align:4px}
-.qsrc .qclear{height:64px;min-width:112px;font-size:var(--fs-m);position:relative;z-index:2;flex:none}
+.qsrc .qclear{height:64px;width:var(--hb-s);min-width:var(--hb-s);padding:0;font-size:var(--fs-m);position:relative;z-index:2;flex:none}
 .qlist{flex:1;min-height:0}
 .bsec{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qempty .qbrowse{min-width:280px}
@@ -210,19 +210,19 @@
 .sgrid .sbtn:only-child{grid-column:1/-1}
 
 /* account banner (browse + queue), network/engine notes */
-.abanner{height:72px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 8px 0 16px;border-bottom:2px solid var(--a);background:#000}
+.abanner{height:72px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 8px 0 var(--inset);border-bottom:2px solid var(--a);background:#000}
 .abanner .atx{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--fs-m)}
 .abanner .abtn{min-width:160px;flex:none}
-.qback{width:124px;min-width:124px;height:64px;font-size:var(--fs-l);padding:0;flex:none}
+.qback{width:var(--hb-s);min-width:var(--hb-s);height:64px;font-size:var(--fs-m);padding:0;flex:none}
 .qsrc .qlab{flex:1;min-width:0}
 
 /* BLUETOOTH screen (SRC > BLUETOOTH): header 76 px, status line, 72 px device rows with a 64 px FORGET button */
-.bhead .btpair{width:200px;min-width:200px;padding:0}
+.bhead .btpair{width:var(--hb-l);min-width:var(--hb-l);padding:0}
 /* impl-bt */
-.bhead .btsettings{width:240px;min-width:240px;padding:0 8px;white-space:nowrap}
-.bhead .btsetpair{margin-right:16px}      /* clear of the scroll strip on the settings screen */
-.btstatus{height:56px;line-height:56px;padding:0 16px;font-size:var(--fs-l);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:2px solid var(--b)}
-.btrow{display:flex;gap:24px;align-items:center;height:80px;padding:8px 12px;border-bottom:1px solid var(--b)}
+.bhead .btsettings{width:var(--hb-l);min-width:var(--hb-l);padding:0 8px;white-space:nowrap}
+.bhead .btsetpair{margin-right:32px}      /* clear of the scroll strip on the settings screen */
+.btstatus{height:56px;line-height:56px;padding:0 16px 0 var(--inset);font-size:var(--fs-l);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:2px solid var(--b)}
+.btrow{display:flex;gap:24px;align-items:center;height:80px;padding:8px 16px 8px var(--inset);border-bottom:1px solid var(--b)}
 .btmain{flex:1;min-width:0;height:64px;display:flex;align-items:center;gap:14px;padding:0 16px;font-size:var(--fs-l);text-align:left}
 .btmain .mk{flex:none}
 .btmain .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -304,7 +304,7 @@
 .nasv .ntype span.d,.nasv .nsrv span.d,.nasv .nopt span.d{font-size:var(--fs-s);max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nasv .nrow .sfield.withpick{width:330px}
 .nasv .nrow .nfpick{width:84px;height:52px;margin-left:6px;padding:0;font-size:var(--fs-m);flex:none}
-.qsrc .qmode{height:64px;min-width:0;padding:0 12px;font-size:var(--fs-s);flex:none}
+.qsrc .qmode{height:64px;width:var(--hb-l);min-width:var(--hb-l);padding:0 8px;font-size:var(--fs-m);flex:none;white-space:nowrap}
 /* impl-bar: the apply sub-menu */
 .applymenu .stack{margin-top:8px}
 .applymenu .sgrid{margin-top:16px}
@@ -359,19 +359,22 @@
 /* SCROLL BAR (shell/js/scrollbar.js): 28 px touch strip at the list's right edge, 10 px amber track, thumb >= 56 px; the list keeps the strip free */
 .hasbar{position:relative}
 #view>.hasbar{position:absolute}
-.blist{padding-right:28px}
-.sbar{position:absolute;width:28px;z-index:3;touch-action:none;cursor:pointer}
-.sbar.thin{width:24px}      /* screens with 24 px side padding (SYS, DSP, ...): the strip fits inside it */
+/* impl-layout (UX2-27 / UX2-31): the strip is a 44 px touch target. The list gives up that width only while the strip shows (scrollbar.js sets .sb-on), so
+   separators run to the edge on a list that does not scroll. A list with 24 px side padding (SYS, DSP, ...) is widened to 44 px on the right while the strip shows. */
+.sb-on{padding-right:44px!important}
+.sbar{position:absolute;width:44px;z-index:3;touch-action:none;cursor:pointer}
+.sfade{position:absolute;height:32px;z-index:2;pointer-events:none;background:linear-gradient(to bottom,rgba(0,0,0,0),#000 85%)}      /* more rows below: the last visible row fades out */
+.sfade[hidden]{display:none}
 .sbar[hidden]{display:none}
 .sbtrack{position:absolute;right:9px;top:4px;bottom:4px;width:2px;background:var(--b)}
 .sbthumb{position:absolute;right:4px;top:0;width:12px;background:#000;border:2px solid var(--d);box-sizing:border-box;margin-top:0}
 .sbar.drag .sbthumb{background:var(--a);border-color:var(--a)}
-.sbbub{position:absolute;right:36px;top:0;width:64px;height:64px;line-height:60px;text-align:center;font-size:var(--fs-xl);background:#000;border:2px solid var(--a);box-sizing:border-box;display:none;pointer-events:none}
+.sbbub{position:absolute;right:52px;top:0;width:64px;height:64px;line-height:60px;text-align:center;font-size:var(--fs-xl);background:#000;border:2px solid var(--a);box-sizing:border-box;display:none;pointer-events:none}
 .sbar.drag .sbbub{display:block}
 .sbbub[hidden]{display:none!important}
 
 /* LONG LISTS: REVERSE toggle in the browse header */
-.bhead .brev{min-width:0;width:152px;height:64px;font-size:var(--fs-m);padding:0;flex:none}
+.bhead .brev{min-width:var(--hb-s);width:var(--hb-s);height:64px;font-size:var(--fs-m);padding:0;flex:none}
 .bhead .brev[hidden]{display:none}
 .rcscreen{height:100%;box-sizing:border-box;overflow-y:auto;touch-action:pan-y;padding-bottom:100px;scroll-padding-bottom:100px}   /* room for the pinned action row (about 94 px): the last row scrolls clear of it, also for the encoder's scrollIntoView */
 .rcscreen .seg.act{position:sticky;bottom:0;background:#000;padding:10px 0 4px;margin-top:8px;z-index:2}
@@ -472,7 +475,7 @@ html.short .netip .iprow{margin-top:4px}
 .crumb.title{text-overflow:clip;white-space:pre}
 .bhead.subhead .crumb.title{padding:0;margin:0;height:76px;line-height:76px;align-self:center;overflow:hidden;color:var(--d)}
 .crumb.title .cl{color:var(--a)}
-.qshare{padding:6px 16px 0;font-size:var(--fs-s);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:2px solid var(--b);padding-bottom:6px}
+.qshare{padding:6px 16px 0 var(--inset);font-size:var(--fs-s);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:2px solid var(--b);padding-bottom:6px}
 /* impl-widgets (UX2-05 / UX2-06) -------------------------------------------------------------------------------------------------------------
    One rule for solid amber: the single primary action of a screen (.btn.on[data-primary] and the confirm buttons) or the selected segment of a
    segmented group (.seg .btn.on, the DSP preset chips, tab bar). Everything else that is "on" is a [X] / [ ] box in the label (.st, with .is-on
