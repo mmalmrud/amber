@@ -4,6 +4,7 @@
 import { store } from '../store.js';
 import { h, fmtValue, labelFor, clamp } from '../dom.js';
 import { subhead } from './dsp.js';
+import { textProblem } from '../controls.js';
 import { t, tr } from '../i18n.js';
 
 let ctx = null;
@@ -78,10 +79,17 @@ export function createApply(c) {
         const seg = h('div', { class: 'seg' }, btns);
         body = h('div', { class: 'row sr', 'data-role': 'choices' }, h('span', { class: 'lbl' }, labelFor(key, sc)), seg);
         items.push({ el: body, kind: 'edit', step: d => { const i = list.findIndex(v => same(v, dr())); pick(list[clamp((i < 0 ? 0 : i) + Math.sign(d), 0, list.length - 1)]); } });
+      } else if (sc.type === 'string') {                              // a text field: only the draft changes, nothing is written until APPLY
+        const input = h('input', { class: 'sfield', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': labelFor(key, sc), value: String(dr() ?? '') });
+        if (sc.max_len) input.maxLength = sc.max_len;
+        input.addEventListener('input', () => { if (!cur.busy) { cur.draft = input.value.trim(); cur.err = null; ok.classList.toggle('dis', !canApply()); } });
+        paint = () => {};
+        body = h('div', { class: 'row', 'data-role': 'choices' }, h('span', { class: 'lbl' }, labelFor(key, sc)), input);
+        items.push({ el: body, kind: 'press', activate: () => input.focus() });
       } else {
         const step = sc.step || 1, lo = sc.min ?? -Infinity, hi = sc.max ?? Infinity, dec = (String(step).split('.')[1] || '').length;
         const val = h('span', { class: 'v' }, '');
-        const nudge = d => pick(+clamp((dr() ?? 0) + Math.sign(d) * step, lo, hi).toFixed(dec));
+        const nudge = d => typeof dr() === 'number' && pick(+clamp((dr() ?? 0) + Math.sign(d) * step, lo, hi).toFixed(dec));
         paint = () => { val.textContent = nameOf(dr()); };
         body = h('div', { class: 'row', 'data-role': 'choices' }, h('span', { class: 'lbl' }, labelFor(key, sc)),
           h('span', { class: 'val' }, h('button', { class: 'arr', 'aria-label': 'decrease', onclick: () => nudge(-1) }, '<'), val, h('button', { class: 'arr', 'aria-label': 'increase', onclick: () => nudge(1) }, '>')));
@@ -90,7 +98,7 @@ export function createApply(c) {
       const runRow = h('div', { class: 'row', 'data-role': 'running' }, h('span', {}, t('RUNNING NOW')), h('span', { class: 'v' }, nameOf(run)));
       const ret_ = h('button', { class: 'btn big sbtn', 'data-act': 'apply-return', onclick: ret }, t('RETURN'));
       const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'apply-go', onclick: () => canApply() && apply() }, t('APPLY'));
-      const canApply = () => !cur.busy && (!same(dr(), run) || !same(dr(), store.get(key)));
+      const canApply = () => !cur.busy && !(sc.type === 'string' && textProblem(sc, dr() ?? '')) && (!same(dr(), run) || !same(dr(), store.get(key)));
       function pick(v) { if (cur.busy) return; cur.draft = v; cur.err = null; paint(); ok.classList.toggle('dis', !canApply()); }
       paint(); ok.classList.toggle('dis', !canApply());
       items.push({ el: ret_, kind: 'press', activate: ret }, { el: ok, kind: 'press', activate: () => canApply() && apply() });

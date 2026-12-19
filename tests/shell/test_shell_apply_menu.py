@@ -198,3 +198,40 @@ def test_swedish(page):
     open_key(page, "audio.sample_rate")
     assert page.inner_text("[data-act=apply-go]") == "TILLÄMPA" and page.inner_text("[data-act=apply-return]") == "TILLBAKA"
     assert "KORT LJUDBORTFALL" in page.inner_text("[data-role=apply-text]")
+
+
+def inject(pg, key, sc, value):
+    pg.evaluate("""async ([key, sc, value]) => { const m = await import('/js/screens/apply.js'); const { store } = await import('/js/store.js');
+        store.settings.schema[key] = sc; store.setLocal(key, value); window.__amber.go('sys', 'audio'); m.openApply(key); }""", [key, sc, value])
+    pg.wait_for_selector(".applymenu")
+
+
+def test_string_setting_gets_a_text_field_and_the_draft_is_never_nan(page):
+    inject(page, "services.mpd_host", {"type": "string", "label": "MPD host", "ui": True, "apply": "restart", "min_len": 1, "max_len": 40}, "127.0.0.1")
+    assert page.input_value(".applymenu input") == "127.0.0.1"
+    page.fill(".applymenu input", "10.10.30.17")
+    assert sets(page) == []
+    page.click("[data-act=apply-return]")
+    assert sets(page) == []
+    inject(page, "services.mpd_host", {"type": "string", "label": "MPD host", "ui": True, "apply": "restart", "min_len": 1, "max_len": 40}, "127.0.0.1")
+    page.fill(".applymenu input", "10.10.30.17")
+    page.click("[data-act=apply-go]")
+    page.wait_for_function("window.amberMock.dev.sets.length === 1")
+    assert sets(page) == [{"key": "services.mpd_host", "value": "10.10.30.17"}]
+    page.evaluate(f"{STORE}.setRestarting(false))")
+
+
+def test_empty_string_cannot_be_applied(page):
+    inject(page, "services.mpd_host", {"type": "string", "label": "MPD host", "ui": True, "apply": "restart", "min_len": 1, "max_len": 40}, "127.0.0.1")
+    page.fill(".applymenu input", "")
+    assert "dis" in page.get_attribute("[data-act=apply-go]", "class")
+    page.click("[data-act=apply-go]")
+    assert sets(page) == []
+
+
+def test_int_setting_nudges_a_number_and_return_writes_nothing(page):
+    inject(page, "services.mpd_port", {"type": "int", "label": "MPD port", "ui": True, "apply": "restart", "min": 1, "max": 65535, "step": 1}, 6600)
+    page.click("[data-role=choices] .arr:last-child")
+    assert "6601" in page.inner_text("[data-role=choices]") and "NaN" not in page.inner_text(".applymenu")
+    page.click("[data-act=apply-return]")
+    assert sets(page) == []
