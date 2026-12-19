@@ -138,7 +138,7 @@ def test_screen_is_a_stacking_context_so_dim_covers_the_tabs(page):
     # the tab has z-index 1: without isolation it would paint above #dim; the overlays must be above the tab in paint order
     assert page.evaluate("""() => { const tab = document.querySelector('.tab'), dim = document.getElementById('dim');
         return getComputedStyle(tab).zIndex === '1' && !!(document.getElementById('screen').compareDocumentPosition(dim) & Node.DOCUMENT_POSITION_FOLLOWING); }""")
-    page.evaluate("document.documentElement.style.setProperty('--dimmask', '1'); document.body.dataset.power = 'dim'")
+    page.evaluate("document.getElementById('app').style.setProperty('--dimmask', '1'); document.body.dataset.power = 'dim'")
     page.wait_for_timeout(1300)                              # #dim fades in over 1 s
     shot = page.screenshot(clip={"x": 12, "y": 8, "width": 128, "height": 56})
     from io import BytesIO
