@@ -440,5 +440,5 @@ html.short .netip .iprow{margin-top:4px}
 .sheet .d{font-size:var(--fs-m);padding:2px 0 8px}
 /* impl-btpin: Bluetooth passkey prompt over the whole panel (tab bar too) */
 .btconfirm{position:absolute;inset:0;z-index:60;background:#000}
-.btconfirm .btkey{font-size:96px;line-height:1;letter-spacing:.12em;color:var(--a)}
+.btconfirm .btkey{font-size:var(--fs-hero);line-height:1;letter-spacing:.12em;color:var(--a)}
 .btconfirm .btcount{font-size:var(--fs-m)}
