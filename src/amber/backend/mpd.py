@@ -15,6 +15,9 @@ except ImportError:                    # pragma: no cover
 
 log = logging.getLogger("amber.mpd")
 CALL_TIMEOUT_S = 15
+POLL_TIMEOUT_S = 3
+CONNECT_TIMEOUT_S = 3
+SEEK_TIMEOUT_S = 8          # shorter than a call: a seek on a stalled HTTP stream wedges MPD, and the panel gives up after 8 s anyway
 
 
 class MpdError(Exception):
@@ -41,41 +44,67 @@ class MpdService:
         self._warned = False
         self.queue_sig: tuple | None = None            # (playlist version, songid, random, repeat) of the last poll: the NAS queue follows it
         self.cover_fn = None                           # song dict -> cover url (set by the NAS manager)
+        self.client_factory = _MPDClient               # tests inject a fake
+        self._connect_lock = asyncio.Lock()            # one connect at a time: the poll and a browse call used to race and leak a connection
+        self._busy = 0                                 # commands in flight on the shared connection (the poll queues behind them)
+        self._last_frag: dict | None = None
 
-    async def call(self, name: str, *args):
-        """Run one MPD command (lsinfo, find, list, addid, mount, ...) on the shared connection and return python-mpd2's result."""
+    async def call(self, name: str, *args, timeout: float | None = None):
+        """Run one MPD command (lsinfo, find, list, addid, mount, ...) on the shared connection and return python-mpd2's result.
+        MPD answers one command at a time per connection, so a slow command (seekcur on a stalled stream, a scan) holds the line
+        for everything queued behind it: `timeout` (default CALL_TIMEOUT_S) bounds that."""
         if not self.connected and not await self._connect():
             raise MpdError("MPD is not reachable")
+        c = self._c
+        if c is None:                                   # dropped between the check and here
+            raise MpdError("MPD is not reachable")
+        self._busy += 1
         try:
-            return await asyncio.wait_for(getattr(self._c, name)(*args), CALL_TIMEOUT_S)
+            return await asyncio.wait_for(getattr(c, name)(*args), timeout or CALL_TIMEOUT_S)
         except asyncio.TimeoutError:
-            await self._drop()
+            await self._drop(c)
             raise MpdError(f"MPD {name} timed out") from None
         except Exception as e:
             if type(e).__name__ == "CommandError":     # MPD refused the command: the connection is fine
                 raise MpdError(str(e)) from e
-            await self._drop()
+            await self._drop(c)
             raise MpdError(f"MPD {name} failed ({e})") from e
+        finally:
+            self._busy -= 1
 
     async def _connect(self) -> bool:
-        if _MPDClient is None:
+        if self.client_factory is None:
             if not self._warned:
                 log.warning("python-mpd2 is not installed; running without MPD")
                 self._warned = True
             return False
-        c = _MPDClient()
-        try:
-            await asyncio.wait_for(c.connect(self.host, self.port), 3)
-        except Exception as e:
-            if not self._warned:
-                log.info("MPD not reachable at %s:%s (%s); will keep trying", self.host, self.port, e)
-                self._warned = True
-            return False
-        self._c, self.connected, self._warned = c, True, False
-        log.info("connected to MPD")
-        return True
+        async with self._connect_lock:
+            if self.connected:                          # another caller connected while we waited
+                return True
+            c = self.client_factory()
+            try:
+                await asyncio.wait_for(c.connect(self.host, self.port), CONNECT_TIMEOUT_S)
+            except Exception as e:
+                if not self._warned:
+                    log.info("MPD not reachable at %s:%s (%s); will keep trying", self.host, self.port, e)
+                    self._warned = True
+                try:
+                    c.disconnect()
+                except Exception:
+                    pass
+                return False
+            self._c, self.connected, self._warned = c, True, False
+            log.info("connected to MPD")
+            return True
 
-    async def _drop(self) -> None:
+    async def _drop(self, only: object | None = None) -> None:
+        """Forget the connection. `only`: act only on this client (another caller may already have replaced the shared one)."""
+        if only is not None and self._c is not only:
+            try:
+                only.disconnect()
+            except Exception:
+                pass
+            return
         self.connected = False
         c, self._c = self._c, None
         if c is not None:
@@ -88,12 +117,20 @@ class MpdService:
         """Return a `now` fragment (without source) or None when MPD is unreachable."""
         if not self.connected and not await self._connect():
             return None
+        c = self._c
+        if c is None:
+            return None
         try:
-            st = await asyncio.wait_for(self._c.status(), 3)
-            song = await asyncio.wait_for(self._c.currentsong(), 3)
+            st = await asyncio.wait_for(c.status(), POLL_TIMEOUT_S)
+            song = await asyncio.wait_for(c.currentsong(), POLL_TIMEOUT_S)
         except Exception as e:
-            log.warning("MPD poll failed (%s)", e)
-            await self._drop()
+            if self._busy and isinstance(e, asyncio.TimeoutError):
+                # our status is queued behind a slow command of someone else (a seek, a browse): that command has its own timeout
+                # and drops the connection if MPD is really stuck. Dropping here would kill it (and the browse behind it) at once.
+                log.debug("MPD poll waited behind a running command (%d in flight)", self._busy)
+                return dict(self._last_frag) if self._last_frag else None
+            log.warning("MPD poll failed (%s)", e or type(e).__name__)
+            await self._drop(c)
             return None
         self.queue_sig = (st.get("playlist"), st.get("songid"), st.get("random"), st.get("repeat"), st.get("single"))
         cover = None
@@ -102,19 +139,21 @@ class MpdService:
                 cover = self.cover_fn(song)
             except Exception:
                 log.exception("cover lookup failed")
-        return {
+        self._last_frag = {
             "title": song.get("title") or song.get("file", "").rsplit("/", 1)[-1],
             "artist": song.get("artist", ""), "album": song.get("album", ""),
             "duration": _num(st.get("duration", song.get("duration"))),
             "position": _num(st.get("elapsed")),
             "updated_at": time.time(), "playing": st.get("state") == "play", "cover_url": cover,
         }
+        return dict(self._last_frag)
 
     async def command(self, name: str) -> None:
         """play | pause | toggle | next | prev. Every await has a timeout: a hung MPD must not hang the caller."""
         if not self.connected:
             return
         c = self._c
+        self._busy += 1
         try:
             if name == "toggle":
                 st = await asyncio.wait_for(c.status(), CALL_TIMEOUT_S)
@@ -129,12 +168,13 @@ class MpdService:
                 await asyncio.wait_for(c.previous(), CALL_TIMEOUT_S)
         except Exception as e:
             log.warning("MPD command %s failed (%s)", name, repr(e))
-            if self._c is c:                           # poll may already have replaced the client
-                await self._drop()
+            await self._drop(c)                        # only if the poll has not already replaced the client
+        finally:
+            self._busy -= 1
 
     async def seek(self, position: float) -> None:
         """Seek within the current song (MPD `seekcur`, absolute seconds)."""
-        await self.call("seekcur", f"{max(0.0, float(position)):.3f}")
+        await self.call("seekcur", f"{max(0.0, float(position)):.3f}", timeout=SEEK_TIMEOUT_S)
 
     async def close(self) -> None:
         await self._drop()
