@@ -40,7 +40,7 @@ const ctx = {
   note: text => showNote(text),
   // fail(e): a user command failed. Shows `ERR <message>` as the same persistent error state. Silent while
   // the link is down: the NO LINK banner already says so. Use as `.catch(e => (ctx.fail || (() => {}))(e))`.
-  fail: e => { if (store.connected) showNote(errText(e)); },
+  fail: e => { if (store.connected) showNote(errText(e)); },     // impl-notes
   openQueue: () => go('que'),                     // the queue screen: a sub-screen of NOW (from NOW's QUEUE button)
   queueFrom: { tab: 'now', sub: null },          // where the queue was opened from (its BACK / encoder long-press returns there)
 };
@@ -60,7 +60,7 @@ focus.setSticky(() => !!document.querySelector('.sheetwrap, .confirm, .btconfirm
 const input = setupInput(ctx);
 ctx.syncInput = () => input.sync();            // screens that fill their list after load tell the input layer to (un)grab the encoder
 link.onopen = () => input.resend();
-store.onEvent((name, d) => { if (name === 'notice') { if (!INFO_NOTICE.test(String(d.text || ''))) ctx.note(d.key ? t(d.key, d.params) : tr(String(d.text || ''))); } else if (name === 'volume') showVolume(); });
+store.onEvent((name, d) => { if (name === 'notice') { if (!INFO_NOTICE.test(String(d.text || ''))) ctx.note(d.key ? t(d.key, d.params) : tr(String(d.text || ''))); } else if (name === 'volume') showVolume(); });   // impl-notes: INFO_NOTICE ones are not shown
 
 const views = { now: createNow(ctx), src: createSrc(ctx, route), dsp: createDsp(ctx, route, ui), sys: createSys(ctx, route), browse: createBrowse(ctx), que: createQueue(ctx), bt: createBluetooth(ctx) };
 let lastSig = null, lastKey = null;
