@@ -2,7 +2,7 @@
 // d dim, o off, w on.
 import { timeoutKey } from './link.js';
 const TRACKS = [
-  { title: 'Blue in Green', artist: 'Miles Davis', album: 'Kind of Blue · Columbia Records · New York · 1959', duration: 337, seed: 1 },
+  { title: 'Blue in Green', artist: 'Miles Davis', album: 'Kind of Blue · Columbia Records · New York · Recorded 1959', duration: 337, seed: 1 },
   { title: 'A Very Long Track Title That Needs To Scroll Across The Screen To Be Read', artist: 'The Artist With A Long Name And Several Guest Collaborators', album: 'An Equally Long Album Title For Testing', duration: 241, seed: 2 },
   { title: 'So What', artist: 'Miles Davis', album: 'Kind of Blue', duration: 562, seed: 3, noCover: true },
 ];
