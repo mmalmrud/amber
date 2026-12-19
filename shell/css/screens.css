@@ -80,7 +80,7 @@
 .src .row.warn small{color:var(--a)}
 .src .shead{display:flex;align-items:center;gap:12px;flex:none;height:64px}
 .src .shead .srch{width:150px;height:64px;font-size:var(--fs-l);padding:0;flex:none}
-.src .edit{width:150px;font-size:var(--fs-s)}
+.src .edit{width:176px;font-size:var(--fs-s)}
 .src .rt{display:flex;align-items:center;gap:20px;min-width:0}
 .src .rt small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .src .st{text-shadow:none;flex:none;font-weight:normal;font-size:var(--fs-s);letter-spacing:1px;margin-right:16px;color:var(--d)}
@@ -314,6 +314,8 @@
 /* impl-bar: the apply sub-menu */
 .applymenu .stack{margin-top:8px}
 .applymenu .sgrid{margin-top:16px}
+/* impl-sv: the explanatory note wraps (it is the dropout warning; a long Swedish text must not be cut at the screen edge) */
+.applymenu .note{white-space:normal;overflow:visible;overflow-wrap:anywhere;min-width:0;line-height:1.2}
 /* SYS > NETWORK */
 .netscreen{display:flex;flex-direction:column;height:100%}
 .nettabs{flex:none;padding:6px 12px 0}

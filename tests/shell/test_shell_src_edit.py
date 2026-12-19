@@ -112,7 +112,7 @@ def test_touch_targets_are_at_least_64px(page):
     for name in TITLES:
         box = srow(page, name).locator(".edit").bounding_box()
         assert box["height"] >= 64 and box["width"] >= 64, name
-        assert abs(box["width"] - 150) < 1 and abs(box["height"] - 64) < 1
+        assert abs(box["width"] - 176) < 1 and abs(box["height"] - 64) < 1
     for i in range(4):
         row = page.locator(".srow").nth(i).bounding_box()
         assert row["width"] > 800 and row["height"] >= 64

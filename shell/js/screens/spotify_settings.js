@@ -1,4 +1,4 @@
-// SRC / SPOTIFY SETTINGS (SRC > SPOTIFY > EDIT): the Web API account (browse data only; playback runs through Soloist) and the Spotify engine (the Soloist build).
+// SRC / SPOTIFY SETTINGS (SRC > SPOTIFY > SETTINGS): the Web API account (browse data only; playback runs through Soloist) and the Spotify engine (the Soloist build).
 import { store } from '../store.js';
 import { h } from '../dom.js';
 import { subhead } from './dsp.js';

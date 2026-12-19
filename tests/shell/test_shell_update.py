@@ -1,5 +1,5 @@
 """SYS > UPDATE: version / last check / status, the automatic-updates toggle, CHECK FOR UPDATES, UPDATE NOW with its confirm page,
-and REBOOT / RESTART BACKEND confirm pages (mock mode)."""
+and REBOOT / RESTART PLAYER confirm pages (mock mode)."""
 import functools
 import http.server
 import threading
@@ -58,7 +58,7 @@ def test_update_row_in_the_sys_menu_and_screen_content(browser, server):
     pg = open_update(browser, server)
     text = pg.inner_text(".updscreen")
     assert "A44826F" in text and "2026-12-09" in text and "LAST CHECK" in text and "NEVER" in text and "NOT CHECKED YET" in text
-    assert "AUTOMATIC UPDATES" in text and "[ ] OFF" in text and "REBOOT" in text and "RESTART BACKEND" in text
+    assert "AUTOMATIC UPDATES" in text and "[ ] OFF" in text and "REBOOT" in text and "RESTART PLAYER" in text
     assert pg.is_disabled("[data-act=update-now]")                  # nothing to install yet
     assert pg.errors == []
     pg.close()
@@ -116,7 +116,7 @@ def test_offline_check_and_failed_update_show_the_reason(browser, server):
     pg.close()
 
 
-@pytest.mark.parametrize("act,title,cmd", [("reboot", "REBOOT?", "reboot"), ("restart", "RESTART BACKEND?", "restart")])
+@pytest.mark.parametrize("act,title,cmd", [("reboot", "REBOOT?", "reboot"), ("restart", "RESTART PLAYER?", "restart")])
 def test_reboot_and_restart_need_confirm(browser, server, act, title, cmd):
     pg = open_update(browser, server)
     pg.click(f"[data-act={act}]")

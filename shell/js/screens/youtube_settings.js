@@ -1,4 +1,4 @@
-// SRC / YOUTUBE SETTINGS (SRC > YOUTUBE > EDIT): default play mode and the resolution cap (the Pi 5 decodes video in software).
+// SRC / YOUTUBE SETTINGS (SRC > YOUTUBE > SETTINGS): default play mode and the resolution cap (the Pi 5 decodes video in software).
 import { store } from '../store.js';
 import { h } from '../dom.js';
 import { subhead } from './dsp.js';

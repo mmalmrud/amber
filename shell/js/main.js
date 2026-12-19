@@ -172,7 +172,7 @@ function header() {
 }
 
 // Soloist (Spotify engine) builds expire 90 days after their build date: a chip in the top bar while fewer than 14 days are left or the
-// last update check failed (details in SRC > SPOTIFY > EDIT).
+// last update check failed (details in SRC > SPOTIFY > SETTINGS).
 function engineWarning(s) {
   const e = s.spotify?.engine, on = e && e.enabled && e.installed && e.warn;
   const chip = $('st-engine'); chip.hidden = !on;
