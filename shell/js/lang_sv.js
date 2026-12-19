@@ -479,5 +479,7 @@ export const SV = {
   'REFUSED IN {time} IF NOT ANSWERED': 'AVBRYTS OM {time} UTAN SVAR', 'CONFIRM': 'BEKRÄFTA', 'NO PAIRING TO CONFIRM': 'INGEN PARNING ATT BEKRÄFTA', 'accept must be true or false': 'accept måste vara true eller false',
   // impl-notes
   'IN QUEUE ({n})': 'I KÖN ({n})', 'QUEUED': 'I KÖN', 'QUEUED x{n}': 'I KÖN x{n}',
+  // impl-sleep
+  'SLEEP': 'SOV', 'SLEEP TIMER: OFF': 'SOVTIMER: AV', '{n} MIN': '{n} MIN', 'PLAYBACK PAUSES WHEN THE TIMER RUNS OUT · OFF CANCELS IT': 'UPPSPELNINGEN PAUSAS NÄR TIDEN GÅTT UT · AV AVBRYTER',
 };
 

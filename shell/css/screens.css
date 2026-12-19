@@ -25,8 +25,6 @@
 .errline{font-size:var(--fs-l);line-height:30px;margin-top:4px;border:2px solid var(--a);padding:0 10px;align-self:flex-start;max-width:100%}      /* takes the album's place */
 .album[hidden]{display:none}
 .info .modes{color:var(--d)}
-.sleeptag{margin-left:10px;color:var(--a);cursor:pointer}                              /* ' SLEEP 29:10' while the sleep timer runs; a tap cancels it */
-.sleeptag[hidden]{display:none}
 .errline[hidden]{display:none}
 .cursor{display:inline-block;width:.45em;height:.8em;background:var(--a);margin-left:3px;vertical-align:-.05em;animation:blink 1s steps(1) infinite}
 .cursor.off{display:none}
@@ -35,12 +33,12 @@
 .pg.ro{cursor:default}
 .pg i{position:absolute;inset:0;background:repeating-linear-gradient(90deg,var(--a) 0 8px,transparent 8px 10px);clip-path:inset(0 100% 0 0)}
 .times{margin-top:6px;color:var(--d);font-size:var(--fs-m);display:flex;justify-content:space-between}
-.transport{display:flex;gap:12px;align-items:center;flex:none;margin:14px 0 8px}      /* anchored to the bottom edge of the view */
+.transport{display:flex;gap:8px;align-items:center;flex:none;margin:14px 0 8px}      /* anchored to the bottom edge of the view */
 .transport .sp{flex:1;min-width:0}
 .transport .tb{min-width:72px;padding:0}                                              /* prev / play / next: 72+ x 64 */
-.transport .qbtn{min-width:112px;padding:0 8px}
+.transport .qbtn{min-width:100px;padding:0 6px}
 .transport .vidbtn{flex:none;min-width:64px;padding:0 10px;font-size:var(--fs-m);white-space:nowrap}
-.transport .mutebtn{min-width:88px;padding:0 8px}
+.transport .mutebtn{min-width:80px;padding:0 6px}
 .transport .vb{min-width:64px;touch-action:manipulation}
 .volbox{position:relative;width:176px;min-width:120px;height:64px;flex:0 1 176px;border:2px solid var(--b);display:flex;align-items:center;justify-content:center;font-size:var(--fs-xl);white-space:nowrap;touch-action:none;cursor:pointer;overflow:hidden}
 .volbox i{position:absolute;inset:0;background:repeating-linear-gradient(90deg,var(--b) 0 8px,transparent 8px 10px);clip-path:inset(0 100% 0 0)}
@@ -55,7 +53,6 @@
 /* SRC: home strip (strip.js): the sleep timer chip and the last played tracks, one row of 64 px tiles above the source rows */
 .strip{display:flex;gap:12px;flex:1;min-width:0;overflow:hidden}      /* inline in the SRC top row after SEARCH: the chip, then the recent tiles in what is left (a tile that does not fit is clipped) */
 .strip .stile{flex:1 1 0;min-width:110px;height:64px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:0 14px;border:2px solid var(--b);background:transparent;color:inherit;text-align:left;overflow:hidden}
-.strip .sleepchip{flex:none;min-width:150px}
 .strip .stile.on{background:var(--a);color:#000}
 .strip .stile .tl1{font-size:var(--fs-s);line-height:24px;color:var(--d);white-space:nowrap;text-shadow:none}
 .strip .stile.on .tl1{color:#000}
@@ -446,3 +443,11 @@ html.short .netip .iprow{margin-top:4px}
 /* impl-notes */
 .brow .qdone{margin-left:10px;padding:0 6px;background:var(--a);color:#000}        /* QUEUED tag on a row added to the queue this session */
 .bnote.qhint{margin:4px 0}
+
+/* impl-sleep: NOW's SLEEP button (time left under the label while the timer runs) and the NOW > SLEEP TIMER page (sleep.js) */
+.transport .sleepbtn{flex:none;min-width:72px;height:64px;padding:0 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+.transport .sleepbtn.run{border-color:var(--a);box-shadow:inset 0 0 0 2px var(--a)}      /* running: a thicker outline, the time as text (no solid fill, UX2-05) */
+.transport .sleepbtn small{font-size:var(--fs-s)}
+.transport .sleepbtn[hidden],.sleepbtn small[hidden]{display:none}
+.sleepstat{font-size:var(--fs-m);color:var(--a);padding:8px 0 16px}
+.sleepseg .btn{height:96px}

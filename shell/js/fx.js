@@ -67,7 +67,7 @@ export function keepFocusVisible() {
 
 // Pressed state: .pressed on the tappable under the finger from pointerdown until pointerup / pointercancel (css base.css; touch :active is unreliable in Chromium).
 // A tappable is a button, a row, a tile, a tab, anything with data-act or cursor:pointer; bars and sliders (own drag feedback) are left out.
-const TAPPABLE = 'button,[role=button],[data-act],[data-tab],.row,.brow,.srow,.orow,.dvrow,.tile,.stile,.nrow,.qrow,.chip,.schip,.sleeptag';
+const TAPPABLE = 'button,[role=button],[data-act],[data-tab],.row,.brow,.srow,.orow,.dvrow,.tile,.stile,.nrow,.qrow,.chip,.schip';
 const NOT_TAPPABLE = '.pg,.nbar,.bandbar,.volbox,.sbar,.scrim,.sheetwrap,.sheet,.stack,.scroll';
 let pressedEl = null;
 const unpress = () => { if (pressedEl) { pressedEl.classList.remove('pressed'); pressedEl = null; } };
