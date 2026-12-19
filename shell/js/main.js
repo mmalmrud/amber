@@ -34,20 +34,23 @@ const ctx = {
   refresh: () => render(true),
   back: () => (views[route.tab]?.sheetOpen?.() && (route.tab === 'dsp' || route.tab === 'sys') ? views[route.tab].back() : route.tab === 'browse' ? views.browse.back(false) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : route.sub ? go(route.tab, views[route.tab]?.parent?.(route.sub) ?? null) : go('now')),     // BACK: one level up (SYS > OUTPUTS > editor), else the tab's top
   longpress: () => (views[route.tab]?.onLong?.() ? null : views[route.tab]?.sheetOpen?.() && (route.tab === 'dsp' || route.tab === 'sys') ? views[route.tab].back() : route.tab === 'browse' ? views.browse.back(true) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : route.tab === 'src' && route.sub ? go('src') : go('now')),   // encoder long-press: back inside browse/queue/SRC settings, else home
-  // note(text): a short message in the top bar's status area (3.5 s), for events no screen shows by itself. Errors that belong to
-  // a screen go inline there.
+  // note(text): an ERROR state in the top bar's status area (a failed command, a backend problem). It has no timer: it stays until the user's next
+  // action (any press or key) or the next screen. Not for information: say that inline where the action is (a disabled control with its reason,
+  // a row subtitle, an empty-state line, a count). // impl-notes
   note: text => showNote(text),
-  // fail(e): a user command failed. Shows `ERR <message>` as a top-bar note for 6 s (longer than a notice: it is something to read). Silent while
+  // fail(e): a user command failed. Shows `ERR <message>` as the same persistent error state. Silent while
   // the link is down: the NO LINK banner already says so. Use as `.catch(e => (ctx.fail || (() => {}))(e))`.
-  fail: e => { if (store.connected) showNote(errText(e), 6000); },
+  fail: e => { if (store.connected) showNote(errText(e)); },
   openQueue: () => go('que'),                     // the queue screen: a sub-screen of NOW (from NOW's QUEUE button)
   queueFrom: { tab: 'now', sub: null },          // where the queue was opened from (its BACK / encoder long-press returns there)
 };
-const noteEl = $('note'); let noteT;
-function showNote(text, ms = 3500) {
-  noteEl.textContent = String(text || ''); noteEl.hidden = !noteEl.textContent; header();
-  clearTimeout(noteT); noteT = setTimeout(() => { noteEl.hidden = true; noteEl.textContent = ''; header(); }, ms);
-}
+// impl-notes: the error state has no timer. It clears on the next user action (capture, so the action itself still runs) and on every screen change.
+const noteEl = $('note');
+function showNote(text) { noteEl.textContent = String(text || ''); noteEl.hidden = !noteEl.textContent; header(); }
+function clearNote() { if (noteEl.hidden) return; noteEl.hidden = true; noteEl.textContent = ''; header(); }
+for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, clearNote, true);
+// Backend notices that only repeat a state shown elsewhere (output, Bluetooth chip, sleep timer, queue count) are not shown at all.
+const INFO_NOTICE = /^(HEADPHONES|SPEAKERS|SLEEP TIMER: STOPPED|(?!NO |.*\bNOT\b).+ (DIS)?CONNECTED|QUEUED \d+ OF \d+|ADDED \d+ TRACKS TO QUEUE)$/;
 bindControls(ctx);
 // The tabs are the head of the encoder ring (NAV mode): the item is the active tab, pushing it lets the turn cycle the tabs (kind 'edit').
 focus.setTabs({ get el() { return document.querySelector('.tab.active'); }, kind: 'edit',
@@ -57,7 +60,7 @@ focus.setSticky(() => !!document.querySelector('.sheetwrap, .confirm, .btconfirm
 const input = setupInput(ctx);
 ctx.syncInput = () => input.sync();            // screens that fill their list after load tell the input layer to (un)grab the encoder
 link.onopen = () => input.resend();
-store.onEvent((name, d) => { if (name === 'notice') ctx.note(d.key ? t(d.key, d.params) : tr(String(d.text || ''))); else if (name === 'volume') showVolume(); });
+store.onEvent((name, d) => { if (name === 'notice') { if (!INFO_NOTICE.test(String(d.text || ''))) ctx.note(d.key ? t(d.key, d.params) : tr(String(d.text || ''))); } else if (name === 'volume') showVolume(); });
 
 const views = { now: createNow(ctx), src: createSrc(ctx, route), dsp: createDsp(ctx, route, ui), sys: createSys(ctx, route), browse: createBrowse(ctx), que: createQueue(ctx), bt: createBluetooth(ctx) };
 let lastSig = null, lastKey = null;
@@ -85,6 +88,7 @@ Object.defineProperty(ui, 'busy', { get() { return this._b; }, set(b) { this._b 
 
 function go(tab, sub = null) {
   const changedTab = tab !== route.tab;
+  if (changedTab || sub !== route.sub) clearNote();      // impl-notes
   if (tab === 'que' && changedTab) ctx.queueFrom = { tab: route.tab, sub: route.sub };       // BACK returns to where the queue was opened from
   if (changedTab || sub !== route.sub) views[route.tab]?.leave?.();      // an open sheet does not follow to the next screen
   if (changedTab) focus.reset();

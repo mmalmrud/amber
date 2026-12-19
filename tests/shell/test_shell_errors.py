@@ -270,7 +270,10 @@ def test_a_notice_event_goes_to_the_top_bar_and_no_toast_element_exists(page):
     page.evaluate("window.amberMock.event('toast', { text: 'OLD' })")             # the old event name is gone: ignored
     page.wait_for_timeout(200)
     assert page.inner_text("#note") == "NO PHONE CONNECTED" and page.locator("#toast").count() == 0
-    page.wait_for_selector("#note", state="hidden", timeout=5000)
+    page.wait_for_timeout(4500)                                                    # no timer: an error state stays until the next action
+    assert page.inner_text("#note") == "NO PHONE CONNECTED"
+    page.click(".now .title")                                                      # the next user action clears it
+    page.wait_for_selector("#note", state="hidden", timeout=2000)
     assert page.locator("#st-out").is_visible()
 
 

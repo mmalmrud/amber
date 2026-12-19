@@ -38,7 +38,7 @@ export function createBluetooth(ctx) {
 
   function togglePair() {
     const b = store.state?.bluetooth;
-    if (!b?.available) return ctx.note(t('BLUETOOTH NOT AVAILABLE'));
+    if (!b?.available) return;                                  // the SRC row and the page already say NOT AVAILABLE
     if (b.pairing?.active) ctx.cmd('bt.pair_cancel').catch(fail);
     else ctx.cmd('bt.pair_start').catch(fail);
   }

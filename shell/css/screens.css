@@ -442,3 +442,7 @@ html.short .netip .iprow{margin-top:4px}
 .btconfirm{position:absolute;inset:0;z-index:60;background:#000}
 .btconfirm .btkey{font-size:var(--fs-hero);line-height:1;letter-spacing:.12em;color:var(--a)}
 .btconfirm .btcount{font-size:var(--fs-m)}
+
+/* impl-notes */
+.brow .qdone{margin-left:10px;padding:0 6px;background:var(--a);color:#000}        /* QUEUED tag on a row added to the queue this session */
+.bnote.qhint{margin:4px 0}

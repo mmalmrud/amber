@@ -5,7 +5,7 @@ import { btConnected, bluetoothSettings } from './bluetooth.js';
 import { spotifySettings } from './spotify_settings.js';
 import { youtubeSettings } from './youtube_settings.js';
 import { createNas, nasServers } from './nas.js';
-import { usbList, usbSettings, usbSummary, usbSig, usbInputs, NO_INPUTS } from './usb.js';
+import { usbList, usbSettings, usbSummary, usbSig, usbInputs } from './usb.js';
 import { CAPS } from './browse.js';
 import { t, tr, N_ } from '../i18n.js';
 import { createStrip, stripSig } from './strip.js';
@@ -59,7 +59,7 @@ export function createSrc(ctx, route) {
       if (SETTINGS[route.sub]) return SETTINGS[route.sub](ctx, items);
       const cur = store.state?.now.source, hint = spotifyHint(store.state, false);
       const searchSrc = searchSource();
-      const go = () => (searchSrc ? ctx.browse.openSearch(searchSrc) : ctx.note(t('NOTHING TO SEARCH: SET UP A SOURCE FIRST')));
+      const go = () => (searchSrc ? ctx.browse.openSearch(searchSrc) : nasScreen.add());
       const sb = h('button', { class: 'btn big srch', onclick: go }, t('SEARCH'));
       items.push({ el: sb, kind: 'press', activate: go });
       // SEARCH and the F28 (ui-home) recents/favourites strip share one 64 px line: ui-home's strip mounts inside `.shead` after SEARCH, so the line plus five 72 px rows fit the view.
@@ -71,7 +71,6 @@ export function createSrc(ctx, route) {
         const st = sourceStatus(id, { nasOff, usbOff, hint, bt, playing: id === cur && !!store.state?.now?.playing });
         const pick = () => {
           if (nasOff) return nasScreen.add();                       // NAS not configured: the tap opens the ADD NAS wizard
-          if (usbOff) return ctx.note(NO_INPUTS);
           if (usb) return ctx.go('src', 'usb');                       // USB: pick the input in the list (it selects the source when played)
           // Spotify, NAS and YouTube only browse: the source switches when playback starts (the backend selects it then), so looking
           // around never cuts what is playing. Bluetooth is the exception: the phone drives it, so selecting it is the point of the row.

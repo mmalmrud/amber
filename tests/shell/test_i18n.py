@@ -281,9 +281,10 @@ def test_backend_texts_are_translated_and_music_metadata_is_not(page):
     page.evaluate("import('/js/store.js').then(m => m.store.event('notice', { text: 'NO PHONE CONNECTED' }))")        # no key: matched by text
     settle(page, 150)
     assert page.inner_text("#note") == "INGEN TELEFON ANSLUTEN"
-    page.evaluate("import('/js/store.js').then(m => m.store.event('notice', { text: 'USB AUDIO CODEC CONNECTED' }))")  # a pattern entry ({name} CONNECTED)
+    page.keyboard.press("Shift")                                                    # the next user action clears the error state
+    page.evaluate("import('/js/store.js').then(m => m.store.event('notice', { text: 'USB AUDIO CODEC CONNECTED' }))")  # repeats the status chip: not shown
     settle(page, 150)
-    assert page.inner_text("#note") == "USB AUDIO CODEC ANSLUTEN"
+    assert page.locator("#note").is_hidden()
     tab(page, "now")
     now = page.inner_text(".now .info")
     assert "BLUE IN GREEN" in now and "MILES DAVIS" in now and "KIND OF BLUE" in now          # title, artist and album stay as they are

@@ -26,7 +26,7 @@ export function usbList(ctx, items) {
   const rows = usbInputs(store.state).map(i => {
     const busy = i.state === 'busy', on = i.state === 'playing';
     const pick = () => {
-      if (busy) return ctx.note(t('ROOM CORRECTION HAS THIS INPUT · FINISH IT FIRST'));
+      if (busy) return;                                          // its row says IN USE BY ROOM CORRECTION
       ctx.cmd('usb.play', { device: i.id }).then(() => ctx.go('now')).catch(e => fail(ctx, e));
     };
     const row = h('button', { class: 'row' + (busy ? ' d' : ''), 'data-input': i.id, onclick: pick },

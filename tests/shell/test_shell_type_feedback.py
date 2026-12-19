@@ -123,7 +123,7 @@ def test_no_toast_element_after_dsp_preset_and_source_select(page):
     assert page.locator("#toast").count() == 0
 
 
-@pytest.mark.parametrize("lang,word", [("en", "ADDED"), ("sv", "TILLAGD")])
+@pytest.mark.parametrize("lang,word", [("en", "IN QUEUE (1)"), ("sv", "I KÖN (1)")])
 def test_add_to_queue_cue_is_on_the_pressed_sheet_button(page, lang, word):
     import os
     set_language(page, lang)
@@ -139,6 +139,7 @@ def test_add_to_queue_cue_is_on_the_pressed_sheet_button(page, lang, word):
     assert page.evaluate("document.getElementById('note').hidden")
     if d:
         page.screenshot(path=str(Path(d) / f"queue-cue-after-{lang}.png"))
+    page.click(".sheet .sx")
     page.wait_for_selector(".sheet", state="detached")
 
 
