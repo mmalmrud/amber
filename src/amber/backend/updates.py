@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from amber import paths
+from amber.backend import osupdates
 
 log = logging.getLogger("amber.updates")
 
@@ -58,7 +59,7 @@ async def real_run(*args: str, timeout: float = GIT_TIMEOUT_S, cwd: str | None =
 
 def empty_state() -> dict:
     return {"status": "idle", "current": None, "current_date": None, "available": None, "behind": 0,
-            "last_checked": None, "error": None, "changelog": []}
+            "last_checked": None, "error": None, "changelog": [], "os": osupdates.empty_state()}
 
 
 class UpdateError(Exception):
@@ -77,8 +78,9 @@ class UpdateService:
                  auto: Callable[[], bool] = lambda: False, playing: Callable[[], bool] = lambda: False,
                  on_change: Callable[[], None] | None = None, sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
                  first_check_s: float = FIRST_CHECK_S, check_every_s: float = CHECK_EVERY_S, tick_s: float = TICK_S,
-                 watch_s: float = WATCH_S):
+                 watch_s: float = WATCH_S, os_updates: "osupdates.OsUpdates | None" = None):
         self._run = run or real_run
+        self.os = os_updates or osupdates.OsUpdates(playing=playing, on_change=lambda: self.on_change())
         self.wall, self.root = wall, str(root or paths.ROOT)
         self.auto, self.playing, self.on_change, self._sleep = auto, playing, on_change or (lambda: None), sleep
         self.first_check_s, self.check_every_s, self.tick_s, self.watch_s = first_check_s, check_every_s, tick_s, watch_s
@@ -94,7 +96,7 @@ class UpdateService:
 
     # ------------------------------------------------------------ state
     def state(self) -> dict:
-        return dict(self.st)
+        return {**self.st, "os": self.os.state()}
 
     def _set(self, **kw) -> None:
         self.st.update(kw)
@@ -373,7 +375,17 @@ class UpdateService:
             await self.startup()
         except Exception:
             log.exception("update start-up check failed")
+        try:
+            await self.os.resume()
+        except Exception:
+            log.exception("OS update start-up failed")
         while True:
+            try:
+                await self.os.step()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("OS update step failed")
             try:
                 await self.auto_step()
             except asyncio.CancelledError:
@@ -383,6 +395,7 @@ class UpdateService:
             await self._sleep(self.tick_s)
 
     async def stop(self) -> None:
+        await self.os.stop()
         if self._watch is not None:
             self._watch.cancel()
             await asyncio.gather(self._watch, return_exceptions=True)
@@ -400,4 +413,5 @@ class MockUpdates(UpdateService):
             if "rev-list" in args:
                 return 0, "0\n"
             return 0, "origin/main\n"
+        kw.setdefault("os_updates", osupdates.MockOsUpdates(playing=kw.get("playing", lambda: False)))
         super().__init__(run=run, **kw)

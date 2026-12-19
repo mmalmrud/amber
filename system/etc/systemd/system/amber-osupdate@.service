@@ -1,0 +1,20 @@
+# OS package updates (apt), as root. Instances: check (apt-get update), install (full-upgrade, everything, started from SYS > UPDATE),
+# security (the nightly job: security updates only, only while Amber is idle, never the held-back packages; see
+# src/amber/backend/osupdates.py, HELD_BACK). Started by the backend (`systemctl start --no-block amber-osupdate@check.service`,
+# allowed by polkit rule 54-amber-osupdate.rules) and, for `security`, by amber-osupdate-security.timer.
+# Never enabled, never restarted by the installer. Never reboots: a needed reboot is shown in the panel.
+# The result is left in /var/lib/amber-osupdate/result.json; progress and errors: journalctl -u 'amber-osupdate@*'
+[Unit]
+Description=Amber OS updates (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PYTHONPATH={{AMBER_ROOT}}/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ExecStart={{AMBER_ROOT}}/.venv/bin/python -m amber.backend.osupdates %i
+StateDirectory=amber-osupdate
+StateDirectoryMode=0755
+TimeoutStartSec=3h
+Nice=10
+IOSchedulingClass=idle

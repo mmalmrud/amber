@@ -244,6 +244,8 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
 | `rc.cal_open` / `rc.cal_close` / `rc.cal_accept` `{orientation: "0"\|"90", confirm?}` / `rc.cal_reject` / `rc.cal_select` `{name}` / `rc.cal_delete` `{name}` | | microphone calibration file: window, accept an uploaded file, choose the active one |
 | `update.check` | | `git fetch` + compare with the tracked upstream; result `{current, available, behind, checked_at}`; offline or no upstream: state `update.status` becomes `failed` with `error` (the command still replies ok) |
 | `update.apply` | | only when `update.status` is `available`: starts `amber-update.service` (`systemctl start --no-block`, polkit rule `53-amber-update.rules`, that one unit and verb only) and returns at once; see "Updates" |
+| `update.os_check` | | OS packages: runs `apt-get update` through `amber-osupdate@check.service` (refused during playback, rate-limited: 1 min on request, 6 h automatic) and recounts; result in `state.update.os` |
+| `update.os_install` | | OS packages: `amber-osupdate@install.service` (apt `full-upgrade`, everything incl. the held-back packages); progress and result in `state.update.os` |
 
 ### State snapshot
 
@@ -1320,3 +1322,15 @@ or its description url), TEST (`nas.test`), SAVE (`nas.add`). BACK walks the ste
 Mock mode: `?mock=1&nas=1` (a SAMBA and a DLNA server), `&nas=smb` (one), `&nas=offline`; `window.amberMock.dev.nasCalls` records the `nas.*` calls.
 What only a Pi with real servers can show: the libsmbclient/libnfs mounts and their error texts, `albumart` over a mount, tag-based lists on a large library, SSDP replies
 and DIDL quirks of real media servers, MPD behaviour with `addid` on http streams from DLNA servers.
+
+
+## OS updates (apt)
+`backend/osupdates.py`. `state.update.os = {status: idle|checking|applying|failed, checked_at, security, other, held[], held_n, total, reboot_required, error, last_install}`.
+Counts come from `apt list --upgradable` (backend, unprivileged, nothing blocks the loop). Root work is done by the oneshot template `amber-osupdate@.service`
+(`python -m amber.backend.osupdates check|install|security`), started with `systemctl start --no-block` (polkit rule `54-amber-osupdate.rules`: the instances
+`check` and `install`, verb start only). The job leaves `/var/lib/amber-osupdate/result.json`; the backend follows it. Security = origin suite ending `-security`.
+`HELD_BACK` (osupdates.py, the one list): linux-image-*, raspberrypi-kernel*, raspi-firmware, rpi-eeprom*, *pipewire*, wireplumber*, libwireplumber*, libasound*, alsa-*, camilladsp*.
+Nightly: `amber-osupdate-security.timer` (hourly 01:30-04:30, enabled by the installer) starts `amber-osupdate@security.service`, which installs security updates
+only when Amber is idle (`GET /api/state`: `now.playing` false, `usb.state` not starting or running, `standby` true; unreadable state = not idle) and at most once per ~20 h, never the held-back
+packages, and aborts when a simulated `apt-get -s install --only-upgrade` would remove anything or touch a held package as a dependency. Never reboots: `/var/run/reboot-required`
+shows as REBOOT NEEDED with a confirmed REBOOT. The manual panel install (SYS > UPDATE > OS UPDATES > INSTALL ALL) includes the held-back packages and says so in its confirm page.

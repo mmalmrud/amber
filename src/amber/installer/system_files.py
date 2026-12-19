@@ -25,7 +25,7 @@ def wireplumber_is_old(ctx: Context) -> bool:
 
 # oneshot system units that are only started on demand: never enabled, never restarted by the installer
 # (amber-update.service runs this very installer)
-ONESHOT_UNITS = {"amber-update.service"}
+ONESHOT_UNITS = {"amber-update.service", "amber-osupdate@.service"}
 GLOBAL_USER_UNITS = ["mpd.service", "pipewire.socket", "pipewire-pulse.socket",
                      "wireplumber.service"]
 
@@ -53,11 +53,15 @@ def action_for(rel: str, ctx: Context):
     name = Path(rel).name
     if rel.startswith("etc/systemd/system/") and rel.endswith("@.service"):
         ctx.units_changed = True
-        ctx.restart.add(name.replace("@.service", "@*.service"))      # running instances only (systemctl try-restart)
+        if name not in ONESHOT_UNITS:                 # amber-osupdate@: an install may be running
+            ctx.restart.add(name.replace("@.service", "@*.service"))      # running instances only (systemctl try-restart)
     elif rel.startswith("etc/systemd/system/") and rel.endswith(".service"):
         ctx.units_changed = True
         if name not in ONESHOT_UNITS:                 # restarting it would run (or kill) an update
             ctx.restart.add(name)
+    elif rel.startswith("etc/systemd/system/") and rel.endswith(".timer"):
+        ctx.units_changed = True
+        ctx.restart.add(name)                         # re-read the schedule
     elif rel.startswith("etc/systemd/system/"):
         ctx.units_changed = True
         ctx.reboot_needed = True                      # getty drop-in
@@ -248,6 +252,13 @@ def units(ctx: Context) -> list[str]:
             if not ctx.check:
                 run_(["systemctl", "enable", u], sudo=True)
                 ctx.restart.add(u)
+
+    for t in sorted(p.name for p in (ctx.repo / "system/etc/systemd/system").glob("*.timer")):
+        if run_(["systemctl", "is-enabled", t]).out.strip() != "enabled":
+            changes.append(f"enable {t}")
+            if not ctx.check:
+                run_(["systemctl", "enable", t], sudo=True)
+                ctx.restart.add(t)
 
     if run_(["systemctl", "is-enabled", "mpd.service"]).out.strip() == "enabled":
         changes.append("disable system-wide mpd.service")

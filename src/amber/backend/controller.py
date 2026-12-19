@@ -26,6 +26,7 @@ from amber.backend import roomcorr as rc_mod
 from amber.backend import engine as engine_mod
 from amber.backend import state as state_store
 from amber.backend import sysstats as sysstats_mod
+from amber.backend import osupdates as osupdates_mod
 from amber.backend import updates as updates_mod
 from amber.backend.camilla import AUX1, AUX2, AUX3
 from amber.backend.idle import IdleConfig, IdleMachine
@@ -1915,6 +1916,16 @@ class Controller:
                 await self.poweroff(reboot=True)
             else:
                 await self.restart_backend()
+            return None
+        if cmd in ("update.os_check", "update.os_install"):        # OS packages (apt): see backend/osupdates.py
+            if self.updates is None:
+                raise CommandError("updates are not available")
+            try:
+                if cmd == "update.os_check":
+                    return await self.updates.os.check()
+                await self.updates.os.install()
+            except osupdates_mod.OsUpdateError as e:
+                raise CommandError(str(e))
             return None
         if cmd in ("update.check", "update.apply", "update.install"):
             if self.updates is None:

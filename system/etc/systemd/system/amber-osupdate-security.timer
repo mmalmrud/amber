@@ -1,0 +1,13 @@
+# Nightly security updates: every hour from 01:30 to 04:30 (the job installs once a day, and only while Amber is idle and in standby,
+# so a busy night is retried an hour later). Enabled by the installer. Run now: systemctl start amber-osupdate@security.service
+[Unit]
+Description=Amber nightly OS security updates
+
+[Timer]
+OnCalendar=*-*-* 01..04:30:00
+RandomizedDelaySec=10min
+Persistent=false
+Unit=amber-osupdate@security.service
+
+[Install]
+WantedBy=timers.target

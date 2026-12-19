@@ -76,7 +76,7 @@ class FakeRunner:
         if name == "usermod":
             self.groups.update(cmd[2].split(","))
         if name == "systemctl":
-            units = [c for c in cmd[1:] if c.endswith((".service", ".socket"))]
+            units = [c for c in cmd[1:] if c.endswith((".service", ".socket", ".timer"))]
             if "--global" in cmd:
                 units = ["global:" + u for u in units]
             if "is-enabled" in cmd:
