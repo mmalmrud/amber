@@ -96,7 +96,7 @@ export function createNetwork(ctx, route) {
   // One summary line ("CONNECTED · MYHOME · 192.168.1.50 · 82%") and a DETAILS toggle for the full key/value list, so the Wi-Fi list gets the room.
   function summary(parts, items) {
     const toggle = () => { details = !details; ctx.refresh(); };
-    const b = h('button', { class: 'btn' + (details ? ' on' : ''), 'data-act': 'details', 'aria-pressed': String(details), onclick: toggle }, t('DETAILS'));
+    const b = h('button', { class: 'btn st' + (details ? ' is-on' : ''), 'data-act': 'details', 'aria-pressed': String(details), onclick: toggle }, t('DETAILS'));
     items.push({ el: b, kind: 'press', activate: toggle });
     return h('div', { class: 'netsum' }, h('span', { class: 'line' }, parts.filter(Boolean).join(' · ')), b);
   }
@@ -117,7 +117,7 @@ export function createNetwork(ctx, route) {
     }));
     const bar = h('div', { class: 'netbar' });
     const addBtn = (label, act, fn, on = false) => {
-      const b = h('button', { class: 'btn big' + (on ? ' on' : ''), 'data-act': act, onclick: fn }, label);
+      const b = h('button', { class: 'btn big' + (on ? ' st is-on' : ''), 'data-act': act, onclick: fn }, label);
       bar.append(b); items.push({ el: b, kind: 'press', activate: fn }); return b;
     };
     let body;
@@ -128,7 +128,7 @@ export function createNetwork(ctx, route) {
         ['IP', addr(w)], [t('GATEWAY'), w.gateway], ['DNS', (w.dns || []).join(' ')], ['MAC', w.mac]]);
       const sum = summary([stateTxt, up(w.ssid || w.connection), w.ip, w.signal != null ? w.signal + '%' : ''], items);
       const toggle = () => (w.enabled ? confirmSheet(t('TURN WI-FI OFF?'), RISK(), t('WI-FI OFF'), () => run('', 'net.wifi_enabled', { on: false }, 'WI-FI OFF')) : run('', 'net.wifi_enabled', { on: true }, 'WI-FI ON'));
-      addBtn(t('WI-FI: {state}', { state: w.enabled ? t('ON') : t('OFF') }), 'wifi-toggle', toggle, w.enabled);
+      addBtn((w.enabled ? '[X] ' : '[ ] ') + t('WI-FI'), 'wifi-toggle', toggle, w.enabled);
       addBtn(scanning ? t('SCANNING...') : t('SCAN'), 'scan', scan);
       if (connected) {
         addBtn(t('DISCONNECT'), 'wifi-disconnect', () => confirmSheet(t('DISCONNECT {name}?', { name: up(w.ssid || w.connection) }), RISK(), t('DISCONNECT'), () => run('', 'net.disconnect', { iface: 'wifi' }, 'DISCONNECTED')));
@@ -140,8 +140,8 @@ export function createNetwork(ctx, route) {
       else list = nets.map(net => {
         const go = () => actionSheet(net);
         const mk = net.active ? t('CONNECTED') : busy === net.ssid ? t('CONNECTING...') : net.known ? t('SAVED') : '';
-        const r = h('button', { class: 'btn netrow' + (net.active ? ' on' : ''), 'data-ssid': net.ssid, onclick: go },
-          h('span', { class: 'sg' }, bars(net.signal)), h('span', { class: 'nm' }, up(net.ssid)),
+        const r = h('button', { class: 'btn netrow' + (net.active ? ' act' : ''), 'data-ssid': net.ssid, onclick: go },
+          h('span', { class: 'sg' }, bars(net.signal)), h('span', { class: 'nm' }, (net.active ? '> ' : '') + up(net.ssid)),
           h('span', { class: 'lk', 'data-lock': net.security ? '1' : '0' }, net.security ? t('LOCK') : t('OPEN')), h('span', { class: 'rt' }, mk));
         items.push({ el: r, kind: 'press', activate: go });
         return r;

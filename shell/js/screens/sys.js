@@ -44,16 +44,16 @@ function updateSummary(u) {
 }
 function output(ctx, items) {
   const head = subhead(ctx, items, t('SYS / OUTPUTS / OUTPUT MODE'));          // built first: BACK is the first item of the ring
-  const s = store.state, mapRow = (a, b) => h('div', { class: 'row' }, h('span', {}, a), h('span', { class: 'd', style: 'padding-right:16px' }, b));
+  const s = store.state, mapRow = (a, b) => h('div', { class: 'row ro' }, h('span', {}, a), h('span', { class: 'd' }, b));
   const mode = store.schemaFor('output.mode')
     ? segmented('output.mode', items)
-    : h('div', { class: 'row' }, h('span', {}, t('MODE')), h('span', { class: 'd', style: 'padding-right:16px' }, tr(s.output.label)));
+    : h('div', { class: 'row ro' }, h('span', {}, t('MODE')), h('span', { class: 'd' }, tr(s.output.label)));
   const rest = store.keys(/^output\./).filter(k => k !== 'output.mode').map(k => settingRow(k, items));
   return h('div', {}, head,
     h('div', { class: 'cols' },
       h('div', {}, h('div', { class: 'lab' }, t('SUB')), mode, h('div', { class: 'stack', style: 'margin-top:12px' }, rest)),
       col(t('CHANNEL MAP'), [mapRow(t('1-2 MAINS'), t('FULL RANGE L/R')), mapRow(t('3-4 VU METERS'), t('METER FEED')), mapRow(t('5-6 SUB'), t('SUB OUT')), mapRow(t('7-8 PHONES'), t('FIXED'))])),
-    h('div', { class: 'row', style: 'margin-top:12px' }, h('span', {}, t('HEADPHONES: {state}', { state: s.output.headphones ? t('PLUGGED') : t('UNPLUGGED') })), h('span', { class: 'd', style: 'padding-right:16px' }, t('PLUG IN MUTES OTHER OUTPUTS'))));
+    h('div', { class: 'row ro', style: 'margin-top:12px' }, h('span', {}, t('HEADPHONES: {state}', { state: s.output.headphones ? t('PLUGGED') : t('UNPLUGGED') })), h('span', { class: 'd' }, t('PLUG IN MUTES OTHER OUTPUTS'))));
 }
 // One column of rows (56-64 px) with short labels; the schema's `note` sits under a row. A second group gets its own heading.
 function oneCol(ctx, items, title, groups, note) {

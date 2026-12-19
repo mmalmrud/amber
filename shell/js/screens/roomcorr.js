@@ -70,8 +70,8 @@ export function createRoom(ctx, route) {
     return b;
   }
   const call = (name, args = {}) => () => ctx.cmd(name, args).catch(err);
-  const row = (a, b, { auto, ...attrs } = {}) => h('div', { class: 'row' + (auto ? ' auto' : ''), ...attrs }, h('span', { class: 'rl' }, a), h('span', { class: 'd rv' }, b));
-  const steps = r => h('div', { class: 'rcsteps' }, [t('1 SETUP'), t('2 MEASURE'), t('3 DESIGN'), t('4 APPLY')].map((x, i) => h('span', { class: STEP_OF[r.step] === i + 1 ? 'on' : 'd' }, x)));
+  const row = (a, b, { auto, ...attrs } = {}) => h('div', { class: 'row ro' + (auto ? ' auto' : ''), ...attrs }, h('span', { class: 'rl' }, a), h('span', { class: 'd rv' }, b));
+  const steps = r => h('div', { class: 'rcsteps' }, [t('1 SETUP'), t('2 MEASURE'), t('3 DESIGN'), t('4 APPLY')].map((x, i) => h('span', { class: STEP_OF[r.step] === i + 1 ? 'cur' : 'd' }, x)));
 
   // ---- idle: what is active, and the settings
   function idle(items, r) {
@@ -149,7 +149,7 @@ export function createRoom(ctx, route) {
     const none = !res.bands.length && !((res.preamp_db || 0) < -0.05);          // nothing to correct: no PEQ band, no preamp cut
     const right = h('div', { class: 'stack rcbtns' },
       none ? null : button(items, t('APPLY'), call('rc.apply'), { cls: 'on', id: 'apply', disabled: bad }),
-      none ? null : button(items, t('A/B BYPASS'), call('rc.preview', {}), { id: 'ab', cls: r.preview === 'off' ? 'on' : '' }),
+      none ? null : button(items, (r.preview === 'off' ? '[X] ' : '[ ] ') + t('A/B BYPASS'), call('rc.preview', {}), { id: 'ab', cls: r.preview === 'off' ? 'st is-on' : '' }),
       button(items, t('DISCARD'), call('rc.discard'), { id: 'discard' }),
       button(items, t('REDO'), call('rc.start'), { id: 'redo' }),
       ...(res.outliers || []).map(p => button(items, t('REDO POSITION {n}', { n: p }), call('rc.measure', { position: p }), { id: 'redo-' + p })));
@@ -168,7 +168,7 @@ export function createRoom(ctx, route) {
       h('div', { class: 'note' }, `${t('{n} PEQ BANDS', { n: a.bands })} · ${bassOnly(a.limit_hz)} · ${t('PER OUTPUT MODE')}`),
       h('div', { class: 'stack', style: 'margin-top:12px' }, row(t('ROOM CORRECTION'), r.preview === 'on' && a.enabled ? t('ACTIVE') : t('BYPASSED'), { 'data-role': 'status' }), row(t('OUTPUT MODE'), upt(store.state.output.label))),
       h('div', { class: 'seg act' },
-        button(items, t('A/B BYPASS'), call('rc.preview', {}), { id: 'ab', cls: r.preview === 'off' ? 'on' : '' }),
+        button(items, (r.preview === 'off' ? '[X] ' : '[ ] ') + t('A/B BYPASS'), call('rc.preview', {}), { id: 'ab', cls: r.preview === 'off' ? 'st is-on' : '' }),
         button(items, t('UNDO'), call('rc.undo'), { id: 'undo', disabled: !r.can_undo }),
         button(items, t('DONE'), call('rc.done'), { cls: 'on', id: 'done' })));
   }

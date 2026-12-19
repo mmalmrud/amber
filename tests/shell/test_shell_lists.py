@@ -89,7 +89,7 @@ def test_reverse_whole_paged_list_and_persist(page):
     rev = names(page)
     assert len(rev) == 60 and rev[0] != first[0]
     assert page.evaluate("JSON.parse(localStorage.getItem('amber.reverse'))['spotify:playlist']") is True
-    assert page.locator(".brev.on").count() == 1
+    assert page.locator(".brev.is-on").count() == 1
     # the first row now is the last original one (track 59)
     page.click(".brev")
     page.wait_for_timeout(200)
@@ -110,7 +110,7 @@ def test_reverse_choice_remembered_across_reload(browser, server):
         pg.wait_for_selector(".now .title")
         open_chill(pg)
         pg.wait_for_function("document.querySelectorAll('.blist .brow.br-t').length === 60")
-        assert names(pg) == rev and pg.locator(".brev.on").count() == 1
+        assert names(pg) == rev and pg.locator(".brev.is-on").count() == 1
         assert pg.errors == []
     finally:
         pg.close()
@@ -136,7 +136,7 @@ def test_reverse_cap_notes_and_clears_the_preference(page):
     page.wait_for_selector(".bnote.toolong")                                  # a permanent line in the list, no timed note
     assert "TOO LONG" in page.inner_text(".bnote.toolong") and page.locator("#note").is_hidden()
     assert page.evaluate("localStorage.getItem('amber.reverse')") in ("{}", None)
-    assert page.locator(".brev.on").count() == 0
+    assert page.locator(".brev.is-on").count() == 0
     assert page.locator(".blist .brow.br-t .nm").first.inner_text() == names(page)[0]
 
 

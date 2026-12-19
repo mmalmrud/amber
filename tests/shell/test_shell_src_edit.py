@@ -82,7 +82,7 @@ def test_edit_keeps_the_active_source(page):
     page.wait_for_selector("[data-row=account]")
     assert "SPOTIFY ENGINE" in page.inner_text("#view")
     page.click(".subhead .btn")
-    assert srow(page, "BLUETOOTH").get_attribute("class").split().count("on") == 1     # still the active source
+    assert srow(page, "BLUETOOTH").get_attribute("class").split().count("act") == 1     # still the active source
 
 
 def test_encoder_long_press_and_backspace_return_to_the_src_list(page):
@@ -124,12 +124,12 @@ def test_edit_sits_inside_the_row_14px_from_the_right_edge(page):
     assert row["y"] < edit["y"] and edit["y"] + edit["height"] < row["y"] + row["height"]
 
 
-def test_active_row_has_black_edit(page):
-    on = srow(page, "BLUETOOTH")
-    assert "on" in on.get_attribute("class").split()
-    assert on.locator(".edit").evaluate("e => [getComputedStyle(e).color, getComputedStyle(e).borderTopColor]") == ["rgb(0, 0, 0)", "rgb(0, 0, 0)"]
-    other = srow(page, "SPOTIFY").locator(".edit").evaluate("e => getComputedStyle(e).color")
-    assert other != "rgb(0, 0, 0)"
+def test_active_row_is_marked_not_filled(page):
+    on = srow(page, "BLUETOOTH")                                         # UX2-05: the active source is the '> ' marker plus a brighter border, never a fill
+    assert "act" in on.get_attribute("class").split() and "on" not in on.get_attribute("class").split()
+    assert on.evaluate("e => getComputedStyle(e).backgroundColor") == "rgba(0, 0, 0, 0)" and "> " in on.inner_text()
+    assert on.evaluate("e => getComputedStyle(e).borderTopColor") != srow(page, "SPOTIFY").evaluate("e => getComputedStyle(e).borderTopColor")
+    assert on.locator(".edit").evaluate("e => getComputedStyle(e).color") != "rgb(0, 0, 0)"
 
 
 def test_row_and_edit_are_separate_focus_items_in_order(page):

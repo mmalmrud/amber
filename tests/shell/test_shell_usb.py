@@ -112,7 +112,7 @@ def test_playing_an_input_shows_now_with_name_level_and_no_transport(open_src):
     assert pg.locator(".now [aria-label='volume up']").evaluate("e => getComputedStyle(e).visibility") == "visible"
     pg.click("[data-tab=src]")
     pg.wait_for_timeout(300)
-    assert usb_row(pg).evaluate("e => e.classList.contains('on')") is True
+    assert usb_row(pg).evaluate("e => e.classList.contains('act')") is True
 
 
 def test_second_input_while_playing_switches_inputs(open_src):

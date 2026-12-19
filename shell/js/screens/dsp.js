@@ -82,17 +82,21 @@ function mainView(ctx, items, ui, sheets) {
   const s = store.state, d = s.dsp;
   const bypass = () => ctx.cmd('dsp.bypass', { on: !store.state.dsp.bypass }).catch(fail(ctx));
   const mine = (d.user_presets || []).includes(d.preset);
-  const del = () => (mine ? sheets.del(d.preset) : ctx.note(d.preset === 'custom' ? t('NOTHING TO DELETE') : t('BUILT-IN PRESETS STAY')));
-  const bBtn = h('button', { class: 'btn big eqtog' + (d.bypass ? '' : ' on'), 'data-act': 'bypass', 'aria-pressed': String(!d.bypass), onclick: bypass }, (d.bypass ? '[ ] ' : '[X] ') + t('EQ ON'));
+  const del = () => sheets.del(d.preset);
+  const bBtn = h('button', { class: 'btn big eqtog st' + (d.bypass ? '' : ' is-on'), 'data-act': 'bypass', 'aria-pressed': String(!d.bypass), onclick: bypass }, (d.bypass ? '[ ] ' : '[X] ') + t('EQ ON'));
   const saveBtn = h('button', { class: 'btn big', 'data-act': 'save', onclick: () => sheets.save() }, t('SAVE AS'));
+  // impl-widgets: DELETE is disabled (not focusable) when there is nothing it may delete; the reason is a permanent line under the screen, not a timed note.
   const delBtn = h('button', { class: 'btn big' + (mine ? '' : ' dis'), 'data-act': 'delete', onclick: del }, t('DELETE'));
+  if (!mine) delBtn.disabled = true;
+  const delWhy = mine ? '' : d.preset === 'custom' ? t('NOTHING TO DELETE') : t('BUILT-IN PRESETS STAY');
   // impl-hp: while headphones are plugged in, a HEADPHONES entry (with the headphone volume) opens their settings page; plugging in never navigates by itself.
   const goHp = () => ctx.go('dsp', 'headphones');
   const hpBtn = s.output.headphones ? h('button', { class: 'btn big hpb', 'data-row': 'headphones', onclick: goHp }, h('span', {}, t('HEADPHONES')), h('span', { class: 'd' }, s.volume.muted ? t('MUTE') : fmtDb(s.volume.db)), h('span', {}, '>')) : null;
   const top = h('div', { class: 'top' }, presetRow(ctx, items), h('div', { class: 'sec' + (hpBtn ? ' hp' : '') }, bBtn, hpBtn, saveBtn, delBtn));
   items.push({ el: bBtn, kind: 'press', activate: bypass });
   if (hpBtn) items.push({ el: hpBtn, kind: 'press', activate: goHp });
-  items.push({ el: saveBtn, kind: 'press', activate: () => sheets.save() }, { el: delBtn, kind: 'press', activate: del });
+  items.push({ el: saveBtn, kind: 'press', activate: () => sheets.save() });
+  if (mine) items.push({ el: delBtn, kind: 'press', activate: del });
   const eq = eqBands(items, ui);
   const tone = ['dsp.bass_db', 'dsp.treble_db', 'dsp.balance_db'].filter(k => store.schemaFor(k));
   const toneRows = tone.map(k => settingRow(k, items));
@@ -100,12 +104,14 @@ function mainView(ctx, items, ui, sheets) {
   const right = h('div', { class: 'right stack' }, toneRows);
   right.append(clipRow(ctx, items, d));
   const goXo = () => ctx.go('dsp', 'crossover'), off = s.output.mode === 'sub_off';
-  const xo = h('button', { class: 'row pad' + (off ? ' inactive' : ''), 'data-row': 'crossover', onclick: off ? () => ctx.note(t('NO SUB IN STEREO MODE')) : goXo },
-    h('span', {}, t('CROSSOVER / SUB')), off ? h('span', { class: 'd' }, t('N/A: STEREO')) : h('span', {}, '>'));   // no sub output in stereo mode: shown, not reachable, with the reason
+  const xo = h('button', { class: 'row pad' + (off ? ' inactive' : ''), 'data-row': 'crossover', onclick: goXo },
+    h('span', {}, t('CROSSOVER / SUB')), off ? h('span', { class: 'd' }, t('N/A: STEREO')) : h('span', {}, '>'));   // no sub output in stereo mode: shown disabled, with the reason as a permanent line (impl-widgets)
+  if (off) xo.disabled = true;
   if (!off) items.push({ el: xo, kind: 'press', activate: goXo });
   right.append(xo);
   const status = d.state && d.state !== 'running' ? t('DSP: {state}', { state: tr(String(d.state)).toUpperCase() }) : d.bypass ? t('BYPASS: EQ AND SHELVES OFF, LEVEL MATCHED') : t('HEADROOM IS LOWERED AUTOMATICALLY SO EQ BOOSTS DO NOT CLIP');
-  return h('div', { class: 'dsp' }, top, h('div', { class: 'body' }, eq, right), h('div', { class: 'note' }, status));
+  const why = [delWhy, off ? t('NO SUB IN STEREO MODE') : ''].filter(Boolean);
+  return h('div', { class: 'dsp' }, top, h('div', { class: 'body' }, h('div', { class: 'eqcol' }, eq, why.length ? h('div', { class: 'note why', 'data-role': 'why' }, why.join(' · ')) : null), right), h('div', { class: 'note', 'data-role': 'status' }, status));
 }
 
 function crossoverView(ctx, items) {
@@ -124,9 +130,9 @@ function headphonesView(ctx, items) {
   const v = store.state.volume, p = pct(v.db, v.min_db, v.max_db);
   const step = d => ctx.cmd('volume.step', { steps: Math.sign(d) }).catch(() => {});
   const volRow = h('div', { class: 'row' }, h('span', { class: 'lbl' }, t('HEADPHONE VOLUME')),
-    h('span', { class: 'val' }, h('button', { class: 'arr', onclick: () => step(-1) }, '-'),
-      h('span', { class: 'v', style: 'min-width:240px' }, v.muted ? t('MUTE') : blocks(p, 12) + ' ' + fmtDb(v.db)),
-      h('button', { class: 'arr', onclick: () => step(1) }, '+')));
+    h('span', { class: 'val' }, h('button', { class: 'arr', 'aria-label': 'decrease', onclick: () => step(-1) }, '<'),
+      h('span', { class: 'v' }, v.muted ? t('MUTE') : fmtDb(v.db)),
+      h('button', { class: 'arr', 'aria-label': 'increase', onclick: () => step(1) }, '>')));
   items.push({ el: volRow, kind: 'edit', step });
   const keys = store.keys(/^headphones?\./);
   const out = [volRow];

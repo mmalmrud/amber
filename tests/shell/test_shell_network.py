@@ -193,7 +193,7 @@ def test_wifi_off_asks_first_and_on_does_not(page):
     assert "wifi_enabled" not in calls(page)
     page.click(".sheet [data-act=confirm]")
     page.wait_for_function("window.amberMock.state.network.wifi.enabled === false")
-    page.wait_for_function("document.querySelector('[data-act=wifi-toggle]').textContent === 'WI-FI: OFF'")
+    page.wait_for_function("document.querySelector('[data-act=wifi-toggle]').textContent === '[ ] WI-FI'")
     assert "WI-FI IS OFF" in page.inner_text(".netlist")
     page.click("[data-act=wifi-toggle]")                                                   # on: no confirmation
     page.wait_for_function("window.amberMock.state.network.wifi.enabled === true")
@@ -327,7 +327,7 @@ def test_details_toggle_frees_room_for_the_wifi_list(page):
     assert page.evaluate("() => document.querySelectorAll('.netrow')[1].getBoundingClientRect().bottom") <= 544          # two networks fully visible without scrolling (one before)
     page.click("[data-act=details]")
     page.wait_for_selector(".netgrid")
-    assert "on" in page.get_attribute("[data-act=details]", "class").split()
+    assert "is-on" in page.get_attribute("[data-act=details]", "class").split() and "on" not in page.get_attribute("[data-act=details]", "class").split()
     assert page.evaluate("() => document.querySelector('.netrow').getBoundingClientRect().top") > top_closed + 100
     page.click("[data-act=details]")
     page.wait_for_selector(".netgrid", state="detached")

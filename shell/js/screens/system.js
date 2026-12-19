@@ -65,7 +65,7 @@ export function createSystem(ctx, route) {
     const bReb = h('button', { class: 'btn big', 'data-act': 'reboot', onclick: reb }, t('REBOOT'));
     const bRst = h('button', { class: 'btn big', 'data-act': 'restart', onclick: rst }, t('RESTART PLAYER'));
     items.push({ el: bRst, kind: 'press', activate: rst }, { el: bReb, kind: 'press', activate: reb }, { el: bOff, kind: 'press', activate: off });        // visual order: RESTART PLAYER, REBOOT, POWER DOWN
-    const info = (label, role) => h('div', { class: 'row sysinfo' }, h('span', {}, label), h('span', { class: 'd', 'data-role': role, style: 'padding-right:16px' }, '—'));
+    const info = (label, role) => h('div', { class: 'row sysinfo ro' }, h('span', {}, label), h('span', { class: 'd', 'data-role': role }, '—'));
     root = h('div', { class: 'scroll syspage' }, head,
       h('div', { class: 'cols' },
         h('div', {}, h('div', { class: 'lab' }, t('CPU & MEMORY')), h('div', { class: 'stack' }, meter('cpu', t('CPU')), meter('ram', t('RAM')))),

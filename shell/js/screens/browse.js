@@ -379,7 +379,7 @@ export function createBrowse(ctx) {
     if (f.kind === 'search') searchBody(f, kids); else pageBody(f, kids);
     list.replaceChildren(...kids);
     list.scrollTop = keep;
-    if (revBtn) { revBtn.hidden = !reversible(f); revBtn.classList.toggle('on', !!f.rev); }
+    if (revBtn) { revBtn.hidden = !reversible(f); revBtn.classList.toggle('is-on', !!f.rev); revBtn.textContent = (f.rev ? '[X] ' : '') + t('REVERSE'); }
     if (sheet) return;                                        // the action sheet owns the encoder until it closes (closeSheet restores)
     focus.set(focusItems); focus.setIndex(keepIdx ?? headN); ctx.syncInput?.();
   }
@@ -415,10 +415,10 @@ export function createBrowse(ctx) {
   function detail(f) {
     const hd = f.header, canPlay = CAPS[srcOf(hd.uri)]?.ready;
     const play = shuffle => () => runAction({ args: { uri: hd.uri, action: 'now', shuffle }, go: true }, hd);
-    const pb = h('button', { class: 'btn big on', onclick: play(false) }, t('PLAY')), sb = h('button', { class: 'btn big', onclick: play(true) }, t('SHUFFLE'));
+    const pb = h('button', { class: 'btn big on', 'data-primary': '1', onclick: play(false) }, t('PLAY')), sb = h('button', { class: 'btn big', onclick: play(true) }, t('SHUFFLE'));
     const fav = hd.type === 'playlist' && typeof hd.favourite === 'boolean';
     const toggle = async () => { const on = !hd.favourite; if (await setFav(hd, on)) { hd.favourite = on; if (f === cur) renderBody(); } };
-    const fb = fav ? h('button', { class: 'btn big favb' + (hd.favourite ? ' on' : ''), 'data-act': 'favourite', onclick: toggle }, hd.favourite ? t('FAVOURITE: ON') : t('FAVOURITE: OFF')) : null;
+    const fb = fav ? h('button', { class: 'btn big favb st' + (hd.favourite ? ' is-on' : ''), 'data-act': 'favourite', onclick: toggle }, (hd.favourite ? '[X] ' : '[ ] ') + t('FAVOURITE')) : null;
     if (canPlay) { focusItems.push({ el: pb, kind: 'press', activate: play(false) }, { el: sb, kind: 'press', activate: play(true) }); }
     if (fb) focusItems.push({ el: fb, kind: 'press', activate: toggle });
     const cv = cover(hd.image, 128); cv.classList.add('big');

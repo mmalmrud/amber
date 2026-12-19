@@ -211,13 +211,13 @@ def test_playlist_page_has_a_favourite_toggle_the_encoder_can_reach(page):
     open_tiles(page)
     page.locator(".tile", has_text="Chill").click()
     page.wait_for_selector(".bdetail")
-    assert page.inner_text(".favb") == "FAVOURITE: ON"
+    assert page.inner_text(".favb") == "[X] FAVOURITE"
     page.wait_for_function("window.amberMock.grabbed()")
     for _ in range(3):                                                       # reveal the cursor (PLAY), SHUFFLE, FAVOURITE
         press(page, "ArrowDown")
-    assert page.locator(".bdetail .focus").inner_text() == "FAVOURITE: ON"
+    assert page.locator(".bdetail .focus").inner_text() == "[X] FAVOURITE"
     press(page, "Enter")
-    page.wait_for_function("document.querySelector('.favb').textContent === 'FAVOURITE: OFF'")
+    page.wait_for_function("document.querySelector('.favb').textContent === '[ ] FAVOURITE'")
     assert "spotify:playlist:chill" not in favs(page)
     shot(page, "6-playlist-favourite-toggle")
     page.click(".bk")
