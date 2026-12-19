@@ -34,15 +34,33 @@ function phonePlaceholder() {                 // Bluetooth source: AVRCP carries
   return c;
 }
 
-function placeholder(kind) {                  // vinyl-ish pattern used when no cover
-  if (kind === 'phone') return phonePlaceholder();
-  const c = document.createElement('canvas'); c.width = c.height = 140;
+// No-cover placeholder: the Amber logo (DEC style: AMBER in five square tiles, alternately filled and outlined, double rules above
+// and below, indicator-dot clusters). Drawn in greyscale on a 276 px canvas (the NOW size), flat and high contrast, so level() maps it
+// onto the theme's amber ramp and the dither leaves it crisp. Grey values are chosen to land on dither levels: 0 / 92 / 144 / 255 (exact dither levels 1, 2).
+const LOGO_LETTERS = ['M0 6V2L2 0L4 2V6M0 3.8H4', 'M0 6V0L2 3L4 0V6', 'M0 6V0H3L4 1V2L3 3H0M3 3L4 4V5L3 6H0', 'M4 0H0V6H4M0 3H3', 'M0 6V0H3L4 1V2L3 3H0M2 3L4 6'];
+const grey = v => `rgb(${v},${v},${v})`;
+function logoPlaceholder() {
+  const c = document.createElement('canvas'); c.width = c.height = 276;
   const g = c.getContext('2d');
-  const grad = g.createLinearGradient(0, 0, 140, 140); grad.addColorStop(0, '#555'); grad.addColorStop(1, '#111');
-  g.fillStyle = grad; g.fillRect(0, 0, 140, 140);
-  for (let r = 10; r < 70; r += 6) { g.strokeStyle = r % 12 ? '#ddd' : '#444'; g.lineWidth = 2; g.beginPath(); g.arc(70, 70, r, 0, 7); g.stroke(); }
-  g.fillStyle = '#fff'; g.beginPath(); g.arc(70, 70, 9, 0, 7); g.fill();
+  g.fillStyle = '#000'; g.fillRect(0, 0, 276, 276);
+  LOGO_LETTERS.forEach((d, i) => {
+    const x = 16 + i * 50;
+    g.fillStyle = i % 2 ? '#000' : grey(92); g.fillRect(x, 116, 44, 44);
+    g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(x + 1, 117, 42, 42);
+    g.save(); g.translate(x + 10, 126); g.scale(6, 4); g.lineWidth = .75; g.lineJoin = 'miter'; g.stroke(new Path2D(d)); g.restore();
+  });
+  g.fillStyle = grey(144); g.fillRect(16, 99, 244, 2); g.fillRect(16, 175, 244, 2);
+  g.fillStyle = grey(144); g.fillRect(16, 104, 244, 3); g.fillRect(16, 169, 244, 3);
+  [[1, 0], [1, 0], [0, 0], [0, 0]].forEach(([on], i) => {            // indicator dots: two lit, two dim (top), mirrored below
+    g.fillStyle = on ? '#fff' : grey(92); g.fillRect(16 + i * 8, 30, 5, 5);
+    g.fillStyle = on ? grey(92) : '#fff'; g.fillRect(16 + i * 8, 241, 5, 5);
+  });
   return c;
+}
+
+function placeholder(kind) {                  // used when there is no cover
+  if (kind === 'phone') return phonePlaceholder();
+  return logoPlaceholder();
 }
 
 // Square centre crop of src, at most `max` px, drawn with the browser's best downscaler.
