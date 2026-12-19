@@ -225,7 +225,9 @@
 .qsrc .qlab{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* BLUETOOTH screen (SRC > BLUETOOTH): header 76 px, status line, 72 px device rows with a 64 px FORGET button */
-.bhead .btpair{width:300px;min-width:300px;padding:0}
+.bhead .btpair{width:200px;min-width:200px;padding:0}
+/* impl-bt */
+.bhead .btsettings{width:220px;min-width:220px;padding:0}
 .btstatus{height:56px;line-height:56px;padding:0 16px;font-size:var(--fs-l);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:2px solid var(--b)}
 .btrow{display:flex;gap:24px;align-items:center;height:80px;padding:8px 12px;border-bottom:1px solid var(--b)}
 .btmain{flex:1;min-width:0;height:64px;display:flex;align-items:center;gap:14px;padding:0 16px;font-size:var(--fs-l);text-align:left}
@@ -235,8 +237,7 @@
 .btrow.conn .btmain{border-color:var(--a);background:var(--a);color:#000;text-shadow:none}                /* the connected phone: amber fill, black name */
 .btrow.conn .btmain .rt{color:#000}
 .btrow.conn .btmain.focus{box-shadow:inset 0 0 0 3px #000}
-.btforget{width:152px;min-width:152px;padding:0;font-size:var(--fs-m);opacity:.5}                              /* dimmed until its row is focused (or pressed) */
-.btrow:has(.focus) .btforget,.btforget:active{opacity:1}
+.btforget{width:152px;min-width:152px;padding:0;font-size:var(--fs-m)}                                         /* a normal outlined button (impl-bt) */
 .btscreen .bcenter{height:260px;padding:0 40px}
 .btscreen .bcenter .d{font-size:var(--fs-m)}
 /* NOW, Bluetooth source: no cover art over AVRCP, a placeholder in the dithered style */
