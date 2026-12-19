@@ -104,14 +104,12 @@ def test_pairing_window_ends_when_a_phone_connects(page):
     assert {"cmd": "pair_cancel"} in page.evaluate("window.amberMock.dev.btCalls")
 
 
-def test_forget_is_dimmed_until_its_row_is_focused(page):
+def test_forget_is_a_normal_button_even_when_its_row_is_not_focused(page):  # UX2-15
     to_bt(page)
     op = lambda: float(page.evaluate("getComputedStyle(document.querySelector('.btforget')).opacity"))
     gap = page.evaluate("(() => { const m = document.querySelector('.btmain').getBoundingClientRect(), f = document.querySelector('.btforget').getBoundingClientRect(); return f.left - m.right; })()")
     assert gap >= 24
     page.evaluate("document.activeElement && document.activeElement.blur(); document.querySelectorAll('.focus').forEach(e => e.classList.remove('focus'))")
-    assert op() < 1
-    page.evaluate("document.querySelector('.btmain').classList.add('focus')")
     assert op() == 1
 
 
