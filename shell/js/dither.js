@@ -55,8 +55,8 @@ function logoPlaceholder() {
 }
 
 // The logo is a greyscale drawing meant for the amber mapping: the FULL COLOUR style would show it as plain grey/white, so it always
-// uses the amber dither (or duotone) instead. The Bluetooth phone placeholder is left as it was.
-const phStyle = (style, kind) => style === 'color' && kind !== 'phone' ? 'dither' : style;
+// uses the amber dither (or duotone) instead. The Bluetooth phone placeholder gets the same treatment.
+const phStyle = style => style === 'color' ? 'dither' : style;
 
 function placeholder(kind) {                  // used when there is no cover
   if (kind === 'phone') return phonePlaceholder();
@@ -185,7 +185,7 @@ export function showCover(canvas, url, progressive, kind) {
       try {
         if (hit) { const cx = canvas.getContext('2d'); cx.imageSmoothingEnabled = false; cx.drawImage(hit, 0, 0, canvas.width, canvas.height); }
         else {
-          level(canvas, src, g, real ? style : phStyle(style, kind));
+          level(canvas, src, g, real ? style : phStyle(style));
           if (last && real) { const c = document.createElement('canvas'); c.width = c.height = g; c.getContext('2d').drawImage(canvas, 0, 0, g, g); remember(key, c); }
         }
       } catch { if (src !== ph) return run(ph, false); }
