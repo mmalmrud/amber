@@ -66,14 +66,16 @@ def set_language(pg, lang):
 
 
 # ------------------------------------------------------------------------------------------------ F11: errors and offline
-def test_failed_command_shows_an_error_note_for_six_seconds(page):
+def test_failed_command_shows_a_persistent_error_note_until_the_next_action(page):
     page.evaluate("() => { window.amberMock.handlers['transport.toggle'] = () => { throw new Error('boom'); }; }")
     knob(page, "encoder_push")                                    # NOW: push = play/pause, which fails
     page.wait_for_selector("#note:not([hidden])")
     assert page.inner_text("#note") == "ERR BOOM"
-    page.wait_for_timeout(4500)                                   # a notice (3.5 s) would be gone by now
+    page.wait_for_timeout(4500)
     assert page.is_visible("#note")
-    page.wait_for_timeout(2200)
+    page.wait_for_timeout(2200)                                   # no timer at all
+    assert page.is_visible("#note")
+    page.click("[data-tab=sys]")                                  # the next action clears it
     assert page.is_hidden("#note")
 
 

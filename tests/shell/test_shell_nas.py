@@ -245,7 +245,7 @@ def test_track_sheet_offers_play_from_here_and_queue_actions_edit_the_mpd_queue(
     nas.wait_for_selector(".now .title")
     nas.evaluate("document.querySelector('[data-tab=now]').click()")
     nas.wait_for_timeout(350)
-    nas.get_by_text("QUEUE", exact=True).click()
+    nas.locator(".qbtn").click()
     nas.wait_for_selector(".qcur")
     assert "Blue in Green" in nas.locator(".qcur").inner_text()
     rows = nas.locator(".brow")
@@ -271,7 +271,7 @@ def test_queue_shuffle_and_repeat_buttons(nas):
     nas.wait_for_selector(".now .title")
     nas.evaluate("document.querySelector('[data-tab=now]').click()")
     nas.wait_for_timeout(350)
-    nas.get_by_text("QUEUE", exact=True).click()
+    nas.locator(".qbtn").click()
     nas.wait_for_selector("[data-act=shuffle]")
     assert nas.locator("[data-act=shuffle]").inner_text() == "SHUFFLE" and nas.locator("[data-act=repeat]").inner_text() == "REPEAT"
     nas.click("[data-act=shuffle]")

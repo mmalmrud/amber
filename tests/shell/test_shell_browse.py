@@ -121,6 +121,9 @@ def test_track_tap_opens_action_sheet_with_source_actions(page):
     assert labels == ["PLAY FROM HERE", "PLAY NOW", "PLAY NEXT", "ADD TO QUEUE"]    # nothing for remove/reorder on Spotify
     assert page.evaluate("Math.min(...[...document.querySelectorAll('.sbtn')].map(b => b.offsetHeight))") >= 64
     page.get_by_text("ADD TO QUEUE").click()
+    page.wait_for_selector(".sbtn.done")                                   # the sheet stays open: the button reads IN QUEUE (1)
+    assert page.locator(".sbtn.done").inner_text() == "IN QUEUE (1)"
+    page.click(".sheet .sx")
     page.wait_for_selector(".sheet", state="detached")
     assert plays(page)[-1] == {"uri": "spotify:track:t2", "action": "queue"}
     assert page.locator("#toast").count() == 0
@@ -145,8 +148,10 @@ def test_long_press_on_album_row_opens_sheet_and_tap_does_not(page):
     assert page.locator(".sbtn").all_inner_texts() == ["PLAY NOW", "SHUFFLE", "PLAY NEXT", "ADD TO QUEUE"]
     page.get_by_text("ADD TO QUEUE").click()
     assert plays(page)[-1] == {"uri": "spotify:album:al0", "action": "queue"}
-    assert page.locator(".sbtn.done").inner_text() == "ADDING 9"
+    assert page.locator(".sbtn.done").inner_text() == "IN QUEUE (1)"
     assert page.locator(".bdetail").count() == 0                           # the long-press did not also drill in
+    page.click(".sheet .sx")
+    page.wait_for_selector(".sheet", state="detached")
     page.locator(".brow", has_text="Chill").first.click(position={"x": 100, "y": 30})   # a short tap on a browsable row drills in
     page.wait_for_selector(".bdetail")
     page.get_by_role("button", name="SHUFFLE").click()
@@ -164,7 +169,7 @@ def test_playlist_queue_cap_message(page):
     page.wait_for_timeout(650)
     page.mouse.up()
     page.get_by_text("PLAY NEXT").click()
-    assert page.locator(".sbtn.done").inner_text() == "ADDING 50"
+    assert page.locator(".sbtn.done").inner_text() == "IN QUEUE (1)"
 
 
 def focused(pg, selector):
@@ -211,8 +216,12 @@ def test_search_debounce_groups_more_and_recent_queries(page):
     page.wait_for_function("document.activeElement.classList.contains('sfield')")   # focus on entry: squeekboard pops up
     assert "TYPE TO SEARCH" in page.inner_text(".blist")
     assert page.locator(".stog.d").inner_text() == "NAS"
-    page.locator(".stog.d").click()
-    assert page.locator(".stog.on").inner_text() == "SPOTIFY" and "NOT CONFIGURED" in page.inner_text("#note")
+    page.locator(".stog.d").click()                                       # an unset source leads to its setup (the SRC list), no note
+    page.wait_for_selector(".src")
+    assert page.locator("#note").is_hidden() and page.locator(".stog").count() == 0
+    page.click("text=SEARCH")
+    page.wait_for_selector(".sfield")
+    assert page.locator(".stog.on").inner_text() == "SPOTIFY"
     page.click(".sfield")
     page.keyboard.type("miles", delay=40)                                  # typing must not trigger back/home keys
     page.wait_for_timeout(250)
@@ -372,6 +381,8 @@ def test_adding_a_whole_playlist_to_the_queue_shows_progress_not_an_error(page):
     page.mouse.up()
     page.wait_for_selector(".sheet")
     page.get_by_text("ADD TO QUEUE").click()
+    page.wait_for_selector(".sbtn.done")
+    page.click(".sheet .sx")
     page.wait_for_selector(".sheet", state="detached")
     assert plays(page)[-1] == {"uri": "spotify:playlist:chill", "action": "queue"}
     body = page.inner_text("body").upper()

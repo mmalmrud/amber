@@ -34,20 +34,23 @@ const ctx = {
   refresh: () => render(true),
   back: () => (views[route.tab]?.sheetOpen?.() && (route.tab === 'dsp' || route.tab === 'sys') ? views[route.tab].back() : route.tab === 'browse' ? views.browse.back(false) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : route.sub ? go(route.tab, views[route.tab]?.parent?.(route.sub) ?? null) : go('now')),     // BACK: one level up (SYS > OUTPUTS > editor), else the tab's top
   longpress: () => (views[route.tab]?.onLong?.() ? null : views[route.tab]?.sheetOpen?.() && (route.tab === 'dsp' || route.tab === 'sys') ? views[route.tab].back() : route.tab === 'browse' ? views.browse.back(true) : route.tab === 'que' ? views.que.back() : route.tab === 'bt' ? views.bt.back() : route.tab === 'src' && route.sub ? go('src') : go('now')),   // encoder long-press: back inside browse/queue/SRC settings, else home
-  // note(text): a short message in the top bar's status area (3.5 s), for events no screen shows by itself. Errors that belong to
-  // a screen go inline there.
+  // note(text): an ERROR state in the top bar's status area (a failed command, a backend problem). It has no timer: it stays until the user's next
+  // action (any press or key) or the next screen. Not for information: say that inline where the action is (a disabled control with its reason,
+  // a row subtitle, an empty-state line, a count). // impl-notes
   note: text => showNote(text),
-  // fail(e): a user command failed. Shows `ERR <message>` as a top-bar note for 6 s (longer than a notice: it is something to read). Silent while
+  // fail(e): a user command failed. Shows `ERR <message>` as the same persistent error state. Silent while
   // the link is down: the NO LINK banner already says so. Use as `.catch(e => (ctx.fail || (() => {}))(e))`.
-  fail: e => { if (store.connected) showNote(errText(e), 6000); },
+  fail: e => { if (store.connected) showNote(errText(e)); },     // impl-notes
   openQueue: () => go('que'),                     // the queue screen: a sub-screen of NOW (from NOW's QUEUE button)
   queueFrom: { tab: 'now', sub: null },          // where the queue was opened from (its BACK / encoder long-press returns there)
 };
-const noteEl = $('note'); let noteT;
-function showNote(text, ms = 3500) {
-  noteEl.textContent = String(text || ''); noteEl.hidden = !noteEl.textContent; header();
-  clearTimeout(noteT); noteT = setTimeout(() => { noteEl.hidden = true; noteEl.textContent = ''; header(); }, ms);
-}
+// impl-notes: the error state has no timer. It clears on the next user action (capture, so the action itself still runs) and on every screen change.
+const noteEl = $('note');
+function showNote(text) { noteEl.textContent = String(text || ''); noteEl.hidden = !noteEl.textContent; header(); }
+function clearNote() { if (noteEl.hidden) return; noteEl.hidden = true; noteEl.textContent = ''; header(); }
+for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, clearNote, true);
+// Backend notices that only repeat a state shown elsewhere (output, Bluetooth chip, sleep timer, queue count) are not shown at all.
+const INFO_NOTICE = /^(HEADPHONES|SPEAKERS|SLEEP TIMER: STOPPED|(?!NO |.*\bNOT\b).+ (DIS)?CONNECTED|QUEUED \d+ OF \d+|ADDED \d+ TRACKS TO QUEUE)$/;
 bindControls(ctx);
 // The tabs are the head of the encoder ring (NAV mode): the item is the active tab, pushing it lets the turn cycle the tabs (kind 'edit').
 focus.setTabs({ get el() { return document.querySelector('.tab.active'); }, kind: 'edit',
@@ -57,7 +60,7 @@ focus.setSticky(() => !!document.querySelector('.sheetwrap, .confirm, .btconfirm
 const input = setupInput(ctx);
 ctx.syncInput = () => input.sync();            // screens that fill their list after load tell the input layer to (un)grab the encoder
 link.onopen = () => input.resend();
-store.onEvent((name, d) => { if (name === 'notice') ctx.note(d.key ? t(d.key, d.params) : tr(String(d.text || ''))); else if (name === 'volume') showVolume(); });
+store.onEvent((name, d) => { if (name === 'notice') { if (!INFO_NOTICE.test(String(d.text || ''))) ctx.note(d.key ? t(d.key, d.params) : tr(String(d.text || ''))); } else if (name === 'volume') showVolume(); });   // impl-notes: INFO_NOTICE ones are not shown
 
 const views = { now: createNow(ctx), src: createSrc(ctx, route), dsp: createDsp(ctx, route, ui), sys: createSys(ctx, route), browse: createBrowse(ctx), que: createQueue(ctx), bt: createBluetooth(ctx) };
 let lastSig = null, lastKey = null;
@@ -85,6 +88,7 @@ Object.defineProperty(ui, 'busy', { get() { return this._b; }, set(b) { this._b 
 
 function go(tab, sub = null) {
   const changedTab = tab !== route.tab;
+  if (changedTab || sub !== route.sub) clearNote();      // impl-notes
   if (tab === 'que' && changedTab) ctx.queueFrom = { tab: route.tab, sub: route.sub };       // BACK returns to where the queue was opened from
   if (changedTab || sub !== route.sub) views[route.tab]?.leave?.();      // an open sheet does not follow to the next screen
   if (changedTab) focus.reset();
@@ -158,6 +162,7 @@ function header() {
   paintLink();                                                             // no link / restarting: one banner state over the dimmed, inert view (css #content.nolink)
   if (!s) return;
   $('st-clip').hidden = !s.dsp.clipped;
+  const stHp = $('st-hp'); stHp.hidden = !s.output.headphones; if (s.output.headphones) setText(stHp, 'HP');     // impl-hp
   const dspDown = s.services?.camilladsp === false;                      // CamillaDSP is not reachable: the volume shown would be a guess
   $('st-dsp').hidden = !dspDown;
   $('st-mute').hidden = !s.volume.muted || dspDown || !stVol.hidden;
@@ -172,7 +177,7 @@ function header() {
 }
 
 // Soloist (Spotify engine) builds expire 90 days after their build date: a chip in the top bar while fewer than 14 days are left or the
-// last update check failed (details in SRC > SPOTIFY > EDIT).
+// last update check failed (details in SRC > SPOTIFY > SETTINGS).
 function engineWarning(s) {
   const e = s.spotify?.engine, on = e && e.enabled && e.installed && e.warn;
   const chip = $('st-engine'); chip.hidden = !on;
@@ -181,7 +186,7 @@ function engineWarning(s) {
 
 // A language change re-renders everything that is on screen (tabs and chips from index.html are refreshed by i18n.js itself).
 onLang(() => { btConfirm.relang(); placeHl(); if (stMode.dataset.mode) setText(stMode, t(stMode.dataset.mode === 'nav' ? 'NAV' : 'VOL')); if (!store.state) return; header(); engineWarning(store.state); if (!stVol.hidden) setText(stVol, volText()); render(true); });
-let hp = null, started = false;
+let started = false;
 store.sub(kind => {
   if (kind === 'settings') applySettings();
   if (kind === 'state') applyPower();
@@ -191,11 +196,9 @@ store.sub(kind => {
     btConfirm.sync(s, ctx);                                            // a phone is pairing: the passkey prompt on top of every screen
     reloadOnNewVersion(s.version);
     engineWarning(s);
-    if (hp !== null && s.output.headphones !== hp) {                  // plug/unplug: show or leave the HEADPHONES screen
-      if (s.output.headphones) route.tab === 'dsp' && !route.sub ? render(true) : go('dsp');
-      else if (route.tab === 'dsp') go('now');
-    } else if (hp === null && s.output.headphones) go('dsp');
-    hp = s.output.headphones;
+    // impl-hp: plugging in never moves the user (a persistent chip in the top bar and a HEADPHONES entry on DSP show it); unplugging only
+    // closes the headphone page when it is the one on screen.
+    if (route.tab === 'dsp' && route.sub === 'headphones' && !s.output.headphones) go('dsp');
     if (route.sub === 'crossover' && s.output.mode === 'sub_off') go('dsp');
   }
   if (!started) { started = true; go(route.tab); signalReady(); } else render();

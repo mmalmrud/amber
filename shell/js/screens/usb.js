@@ -26,7 +26,7 @@ export function usbList(ctx, items) {
   const rows = usbInputs(store.state).map(i => {
     const busy = i.state === 'busy', on = i.state === 'playing';
     const pick = () => {
-      if (busy) return ctx.note(t('ROOM CORRECTION HAS THIS INPUT · FINISH IT FIRST'));
+      if (busy) return;                                          // its row says IN USE BY ROOM CORRECTION
       ctx.cmd('usb.play', { device: i.id }).then(() => ctx.go('now')).catch(e => fail(ctx, e));
     };
     const row = h('button', { class: 'row' + (busy ? ' d' : ''), 'data-input': i.id, onclick: pick },
@@ -39,7 +39,7 @@ export function usbList(ctx, items) {
       store.state?.usb?.error ? h('div', { class: 'errline' }, tr(store.state.usb.error)) : null));
 }
 
-// SRC / USB SETTINGS (EDIT): trim and auto-switch of every input, then the shared threshold and hold time
+// SRC / USB SETTINGS (SETTINGS button): trim and auto-switch of every input, then the shared threshold and hold time
 export function usbSettings(ctx, items, title = 'SRC / USB SETTINGS') {
   title = title === 'SRC / USB SETTINGS' ? t('SRC / USB SETTINGS') : title;
   const set = (id, patch) => ctx.cmd('usb.set_input', { device: id, ...patch }).catch(e => fail(ctx, e));

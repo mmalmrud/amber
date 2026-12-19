@@ -244,6 +244,6 @@ def test_focus_items_follow_the_visible_buttons(open_now):
     pg = open_now()
     set_track(pg, "SONG")
     names = lambda: pg.evaluate("[...document.querySelectorAll('.now .btn')].filter(b => b.offsetParent && getComputedStyle(b).visibility !== 'hidden').map(b => b.getAttribute('aria-label') || b.textContent)")
-    assert names()[:4] == ["previous", "play/pause", "next", "QUEUE"]
+    assert names()[:3] == ["previous", "play/pause", "next"] and names()[3].startswith("QUEUE")
     set_track(pg, "", "", "", playing=False)
     assert "previous" not in names() and "CHOOSE A SOURCE" in names()

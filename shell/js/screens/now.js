@@ -8,6 +8,7 @@ import { spotifyHint } from './src.js';
 import { btConnected } from './bluetooth.js';
 import { t, tr, errText, lang } from '../i18n.js';
 import { sleepLabel, recordRecent } from './strip.js';
+import { queueLabel } from '../qcount.js';          // impl-notes
 
 // Nothing loaded on SPOTIFY: say what is missing (engine down / not paired) or how to start.
 const hintText = s => spotifyHint(s) || t('CAST TO {name} FROM THE SPOTIFY APP', { name: store.get('spotify.device_name') || 'Amber' });
@@ -34,7 +35,7 @@ export function createNow(ctx) {
   const fill = h('i'), pg = h('div', { class: 'pg' }, fill);
   const fail = e => (ctx.fail || (() => {}))(e);
   const tl = h('span'), td = h('span');
-  const queueBtn = h('button', { class: 'btn big tb qbtn', onclick: () => ctx.openQueue() }, t('QUEUE'));
+  const queueBtn = h('button', { class: 'btn big tb qbtn', onclick: () => ctx.openQueue() }, queueLabel(store.state?.now?.source));
   const playBtn = h('button', { class: 'btn big tb on', 'aria-label': 'play/pause', onclick: () => ctx.cmd('transport.toggle').catch(fail) });
   const volTxt = h('span'), volFill = h('i'), volBar = h('div', { class: 'volbox', role: 'slider', 'aria-label': 'volume' }, volFill, volTxt);
   const muteBtn = h('button', { class: 'btn big tb mutebtn', 'aria-label': 'mute', onclick: () => ctx.cmd('volume.mute', { on: !store.state?.volume?.muted }).catch(fail) }, t('MUTE'));
@@ -163,7 +164,7 @@ export function createNow(ctx) {
     timer = setTimeout(() => { tick(); schedule(); }, power === 'on' && motion() === 'full' ? 200 : 1000);
   }
 
-  let lastPw = null, wasShown = false, nasAsked = false, lastFocus = [false, false, false, false];
+  let lastPw = null, wasShown = false, asked = new Set(), QSRC = ['spotify', 'nas', 'youtube'], lastFocus = [false, false, false, false];
   function update() {
     const s = store.state; if (!s) return;
     const shown = el.isConnected;
@@ -200,11 +201,11 @@ export function createNow(ctx) {
     const seekable = (n.source === 'spotify' || n.source === 'youtube' || n.source === 'nas') && duration > 0, empty = !n.title && n.source !== 'usb';
     pg.classList.toggle('ro', !seekable); pg.setAttribute('role', seekable ? 'slider' : 'progressbar');       // transport.seek: Spotify, YouTube and NAS (not Bluetooth, not USB)
     el.classList.toggle('empty', empty); chooseBtn.textContent = t('CHOOSE A SOURCE'); muteBtn.textContent = t('MUTE');
-    if (n.source === 'nas' && !store.queues.nas && !nasAsked) { nasAsked = true; ctx.cmd('queue.get', { source: 'nas' }).then(q => store.setQueue(q), () => {}); }
+    if (QSRC.includes(n.source) && !store.queues[n.source] && !asked.has(n.source)) { asked.add(n.source); ctx.cmd('queue.get', { source: n.source }).then(q => store.setQueue(q), () => {}); }       // impl-notes: every queue source, for the QUEUE n count
     const qm = store.queues[n.source]?.modes;                                         // shuffle / repeat state where the source reports it (NAS)
     modes.textContent = qm && !empty ? [qm.random ? t('SHUFFLE') : '', qm.repeat === 'all' ? t('REPEAT ALL') : qm.repeat === 'one' ? t('REPEAT ONE') : ''].filter(Boolean).map(x => ' · ' + x).join('') : '';
     el.classList.toggle('usb', n.source === 'usb'); el.classList.toggle('bt', bt); el.classList.toggle('nodur', !duration);        // Bluetooth: no queue, no cover, a progress bar only when AVRCP gave a duration
-    nowTxt.textContent = ' ' + t('NOW PLAYING') + ' · '; queueBtn.textContent = t('QUEUE'); vidBtn.textContent = t('SHOW VIDEO');
+    nowTxt.textContent = ' ' + t('NOW PLAYING') + ' · '; queueBtn.textContent = queueLabel(n.source); vidBtn.textContent = t('SHOW VIDEO');
     srcLab.textContent = (n.source || '--').toUpperCase();
     glyph.textContent = n.playing ? '[>]' : '[||]';
     const loading = holding && pend.slow && n.playing;                              // the new track is announced but not audible yet: LOADING on the old one

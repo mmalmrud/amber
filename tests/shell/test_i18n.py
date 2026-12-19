@@ -281,9 +281,10 @@ def test_backend_texts_are_translated_and_music_metadata_is_not(page):
     page.evaluate("import('/js/store.js').then(m => m.store.event('notice', { text: 'NO PHONE CONNECTED' }))")        # no key: matched by text
     settle(page, 150)
     assert page.inner_text("#note") == "INGEN TELEFON ANSLUTEN"
-    page.evaluate("import('/js/store.js').then(m => m.store.event('notice', { text: 'USB AUDIO CODEC CONNECTED' }))")  # a pattern entry ({name} CONNECTED)
+    page.keyboard.press("Shift")                                                    # the next user action clears the error state
+    page.evaluate("import('/js/store.js').then(m => m.store.event('notice', { text: 'USB AUDIO CODEC CONNECTED' }))")  # repeats the status chip: not shown
     settle(page, 150)
-    assert page.inner_text("#note") == "USB AUDIO CODEC ANSLUTEN"
+    assert page.locator("#note").is_hidden()
     tab(page, "now")
     now = page.inner_text(".now .info")
     assert "BLUE IN GREEN" in now and "MILES DAVIS" in now and "KIND OF BLUE" in now          # title, artist and album stay as they are
@@ -434,7 +435,7 @@ def test_swedish_panel_has_no_untranslated_text(page):
     # DSP: presets in Swedish, the save and delete sheets, the crossover screen
     tab(page, "dsp")
     chips = page.evaluate("[...document.querySelectorAll('.chip')].map(c => c.textContent)")
-    assert chips[:5] == ["LINJÄR", "VARM", "LJUS", "RÖST", "LOUDNESS"], chips
+    assert chips[:5] == ["LINJÄR", "VARM", "LJUS", "RÖST", "LÅGVOLYM"], chips
     page.click("[data-act=save]"); settle(page, 200)
     page.fill(".sfield", "EGET 1"); page.fill(".sfield", "VARM"); settle(page, 100)
     assert "INBYGGT" in page.inner_text(".smsg")

@@ -38,7 +38,7 @@ export function createBluetooth(ctx) {
 
   function togglePair() {
     const b = store.state?.bluetooth;
-    if (!b?.available) return ctx.note(t('BLUETOOTH NOT AVAILABLE'));
+    if (!b?.available) return;                                  // the SRC row and the page already say NOT AVAILABLE
     if (b.pairing?.active) ctx.cmd('bt.pair_cancel').catch(fail);
     else ctx.cmd('bt.pair_start').catch(fail);
   }
@@ -48,8 +48,10 @@ export function createBluetooth(ctx) {
     const s = store.state, b = s.bluetooth || { available: false, pairing: {}, devices: [] };
     pairBtn = h('button', { class: 'btn big btpair', onclick: togglePair }, '');
     statusEl = h('div', { class: 'btstatus' });
-    const head = subhead(ctx, items, t('SOURCE › BLUETOOTH'), () => api.back(), pairBtn);
-    items.push({ el: pairBtn, kind: 'press', activate: togglePair });
+    const toSettings = () => ctx.go('src', 'bluetooth');
+    const setBtn = h('button', { class: 'btn big btsettings', onclick: toSettings }, t('SETTINGS'));
+    const head = subhead(ctx, items, t('SOURCE › BLUETOOTH'), () => api.back(), setBtn, pairBtn);
+    items.push({ el: setBtn, kind: 'press', activate: toSettings }, { el: pairBtn, kind: 'press', activate: togglePair });
 
     const rows = b.devices.map(d => {
       const go = () => ctx.cmd(d.connected ? 'bt.disconnect' : 'bt.connect', { addr: d.addr }).catch(fail);
@@ -73,8 +75,7 @@ export function createBluetooth(ctx) {
     const b = s.bluetooth, active = !!b?.pairing?.active;
     if (statusEl) { statusEl.textContent = btStatus(s); statusEl.classList.toggle('d', !b?.available); }
     if (pairBtn) {
-      pairBtn.textContent = active ? t('CANCEL {time}', { time: mmss(btLeft(s)) }) : t('PAIR');
-      pairBtn.classList.toggle('on', active);
+      pairBtn.textContent = active ? t('CANCEL') : t('PAIR');      // the countdown is in the status line only; the button stays outlined
     }
     // a phone that connects while the window is open ends it (the backend only closes it when a new pairing succeeds)
     const conn = new Set((b?.devices || []).filter(d => d.connected).map(d => d.addr));
@@ -106,13 +107,16 @@ export function createBluetooth(ctx) {
   return api;
 }
 
-// ---- BLUETOOTH settings (SRC > BLUETOOTH > EDIT; pairing itself is SRC > BLUETOOTH). The device name is a text row (tap: edit sheet with the on-screen keyboard).
+// ---- BLUETOOTH settings (SRC > BLUETOOTH > SETTINGS; pairing itself is SRC > BLUETOOTH). The device name is a text row (tap: edit sheet with the on-screen keyboard).
 export function bluetoothSettings(ctx, items, title = 'SRC / BLUETOOTH SETTINGS') {
   title = title === 'SRC / BLUETOOTH SETTINGS' ? t('SRC / BLUETOOTH SETTINGS') : title;
   const rows = ['bluetooth.enabled', 'bluetooth.pair_window_s', 'bluetooth.auto_source', 'bluetooth.absolute_volume'].map(k => settingRow(k, items)).filter(Boolean);
   const name = settingRow('bluetooth.device_name', items);
   const st = h('div', { class: 'row tall pad', 'data-row': 'status' }, h('span', {}, t('STATUS')), h('span', { class: 'd' }, btStatus(store.state)));
-  return h('div', { class: 'scroll' }, subhead(ctx, items, title),
+  const toPair = () => ctx.go('bt');
+  const pb = h('button', { class: 'btn big btpair btsetpair', onclick: toPair }, t('PAIR'));
+  items.push({ el: pb, kind: 'press', activate: toPair });
+  return h('div', { class: 'scroll' }, subhead(ctx, items, title, null, pb),
     h('div', { class: 'stack' }, st, name, ...rows,
-      h('div', { class: 'note' }, t('ON/OFF NEEDS A BACKEND RESTART · AUTO SOURCE: A PHONE THAT STARTS PLAYING TAKES OVER (LAST STARTED WINS) · PAIR IN SRC > BLUETOOTH'))));
+      h('div', { class: 'note' }, t('AUTO SOURCE: A PHONE THAT STARTS PLAYING TAKES OVER (LAST STARTED WINS)'))));
 }

@@ -53,6 +53,7 @@ def test_headphones_screen_and_poweroff_wake_swallow(page):
     page.click("[data-tab=dsp]")
     page.keyboard.press("h")
     page.wait_for_timeout(400)
+    page.click("[data-row=headphones]")
     assert "HEADPHONE VOLUME" in page.inner_text("#view")
     page.keyboard.press("h")
     page.keyboard.press("o")

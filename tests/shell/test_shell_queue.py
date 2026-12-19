@@ -118,7 +118,7 @@ def test_now_control_band_is_anchored_and_every_button_is_a_touch_target(page):
     bottom = box(band)["y"] + box(band)["height"]
     assert bottom == 520                                                    # view bottom (544) - 16 padding - 8 margin, whatever the content
     btns = [bb for bb in (box(b) for b in page.locator(".transport button").all()) if bb]      # SHOW VIDEO is hidden here
-    assert len(btns) == 7 and page.locator(".transport .qbtn").inner_text() == "QUEUE"
+    assert len(btns) == 7 and page.locator(".transport .qbtn").inner_text().startswith("QUEUE")
     assert all(b["width"] >= 64 and b["height"] >= 64 for b in btns)
     assert all(b["y"] + b["height"] <= 544 and b["x"] >= 24 and b["x"] + b["width"] <= 936 for b in btns)
     xs = sorted(btns, key=lambda b: b["x"])
@@ -254,15 +254,17 @@ def test_queue_note_after_browse_action_and_queue_via_now(page):
     page.locator(".brow.br-t").nth(2).click()
     page.get_by_text("PLAY NEXT").click()
     page.wait_for_selector(".sbtn.done")                                # in-place cue on the pressed button, no toast, no top-bar note
-    assert page.locator(".sbtn.done").inner_text() == "ADDED" and page.locator("#toast").count() == 0 and page.locator("#note").is_hidden()
+    assert page.locator(".sbtn.done").inner_text() == "IN QUEUE (1)" and page.locator("#toast").count() == 0 and page.locator("#note").is_hidden()
+    page.click(".sheet .sx")
     page.wait_for_selector(".sheet", state="detached")
     shot(page, "note-after-browse")
     page.locator(".brow.br-t").nth(3).click()
     page.get_by_text("ADD TO QUEUE").click()
     page.wait_for_selector(".sbtn.done")
+    page.click(".sheet .sx")
     page.wait_for_selector(".sheet", state="detached")
     page.click("[data-tab=now]")
-    page.get_by_text("QUEUE", exact=True).click()
+    page.locator(".qbtn").click()
     page.wait_for_selector(".qcur")
     page.wait_for_timeout(350)
     assert page.locator(".tab.active").all_inner_texts() == ["NOW"]       # the queue belongs to NOW, from any tab

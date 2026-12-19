@@ -156,7 +156,7 @@ export function createNetwork(ctx, route) {
       const sum = summary([e.present === false ? t('NO PORT') : t(up(e.state === 'unavailable' ? 'NO CABLE' : e.state)), up(e.connection), e.ip], items);
       if (connected) {
         addBtn(t('DISCONNECT'), 'eth-disconnect', () => confirmSheet(t('DISCONNECT ETHERNET?'), RISK(), t('DISCONNECT'), () => run('', 'net.disconnect', { iface: 'ethernet' }, 'DISCONNECTED')));
-      } else if (e.state === 'connecting') addBtn(t('CONNECTING...'), 'eth-connecting', () => say(t('WAITING FOR AN ADDRESS (DHCP)')));
+      } else if (e.state === 'connecting') addBtn(t('CONNECTING...'), 'eth-connecting', () => {})        // impl-notes: the button itself says CONNECTING...;
       else addBtn(t('CONNECT'), 'eth-connect', () => run('ethernet', 'net.connect', { iface: 'ethernet' }, 'ETHERNET CONNECTING'));
       if (e.present !== false) addBtn(t('IP CONFIG'), 'ipconfig', () => ipSheet('ethernet'));      // also without a link: a static address is what a cable without DHCP needs
       body = [sum, details ? grid : null, bar];
