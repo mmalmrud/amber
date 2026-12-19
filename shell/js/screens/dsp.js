@@ -86,8 +86,13 @@ function mainView(ctx, items, ui, sheets) {
   const bBtn = h('button', { class: 'btn big eqtog' + (d.bypass ? '' : ' on'), 'data-act': 'bypass', 'aria-pressed': String(!d.bypass), onclick: bypass }, (d.bypass ? '[ ] ' : '[X] ') + t('EQ ON'));
   const saveBtn = h('button', { class: 'btn big', 'data-act': 'save', onclick: () => sheets.save() }, t('SAVE AS'));
   const delBtn = h('button', { class: 'btn big' + (mine ? '' : ' dis'), 'data-act': 'delete', onclick: del }, t('DELETE'));
-  const top = h('div', { class: 'top' }, presetRow(ctx, items), h('div', { class: 'sec' }, bBtn, saveBtn, delBtn));
-  items.push({ el: bBtn, kind: 'press', activate: bypass }, { el: saveBtn, kind: 'press', activate: () => sheets.save() }, { el: delBtn, kind: 'press', activate: del });
+  // impl-hp: while headphones are plugged in, a HEADPHONES entry (with the headphone volume) opens their settings page; plugging in never navigates by itself.
+  const goHp = () => ctx.go('dsp', 'headphones');
+  const hpBtn = s.output.headphones ? h('button', { class: 'btn big hpb', 'data-row': 'headphones', onclick: goHp }, h('span', {}, t('HEADPHONES')), h('span', { class: 'd' }, s.volume.muted ? t('MUTE') : fmtDb(s.volume.db)), h('span', {}, '>')) : null;
+  const top = h('div', { class: 'top' }, presetRow(ctx, items), h('div', { class: 'sec' + (hpBtn ? ' hp' : '') }, bBtn, hpBtn, saveBtn, delBtn));
+  items.push({ el: bBtn, kind: 'press', activate: bypass });
+  if (hpBtn) items.push({ el: hpBtn, kind: 'press', activate: goHp });
+  items.push({ el: saveBtn, kind: 'press', activate: () => sheets.save() }, { el: delBtn, kind: 'press', activate: del });
   const eq = eqBands(items, ui);
   const tone = ['dsp.bass_db', 'dsp.treble_db', 'dsp.balance_db'].filter(k => store.schemaFor(k));
   const toneRows = tone.map(k => settingRow(k, items));
@@ -131,7 +136,7 @@ function headphonesView(ctx, items) {
     else out.push(settingRow(k, items));
   });
   out.push(h('div', { class: 'note' }, t('SPEAKER OUTPUTS ARE MUTED WHILE HEADPHONES ARE PLUGGED IN')));
-  return h('div', { class: 'stack', style: 'gap:8px' }, out);
+  return h('div', { class: 'dspsub hpsub' }, subhead(ctx, items, 'DSP / ' + t('HEADPHONES')), h('div', { class: 'scroll' }, h('div', { class: 'stack', style: 'gap:8px' }, out)));
 }
 
 export function createDsp(ctx, route, ui) {
@@ -144,7 +149,7 @@ export function createDsp(ctx, route, ui) {
   }
   function build(items) {
     if (!store.state) return h('div');
-    if (store.state.output.headphones && !route.sub) return h('div', { class: 'scroll' }, headphonesView(ctx, items));
+    if (route.sub === 'headphones' && store.state.output.headphones) return headphonesView(ctx, items);       // impl-hp: a normal sub-page (BACK, DSP / HEADPHONES), reached from the DSP page
     if (route.sub === 'crossover') return crossoverView(ctx, items);
     return mainView(ctx, items, ui, { save: saveSheet, del: deleteSheet });
   }

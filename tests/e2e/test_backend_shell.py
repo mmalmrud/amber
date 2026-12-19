@@ -247,13 +247,16 @@ def test_headphones(page, backend):
     tab(page, "dsp")
     speakers = http(base, "/api/state")["volume"]["db"]
     http(base, "/mock/headphones?on=1", "POST")
+    page.wait_for_selector("#st-hp:not([hidden])")               # a chip, no navigation: still on the DSP tab
+    assert page.locator(".tab.active").inner_text() == "DSP"
+    page.click("[data-row=headphones]")
     page.wait_for_selector("text=HEADPHONE VOLUME")
     st = http(base, "/api/state")
     assert st["output"]["headphones"] and st["volume"]["output"] == "headphones"
     assert f"{round(st['volume']['db'] * 2) / 2:g} dB" in page.inner_text("#view")
     shot(page, "headphones")
     http(base, "/mock/headphones?on=0", "POST")
-    page.wait_for_selector("text=MOCK TRACK ONE")                # leaves the headphone screen, back on NOW
+    page.wait_for_selector(".dsp")                               # the headphone page closes, back on the DSP page
     wait_for(lambda: http(base, "/api/state")["volume"]["db"] == speakers, "speaker volume restored")
 
 

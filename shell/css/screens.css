@@ -442,3 +442,10 @@ html.short .netip .iprow{margin-top:4px}
 .btconfirm{position:absolute;inset:0;z-index:60;background:#000}
 .btconfirm .btkey{font-size:var(--fs-hero);line-height:1;letter-spacing:.12em;color:var(--a)}
 .btconfirm .btcount{font-size:var(--fs-m)}
+/* impl-hp: HEADPHONES entry on DSP, headphone sub-page, top-bar chip */
+.dsp .sec .btn.hpb{display:flex;gap:16px;align-items:center;margin-right:auto;margin-left:0}
+.dsp .sec .hpb .d{color:var(--d)}
+.dsp .sec.hp .btn.eqtog{margin-right:0}
+.hpsub .scroll{max-height:380px}
+#st-hp{flex:none;color:var(--a);background:var(--a);color:#000;padding:0 6px;text-shadow:none}
+#st-hp[hidden]{display:none}
