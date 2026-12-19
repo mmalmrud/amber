@@ -43,7 +43,7 @@ function updateSummary(u) {
   return [v, st].filter(Boolean).join(' · ');
 }
 function output(ctx, items) {
-  const head = subhead(ctx, items, t('SYS / OUTPUTS / OUTPUT MODE'));          // built first: BACK is the first item of the ring
+  const head = subhead(ctx, items, [t('OUTPUTS'), t('OUTPUT MODE')]);          // built first: BACK is the first item of the ring
   const s = store.state, mapRow = (a, b) => h('div', { class: 'row' }, h('span', {}, a), h('span', { class: 'd', style: 'padding-right:16px' }, b));
   const mode = store.schemaFor('output.mode')
     ? segmented('output.mode', items)
@@ -64,12 +64,12 @@ function oneCol(ctx, items, title, groups, note) {
 }
 function audio(ctx, items) {
   const keys = store.keys(/^(audio|vu)\./), fmt = keys.filter(k => /sample_rate|resampler|dither|bits|limiter/.test(k));
-  return oneCol(ctx, items, t('SYS / AUDIO SETTINGS'), [[t('FORMAT & LIMITS'), fmt], [t('LEVELS & METERS'), keys.filter(k => !fmt.includes(k))]], t('SETTINGS WITH > OPEN A PAGE: CHOOSE, THEN APPLY · APPLYING CAUSES A BRIEF DROPOUT'));
+  return oneCol(ctx, items, t('AUDIO SETTINGS'), [[t('FORMAT & LIMITS'), fmt], [t('LEVELS & METERS'), keys.filter(k => !fmt.includes(k))]], t('SETTINGS WITH > OPEN A PAGE: CHOOSE, THEN APPLY · APPLYING CAUSES A BRIEF DROPOUT'));
 }
 function display(ctx, items) {
   const dk = DISPLAY_KEYS.filter(k => store.schemaFor(k) && store.schemaFor(k).ui !== false);
   const idle = [...store.keys(/^(display|standby)\./)].filter(k => !DISPLAY_KEYS.includes(k));
-  return oneCol(ctx, items, t('SYS / DISPLAY & IDLE'), [[t('DISPLAY'), dk], [t('IDLE & STANDBY'), idle]], t('CHANGES APPLY LIVE · ANY TOUCH OR ENCODER TURN WAKES THE SCREEN'));
+  return oneCol(ctx, items, t('DISPLAY & IDLE'), [[t('DISPLAY'), dk], [t('IDLE & STANDBY'), idle]], t('CHANGES APPLY LIVE · ANY TOUCH OR ENCODER TURN WAKES THE SCREEN'));
 }
 const isOut = sub => sub === 'outputs' || (sub || '').startsWith('out:') || (sub || '').startsWith('dev:');
 export function createSys(ctx, route) {

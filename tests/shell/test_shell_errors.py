@@ -111,7 +111,7 @@ def test_queue_banner_when_the_account_needs_attention(browser, server):
 def test_src_spotify_settings_show_account_and_engine(page):
     go_tab(page, "src")
     page.click(".srow:has-text('SPOTIFY') .edit")
-    assert "SRC / SPOTIFY SETTINGS" in page.inner_text(".subhead")
+    assert "SRC > SPOTIFY > SETTINGS" in page.inner_text(".subhead")
     page.wait_for_selector("[data-row=engine]")
     eng = page.locator("[data-row=engine]").inner_text()
     assert eng.startswith("SPOTIFY ENGINE") and "0.9.0 (20261101)" in eng and "63 DAYS LEFT" in eng

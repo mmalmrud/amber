@@ -100,7 +100,7 @@ def test_playlists_are_a_grid_of_four_with_an_add_tile_first(page):
     assert all(b[2] >= 200 and b[3] >= 200 for b in boxes)                                       # finger-sized
     assert page.locator(".tile canvas.cv").count() == 7
     assert page.locator(".sbar").is_visible()                                                    # two rows overflow: the scroll bar shows
-    assert page.inner_text(".crumb") == "SPOTIFY › PLAYLISTS"
+    assert page.inner_text(".crumb") == "SRC > SPOTIFY > PLAYLISTS"
     long = page.locator(".tile", has_text="A Playlist With").locator(".tn")
     assert long.evaluate("e => e.getBoundingClientRect().height") <= 54 and long.evaluate("e => e.scrollHeight > e.clientHeight")   # two lines, then cut
     shot(page, "1-tiles")
@@ -111,7 +111,7 @@ def test_tap_opens_the_playlist_and_back_returns_to_the_grid(page):
     open_tiles(page)
     page.locator(".tile", has_text="Chill").click()
     page.wait_for_selector(".bdetail")
-    assert page.inner_text(".crumb") == "SPOTIFY › PLAYLISTS › Chill"
+    assert page.inner_text(".crumb") == "SRC > SPOTIFY > PLAYLISTS > Chill"
     page.click(".bk")
     page.wait_for_selector(".tile")
     assert len(names(page)) == 7
@@ -141,7 +141,7 @@ def test_push_on_the_add_tile_opens_the_picker(page):
     press(page, "ArrowDown")
     press(page, "Enter")
     page.wait_for_selector(".brow.pick")
-    assert page.inner_text(".crumb") == "SPOTIFY › PLAYLISTS › ADD PLAYLISTS"
+    assert page.inner_text(".crumb") == "SRC > SPOTIFY > PLAYLISTS > ADD PLAYLISTS"
 
 
 def test_reverse_flips_the_tiles(page):

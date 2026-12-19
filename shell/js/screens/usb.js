@@ -34,14 +34,14 @@ export function usbList(ctx, items) {
     items.push({ el: row, kind: 'press', activate: pick });
     return h('div', { class: 'srow' + (on ? ' on' : '') }, row);
   });
-  return h('div', { class: 'scroll' }, subhead(ctx, items, t('SRC / USB')),
+  return h('div', { class: 'scroll' }, subhead(ctx, items, t('USB')),
     h('div', { class: 'src stack' }, ...(rows.length ? rows : [h('div', { class: 'note', 'data-row': 'none' }, t(NO_INPUTS))]),
       store.state?.usb?.error ? h('div', { class: 'errline' }, tr(store.state.usb.error)) : null));
 }
 
 // SRC / USB SETTINGS (SETTINGS button): trim and auto-switch of every input, then the shared threshold and hold time
-export function usbSettings(ctx, items, title = 'SRC / USB SETTINGS') {
-  title = title === 'SRC / USB SETTINGS' ? t('SRC / USB SETTINGS') : title;
+export function usbSettings(ctx, items) {
+  const title = [t('USB'), t('SETTINGS')];
   const set = (id, patch) => ctx.cmd('usb.set_input', { device: id, ...patch }).catch(e => fail(ctx, e));
   const blocks = [];
   usbInputs(store.state).forEach(i => {

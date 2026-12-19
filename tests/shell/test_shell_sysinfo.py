@@ -73,7 +73,7 @@ def polls(pg):
 
 def test_page_shows_cpu_ram_storage_uptime_version(opened):
     pg = opened()
-    assert pg.inner_text(".subhead .title") == "SYS / SYSTEM INFO"
+    assert pg.inner_text(".subhead .title") == "SYS > SYSTEM INFO"
     cpu = pg.inner_text("[data-m=cpu]")
     assert "CPU" in cpu and " %" in cpu and "51 °C" in cpu
     assert "1." in pg.inner_text("[data-m=ram] .mv") and "/ 7.9 GB" in pg.inner_text("[data-m=ram] .mv")
@@ -158,7 +158,7 @@ def test_knob_reaches_back_reboot_and_power_down_and_focus_survives_polling(open
 def test_no_overflow_and_buttons_visible(opened, lang):
     pg = opened("mock=1&stats=data", lang=lang)
     if lang:
-        assert pg.inner_text(".subhead .title") == "SYSTEM / ENHET" and "MINNE" in pg.inner_text(".syspage") and "DRIFTTID" in pg.inner_text(".syspage")
+        assert pg.inner_text(".subhead .title") == "SYSTEM > ENHET" and "MINNE" in pg.inner_text(".syspage") and "DRIFTTID" in pg.inner_text(".syspage")
     view = pg.locator("#view").bounding_box()
     for sel in ("[data-act=reboot]", "[data-act=poweroff]", "[data-m=st-data]", ".subhead .bk"):
         b = pg.locator(sel).bounding_box()

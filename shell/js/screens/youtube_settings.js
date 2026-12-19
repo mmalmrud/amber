@@ -9,10 +9,10 @@ const seg = (items, key, label, labelOf) => {
   const el = segmented(key, items, labelOf);
   return el ? h('div', { class: 'row tall pad', 'data-row': key }, h('span', {}, label), el) : null;
 };
-export function youtubeSettings(ctx, items, title = 'SRC / YOUTUBE SETTINGS') {
+export function youtubeSettings(ctx, items) {
   const yt = store.state?.youtube || {};
   const status = h('div', { class: 'row tall pad', 'data-row': 'status' }, h('span', {}, t('STATUS')), h('span', { class: yt.available === false ? '' : 'd' }, yt.available === false ? t('YT-DLP OR MPV MISSING') : t('READY')));
-  return h('div', { class: 'scroll' }, subhead(ctx, items, title === 'SRC / YOUTUBE SETTINGS' ? t('SRC / YOUTUBE SETTINGS') : title),
+  return h('div', { class: 'scroll' }, subhead(ctx, items, [t('YOUTUBE'), t('SETTINGS')]),
     h('div', { class: 'stack' }, status,
       seg(items, 'youtube.default_mode', t('DEFAULT MODE'), x => t(String(x).toUpperCase())),
       seg(items, 'youtube.max_height', t('MAX RESOLUTION'), x => x + 'P'),

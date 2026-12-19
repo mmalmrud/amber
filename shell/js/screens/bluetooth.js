@@ -50,7 +50,7 @@ export function createBluetooth(ctx) {
     statusEl = h('div', { class: 'btstatus' });
     const toSettings = () => ctx.go('src', 'bluetooth');
     const setBtn = h('button', { class: 'btn big btsettings', onclick: toSettings }, t('SETTINGS'));
-    const head = subhead(ctx, items, t('SOURCE › BLUETOOTH'), () => api.back(), setBtn, pairBtn);
+    const head = subhead(ctx, items, t('BLUETOOTH'), () => api.back(), setBtn, pairBtn);
     items.push({ el: setBtn, kind: 'press', activate: toSettings }, { el: pairBtn, kind: 'press', activate: togglePair });
 
     const rows = b.devices.map(d => {
@@ -108,8 +108,8 @@ export function createBluetooth(ctx) {
 }
 
 // ---- BLUETOOTH settings (SRC > BLUETOOTH > SETTINGS; pairing itself is SRC > BLUETOOTH). The device name is a text row (tap: edit sheet with the on-screen keyboard).
-export function bluetoothSettings(ctx, items, title = 'SRC / BLUETOOTH SETTINGS') {
-  title = title === 'SRC / BLUETOOTH SETTINGS' ? t('SRC / BLUETOOTH SETTINGS') : title;
+export function bluetoothSettings(ctx, items) {
+  const title = [t('BLUETOOTH'), t('SETTINGS')];
   const rows = ['bluetooth.enabled', 'bluetooth.pair_window_s', 'bluetooth.auto_source', 'bluetooth.absolute_volume'].map(k => settingRow(k, items)).filter(Boolean);
   const name = settingRow('bluetooth.device_name', items);
   const st = h('div', { class: 'row tall pad', 'data-row': 'status' }, h('span', {}, t('STATUS')), h('span', { class: 'd' }, btStatus(store.state)));

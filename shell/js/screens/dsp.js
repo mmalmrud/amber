@@ -7,15 +7,8 @@ import { t, tr, errText, N_ } from '../i18n.js';
 import { SV } from '../lang_sv.js';
 
 const hz = f => (f >= 1000 ? +(f / 1000).toFixed(1) + 'K' : String(f));
-// The one sub-screen header (browse, queue, Bluetooth and every SRC / SYS / DSP settings screen): a 76 px bar with the 124 x 64 BACK
-// button at the left edge and the crumb after it; `right` are further header elements (buttons) placed after the crumb.
-// Pass a throw-away array as `items` when the screen registers its focus items itself (browse, queue).
-export function subhead(ctx, items, title, back, ...right) {
-  const go = back || ctx.back;
-  const btn = h('button', { class: 'btn big bk', onclick: go }, t('< BACK'));
-  items.push({ el: btn, kind: 'press', activate: go });
-  return h('div', { class: 'bhead subhead' }, btn, h('span', { class: 'crumb title' }, title), ...right.filter(Boolean));
-}
+import { subhead } from './subhead.js';
+export { subhead };                 // the one sub-screen header lives in subhead.js (re-exported: the screens import it from here)
 
 // Five parametric bands: dsp.bands = [{freq, gain_db, q}, ...]; the slider edits gain_db only.
 function eqBands(items, ui) {
@@ -113,7 +106,7 @@ function crossoverView(ctx, items) {
   const mgmt = keys.filter(k => /management|mains/.test(k)), rest = keys.filter(k => !mgmt.includes(k));
   const label = x => t(String(x).replace(/highpassed/i, 'high-passed').replace(/_/g, ' ').toUpperCase());
   const m = store.state.output.mode;
-  return h('div', { class: 'dspsub' }, subhead(ctx, items, 'DSP / ' + tr(store.state.output.label)),
+  return h('div', { class: 'dspsub' }, subhead(ctx, items, tr(store.state.output.label)),
     h('div', { class: 'cols' },
       h('div', {}, h('div', { class: 'lab' }, t('SUB')), h('div', { class: 'stack' }, rest.map(k => settingRow(k, items)))),
       mgmt.length ? h('div', {}, h('div', { class: 'lab' }, t('BASS MANAGEMENT')), h('div', { class: 'stack' }, mgmt.map(k => segmented(k, items, label)))) : null),
@@ -136,7 +129,7 @@ function headphonesView(ctx, items) {
     else out.push(settingRow(k, items));
   });
   out.push(h('div', { class: 'note' }, t('SPEAKER OUTPUTS ARE MUTED WHILE HEADPHONES ARE PLUGGED IN')));
-  return h('div', { class: 'dspsub hpsub' }, subhead(ctx, items, 'DSP / ' + t('HEADPHONES')), h('div', { class: 'scroll' }, h('div', { class: 'stack', style: 'gap:8px' }, out)));
+  return h('div', { class: 'dspsub hpsub' }, subhead(ctx, items, t('HEADPHONES')), h('div', { class: 'scroll' }, h('div', { class: 'stack', style: 'gap:8px' }, out)));
 }
 
 export function createDsp(ctx, route, ui) {

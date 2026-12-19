@@ -33,9 +33,9 @@ function spotifyEngineRows(s) {
   line('link', t('CONNECTION'), t(link), link !== 'CONNECTED');
   return rows;
 }
-export function spotifySettings(ctx, items, title = 'SRC / SPOTIFY SETTINGS') {
+export function spotifySettings(ctx, items) {
   const s = store.state;
-  return h('div', { class: 'scroll' }, subhead(ctx, items, title === 'SRC / SPOTIFY SETTINGS' ? t('SRC / SPOTIFY SETTINGS') : title),
+  return h('div', { class: 'scroll' }, subhead(ctx, items, [t('SPOTIFY'), t('SETTINGS')]),
     h('div', { class: 'stack' }, spotifyAccountRow(ctx, items), ...spotifyEngineRows(s),
       h('div', { class: 'note' }, t('THE ACCOUNT ONLY FEEDS BROWSING · PLAYBACK RUNS THROUGH THE ENGINE (SOLOIST, UPDATED WEEKLY, BUILDS EXPIRE AFTER 90 DAYS)'))));
 }

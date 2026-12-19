@@ -5,9 +5,11 @@ import { store } from '../store.js';
 import { h, fmtValue, labelFor, clamp } from '../dom.js';
 import { subhead } from './dsp.js';
 import { textProblem } from '../controls.js';
-import { t, tr } from '../i18n.js';
+import { t, tr, N_ } from '../i18n.js';
 
 let ctx = null;
+// the SYS page an apply page was opened from: its crumb (SYS > UPDATE > OS), the same words as the SYS menu rows
+const PARENT = { audio: N_('AUDIO SETTINGS'), display: N_('DISPLAY & IDLE'), update: N_('UPDATE'), outputs: N_('OUTPUTS'), network: N_('NETWORK'), room: N_('ROOM CORRECTION'), system: N_('SYSTEM INFO') };
 let cur = null;                                   // { key, draft, origin: {tab, sub}, busy, installing, sawApplying, err }
 let unsub = null;
 
@@ -67,9 +69,9 @@ export function createApply(c) {
     build(items) {
       unsub?.(); unsub = store.sub(k => { if (k === 'state') onState(); });
       const sub = ctx.route.sub, key = applyKey(sub), sc = store.schemaFor(key);
-      if (!sc || !needsApply(key)) return h('div', {}, subhead(ctx, items, t('SYS')));
+      if (!sc || !needsApply(key)) return h('div', {}, subhead(ctx, items, []));
       if (!cur || cur.key !== key) cur = { key, draft: store.get(key), origin: { tab: 'sys', sub: null }, busy: false, installing: false, sawApplying: false, err: null };
-      const head = subhead(ctx, items, t('SYS') + ' / ' + labelFor(key, sc), ret);
+      const head = subhead(ctx, items, [...(PARENT[cur.origin.sub] ? [t(PARENT[cur.origin.sub])] : []), labelFor(key, sc)], ret);
       const run = runningOf(key), list = choices(key, sc);
       const nameOf = v => fmtValue(sc, v), dr = () => cur.draft;
       let body, paint;

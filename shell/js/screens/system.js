@@ -59,7 +59,7 @@ export function createSystem(ctx, route) {
       items.push({ el: b1, kind: 'press', activate: cancel }, { el: b2, kind: 'press', activate: ok });
       return h('div', { class: 'confirm' }, h('div', { class: 'box' }, h('div', {}, t('POWER DOWN?')), h('div', { class: 'd', style: 'font-size:var(--fs-m)' }, t('AUDIO STOPS AND THE STREAMER SHUTS DOWN')), h('div', { class: 'seg' }, b1, b2)));
     }
-    const head = subhead(ctx, items, t('SYS / SYSTEM INFO'));          // built first: BACK leads the encoder ring
+    const head = subhead(ctx, items, t('SYSTEM INFO'));          // built first: BACK leads the encoder ring
     const off = () => ctx.go('sys', 'poweroff'), rst = () => ctx.go('sys', 'system:restart'), reb = () => ctx.go('sys', 'system:reboot');
     const bOff = h('button', { class: 'btn big', 'data-act': 'poweroff', onclick: off }, t('POWER DOWN'));
     const bReb = h('button', { class: 'btn big', 'data-act': 'reboot', onclick: reb }, t('REBOOT'));
