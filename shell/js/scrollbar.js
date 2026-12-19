@@ -62,7 +62,7 @@ export function attachBar(el) {
   const end = () => { if (!drag) return; drag = null; bar.classList.remove('drag'); };
   bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
   el.addEventListener('scroll', sync, { passive: true });
-  ro.observe(el); mo.observe(el, { childList: true });
+  ro.observe(el); mo.observe(el, { childList: true, subtree: true });
   sync();
   requestAnimationFrame(sync);                         // first layout: sizes are known only after the view is attached
 }
