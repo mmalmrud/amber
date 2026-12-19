@@ -114,7 +114,7 @@ export function bluetoothSettings(ctx, items, title = 'SRC / BLUETOOTH SETTINGS'
   const name = settingRow('bluetooth.device_name', items);
   const st = h('div', { class: 'row tall pad', 'data-row': 'status' }, h('span', {}, t('STATUS')), h('span', { class: 'd' }, btStatus(store.state)));
   const toPair = () => ctx.go('bt');
-  const pb = h('button', { class: 'btn big btpair', onclick: toPair }, t('PAIR'));
+  const pb = h('button', { class: 'btn big btpair btsetpair', onclick: toPair }, t('PAIR'));
   items.push({ el: pb, kind: 'press', activate: toPair });
   return h('div', { class: 'scroll' }, subhead(ctx, items, title, null, pb),
     h('div', { class: 'stack' }, st, name, ...rows,

@@ -227,7 +227,8 @@
 /* BLUETOOTH screen (SRC > BLUETOOTH): header 76 px, status line, 72 px device rows with a 64 px FORGET button */
 .bhead .btpair{width:200px;min-width:200px;padding:0}
 /* impl-bt */
-.bhead .btsettings{width:220px;min-width:220px;padding:0}
+.bhead .btsettings{width:240px;min-width:240px;padding:0 8px;white-space:nowrap}
+.bhead .btsetpair{margin-right:16px}      /* clear of the scroll strip on the settings screen */
 .btstatus{height:56px;line-height:56px;padding:0 16px;font-size:var(--fs-l);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:2px solid var(--b)}
 .btrow{display:flex;gap:24px;align-items:center;height:80px;padding:8px 12px;border-bottom:1px solid var(--b)}
 .btmain{flex:1;min-width:0;height:64px;display:flex;align-items:center;gap:14px;padding:0 16px;font-size:var(--fs-l);text-align:left}

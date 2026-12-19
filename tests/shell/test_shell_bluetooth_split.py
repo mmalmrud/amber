@@ -104,3 +104,17 @@ def test_encoder_reaches_both_buttons_and_forget(lp):
     lp.evaluate("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))")
     lp.wait_for_selector("[data-key='bluetooth.enabled']")
     assert lp.errors == []
+
+
+def test_settings_button_fits_the_longer_swedish_label_and_scrollbar_clears_pair(lp):
+    to_bt(lp)
+    lp.evaluate("document.querySelector('.btsettings').textContent = 'INSTÄLLNINGAR'")      # the sv pair's pending rename of SETTINGS
+    b = lp.locator(".btsettings")
+    assert b.evaluate("e => e.scrollWidth <= e.clientWidth")
+    assert b.bounding_box()["x"] > lp.locator(".bk").bounding_box()["x"] + 124
+    lp.click(".btsettings")
+    lp.wait_for_selector("[data-key='bluetooth.enabled']")
+    lp.wait_for_timeout(300)
+    pair = lp.locator(".btsetpair").bounding_box()
+    strip = lp.evaluate("(() => { const e = document.querySelector('.sbar, .sbtrack'); return e ? e.getBoundingClientRect().left : 960; })()")
+    assert pair["x"] + pair["width"] <= strip
