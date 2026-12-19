@@ -112,7 +112,7 @@ export function bluetoothSettings(ctx, items, title = 'SRC / BLUETOOTH SETTINGS'
   const rows = ['bluetooth.enabled', 'bluetooth.pair_window_s', 'bluetooth.auto_source', 'bluetooth.absolute_volume'].map(k => settingRow(k, items)).filter(Boolean);
   const name = settingRow('bluetooth.device_name', items);
   const st = h('div', { class: 'row tall pad', 'data-row': 'status' }, h('span', {}, t('STATUS')), h('span', { class: 'd' }, btStatus(store.state)));
-  return h('div', {}, subhead(ctx, items, title),
+  return h('div', { class: 'scroll' }, subhead(ctx, items, title),
     h('div', { class: 'stack' }, st, name, ...rows,
       h('div', { class: 'note' }, t('ON/OFF NEEDS A BACKEND RESTART · AUTO SOURCE: A PHONE THAT STARTS PLAYING TAKES OVER (LAST STARTED WINS) · PAIR IN SRC > BLUETOOTH'))));
 }
