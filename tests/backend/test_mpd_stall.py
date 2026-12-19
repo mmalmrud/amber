@@ -51,11 +51,10 @@ class FakeClient:
 def svc(monkeypatch):
     FakeClient.made = []
     monkeypatch.setattr(M, "CALL_TIMEOUT_S", 0.3)
-    monkeypatch.setattr(M, "POLL_TIMEOUT_S", 0.05)
-    monkeypatch.setattr(M, "SEEK_TIMEOUT_S", 0.2)
-    s = M.MpdService()
-    s.client_factory = FakeClient
-    return s
+    monkeypatch.setattr(M, "POLL_TIMEOUT_S", 0.05, raising=False)       # new names: absent on main, where the poll's 3 s is hard-coded
+    monkeypatch.setattr(M, "SEEK_TIMEOUT_S", 0.2, raising=False)
+    monkeypatch.setattr(M, "_MPDClient", FakeClient)                    # works on both trees
+    return M.MpdService()
 
 
 async def test_concurrent_connects_make_one_connection(svc):
@@ -67,7 +66,9 @@ async def test_concurrent_connects_make_one_connection(svc):
 
 async def test_poll_behind_slow_command_does_not_kill_it(svc):
     """A seek holds the MPD line; the 1 Hz poll queued behind it used to time out and drop the connection under it, taking every
-    browse call on the same connection down with it. The poll now waits and reports the last state; the seek ends on its own timeout."""
+    browse call on the same connection down with it. The poll now waits and reports the last state; the seek ends on its own timeout.
+    Known limit: a browse call queued behind the seek still waits for it (up to SEEK_TIMEOUT_S = 8 s) and goes down with the
+    connection when the seek times out; browsing then recovers by itself on a new connection."""
     assert await svc.poll() is not None
     seek = asyncio.ensure_future(svc.seek(10))
     await asyncio.sleep(0.02)
