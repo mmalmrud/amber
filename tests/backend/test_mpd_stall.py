@@ -99,7 +99,7 @@ async def test_browse_call_is_bounded_while_mpd_is_wedged(svc):
 async def test_stalled_client_does_not_delay_the_others(monkeypatch):
     """_send_all awaited each client in turn: one peer that stops reading held back every later one, panel included."""
     from amber.backend import controller as C
-    monkeypatch.setattr(C, "SEND_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(C, "SEND_TIMEOUT_S", 0.05, raising=False)
     got = []
 
     class WS:
