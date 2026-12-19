@@ -104,6 +104,8 @@ def test_ux2_30_apply_menu_no_repeats_one_marker_focus_on_value(browser, server,
         run = pg.locator("[data-role=running]")
         assert run.evaluate("e => !e.classList.contains('row') && getComputedStyle(e).pointerEvents === 'none'")
         assert pg.evaluate("import('/js/focus.js').then(m => m.focus.index())") == 1          # the choices, not BACK / RETURN
+        pg.evaluate("import('/js/focus.js').then(m => m.focus.show())")
+        assert pg.evaluate("document.querySelector('.applymenu .focus')?.dataset.role") == "choices"       # the frame is on the choices, not RETURN / APPLY
         shot(pg, "apply", lang)
         assert not pg.errors
     finally:
