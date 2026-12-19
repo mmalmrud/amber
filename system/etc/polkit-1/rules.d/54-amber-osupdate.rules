@@ -1,0 +1,11 @@
+// Let the backend (a system service running as the login user) start the OS update jobs check and install
+// (amber-osupdate@check.service, amber-osupdate@install.service). Nothing else: not the nightly `security` instance (the timer
+// starts that), not stop, not any other unit.
+polkit.addRule(function(action, subject) {
+    if (subject.user == "{{AMBER_USER}}" &&
+        action.id == "org.freedesktop.systemd1.manage-units" &&
+        (action.lookup("unit") == "amber-osupdate@check.service" || action.lookup("unit") == "amber-osupdate@install.service") &&
+        action.lookup("verb") == "start") {
+        return polkit.Result.YES;
+    }
+});

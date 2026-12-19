@@ -287,7 +287,8 @@ export function createMock(store) {
       devices: [{ addr: 'AA:BB:CC:00:11:22', name: 'Mock Phone', paired: true, connected: false, trusted: true }, { addr: 'AA:BB:CC:33:44:55', name: 'Kitchen Tablet With A Rather Long Name', paired: true, connected: false, trusted: true }] },
     nas: { servers: [], scanning: false, discovering: false, discovered: [] }, youtube: { available: true, running: false, video: false, video_hidden: false },
     usb: { available: false, state: 'idle', error: null, device: null, name: null, level_db: null, inputs: [] },
-    update: { status: 'idle', current: 'a44826f', current_date: '2026-12-09', available: null, behind: 0, last_checked: null, error: null, changelog: [] },
+    update: { status: 'idle', current: 'a44826f', current_date: '2026-12-09', available: null, behind: 0, last_checked: null, error: null, changelog: [],
+      os: { status: 'idle', checked_at: null, security: 0, other: 0, held: [], held_n: 0, total: 0, reboot_required: new URLSearchParams(location.search).get('os') === 'reboot', error: null, last_install: null } },
     // ?net=off: no NetworkManager, ?net=eth: Ethernet only, ?net=none: nothing connected
     network: null,
     roomcorr: null,
@@ -752,6 +753,28 @@ export function createMock(store) {
       if (st.update.status !== 'available') throw new Error('no update available: run CHECK FOR UPDATES first');
       dev.updateCalls.push('apply'); st.update.status = 'applying'; push();
       if (new URLSearchParams(location.search).get('update') === 'fail') setTimeout(() => { st.update.status = 'failed'; st.update.error = 'the update failed (exit-code, exit 1); see: journalctl -u amber-update.service'; push(); }, 600);
+    },
+    // OS updates (apt). ?os=waiting: the next OS check finds 3 security, 4 other and 2 held-back packages; ?os=offline: it fails; ?os=playing: refused
+    // (playback); ?os=reboot: starts with a reboot needed; ?os=ifail: the install fails. window.amberMock.dev.updateCalls gets 'os_check' / 'os_install'.
+    'update.os_check': async () => {
+      const q = new URLSearchParams(location.search).get('os'), o = st.update.os;
+      dev.updateCalls.push('os_check');
+      if (q === 'playing') throw new Error('PLAYBACK IS RUNNING: CHECK WHEN IT HAS STOPPED');
+      o.status = 'checking'; o.error = null; push();
+      await new Promise(r => setTimeout(r, 300));
+      if (q === 'offline') { o.status = 'failed'; o.error = 'Temporary failure resolving deb.debian.org'; }
+      else Object.assign(o, q === 'waiting' ? { security: 3, other: 4, held: ['linux-image-rpi-2712', 'pipewire'], held_n: 2, total: 9 } : {}, { status: 'idle', checked_at: nowS(), error: null });
+      push(); return { ...o };
+    },
+    'update.os_install': () => {
+      const o = st.update.os;
+      if (!o.total) throw new Error('no OS updates waiting: run CHECK FOR UPDATES first');
+      dev.updateCalls.push('os_install'); o.status = 'applying'; o.error = null; push();
+      setTimeout(() => {
+        if (new URLSearchParams(location.search).get('os') === 'ifail') { o.status = 'failed'; o.error = 'dpkg was interrupted'; o.last_install = { at: nowS(), ok: false, n: 0, auto: false, error: 'dpkg was interrupted' }; }
+        else { o.last_install = { at: nowS(), ok: true, n: o.total, auto: false, error: null }; Object.assign(o, { status: 'idle', security: 0, other: 0, held: [], held_n: 0, total: 0, reboot_required: o.held_n > 0 }); }
+        push();
+      }, 600);
     },
     // update.install: the installer on the current checkout (APPLY for the sample rate). ?update=fail: it fails after 600 ms. dev.updateCalls gets 'install'.
     'update.install': () => {

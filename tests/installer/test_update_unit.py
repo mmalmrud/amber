@@ -24,7 +24,7 @@ def test_update_unit_and_polkit_rule_installed_from_templates(env, capsys):
 
 def test_update_unit_never_enabled_never_restarted_and_rerun_is_idempotent(env, capsys):
     run(env.make(), capsys)
-    assert not [u for u in env.runner.enabled if "update" in u]
+    assert not [u for u in env.runner.enabled if "update" in u and "osupdate" not in u]
     assert not [c for c in env.runner.log if c[0] == "systemctl" and any("amber-update" in x for x in c) and "restart" in c]
     mark = len(env.runner.log)
     rc, out = run(env.make(), capsys)
