@@ -1,4 +1,4 @@
-"""No-cover placeholder is the Amber logo (five letter tiles, double rules, dots), drawn through the amber mapping; real covers and the
+"""No-cover placeholder is the Amber logo (five letter tiles, double rules), drawn through the amber mapping; real covers and the
 Bluetooth phone placeholder are unaffected."""
 import pytest
 
@@ -19,8 +19,8 @@ def test_placeholder_is_the_logo_at_both_sizes(page):
         # the band across the tiles is bright where the plain vinyl placeholder was a smooth gradient; and the corners stay black
         corner = page.evaluate(PIX, [g, 2, 2])
         assert corner[1:] == [0, 0, 0]
-        dot = page.evaluate(PIX, [g, int(18 * k), int(32 * k)])               # first indicator dot, lit
-        assert dot[1] > 150
+        dot = page.evaluate(PIX, [g, int(18 * k), int(32 * k)])               # where the indicator dots used to be: black
+        assert dot[1:] == [0, 0, 0]
 
 
 def test_placeholder_row_of_tiles_and_rules(page):

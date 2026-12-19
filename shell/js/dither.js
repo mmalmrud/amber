@@ -35,7 +35,7 @@ function phonePlaceholder() {                 // Bluetooth source: AVRCP carries
 }
 
 // No-cover placeholder: the Amber logo (DEC style: AMBER in five square tiles, alternately filled and outlined, double rules above
-// and below, indicator-dot clusters). Drawn in greyscale on a 276 px canvas (the NOW size), flat and high contrast, so level() maps it
+// and below, no other marks). Drawn in greyscale on a 276 px canvas (the NOW size), flat and high contrast, so level() maps it
 // onto the theme's amber ramp and the dither leaves it crisp. Grey values are chosen to land on dither levels: 0 / 92 / 144 / 255 (exact dither levels 1, 2).
 const LOGO_LETTERS = ['M0 6V2L2 0L4 2V6M0 3.8H4', 'M0 6V0L2 3L4 0V6', 'M0 6V0H3L4 1V2L3 3H0M3 3L4 4V5L3 6H0', 'M4 0H0V6H4M0 3H3', 'M0 6V0H3L4 1V2L3 3H0M2 3L4 6'];
 const grey = v => `rgb(${v},${v},${v})`;
@@ -51,10 +51,6 @@ function logoPlaceholder() {
   });
   g.fillStyle = grey(144); g.fillRect(16, 99, 244, 2); g.fillRect(16, 175, 244, 2);
   g.fillStyle = grey(144); g.fillRect(16, 104, 244, 3); g.fillRect(16, 169, 244, 3);
-  [[1, 0], [1, 0], [0, 0], [0, 0]].forEach(([on], i) => {            // indicator dots: two lit, two dim (top), mirrored below
-    g.fillStyle = on ? '#fff' : grey(92); g.fillRect(16 + i * 8, 30, 5, 5);
-    g.fillStyle = on ? grey(92) : '#fff'; g.fillRect(16 + i * 8, 241, 5, 5);
-  });
   return c;
 }
 
