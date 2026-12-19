@@ -92,3 +92,14 @@ def test_swedish(page):
     assert "SAMMA KOD" in text
     shot(page, "after-sv")
     assert page.errors == []
+
+
+def test_late_tap_after_backend_dropped_it_shows_no_note(page):
+    page.evaluate(PROMPT)
+    page.wait_for_selector(".btconfirm")
+    page.evaluate("window.amberMock.state.bluetooth.confirm = null")   # the backend dropped it, the panel has not seen the push yet
+    page.click(".btconfirm [data-act=confirm]")
+    page.wait_for_timeout(400)
+    assert page.query_selector(".btconfirm") is None
+    assert page.evaluate("document.getElementById('note').hidden")
+    assert page.errors == []

@@ -19,7 +19,7 @@ function close() {
 
 function open(c, ctx) {
   close(); actx = ctx;
-  const answer = accept => { ctx.cmd('bt.pair_confirm', { accept }).catch(e => { if (ctx.fail) ctx.fail(e); }); close(); };
+  const answer = accept => { ctx.cmd('bt.pair_confirm', { accept }).catch(() => {}); close(); };       // a late tap (timed out / phone cancelled): the prompt is gone already, nothing to say (no toast)
   const no = h('button', { class: 'btn big', 'data-act': 'reject', onclick: () => answer(false) }, t('REJECT'));
   const ok = h('button', { class: 'btn big on', 'data-act': 'confirm', onclick: () => answer(true) }, t('CONFIRM'));
   countEl = h('div', { class: 'd btcount' });
@@ -45,5 +45,4 @@ export const btConfirm = {
     if (!el || key !== c.passkey + '|' + c.addr) open(c, ctx);
   },
   relang() { if (el && last && actx) open(last, actx); },
-  open: () => !!el,
 };
