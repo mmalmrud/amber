@@ -482,7 +482,8 @@ html.short .netip .iprow{margin-top:4px}
 .src .srow.act .row{color:var(--a)}
 .rcsteps .cur{border:2px solid var(--a)}
 .rcsteps span{border:2px solid transparent;margin:-2px 0}
-.transport .mutebtn{min-width:104px;font-size:var(--fs-m)}
+.transport .mutebtn{min-width:84px;width:84px}
+.transport .mutebtn.is-on{font-size:var(--fs-s)}      /* "[X] MUTE" must fit 84 px: the row also holds SLEEP, with 16 px to spare */
 /* read-only info rows: no border, not tappable, not focusable (never in the focus ring); the value sits at the same right edge (x = 918) as a bordered row's */
 .row.ro,.row.sysinfo{border:0;padding:0 18px 0 26px;pointer-events:none;color:var(--a)}
 .row.ro .d,.row.sysinfo .d{padding-right:0!important}
