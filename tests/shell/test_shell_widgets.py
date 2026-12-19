@@ -186,3 +186,22 @@ def test_value_column_shares_one_right_edge(page, lang, name):
     if name != "sys-outputs":
         assert edges
     assert len(set(edges)) <= 1, edges
+
+
+OVERFLOW = """(sel) => [...document.querySelectorAll(sel)].filter(e => e.getBoundingClientRect().width && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1))
+    .map(e => e.className + ' ' + e.textContent.slice(0, 30))"""
+
+
+def test_changed_controls_and_reason_lines_do_not_overflow(page, lang):
+    go(page, lang, "dsp")
+    page.evaluate("window.amberMock.state.output.mode = 'sub_off'; window.amberMock.push();")       # both reasons visible: NOTHING TO DELETE and NO SUB IN STEREO MODE
+    page.wait_for_function("document.querySelector('[data-row=crossover]').disabled")
+    assert page.evaluate(OVERFLOW, ".dsp .why, .dsp .btn, .dsp .trim, [data-row=crossover], .dsp [data-role=status]") == []
+    page.evaluate("window.amberMock.state.output.mode = 'sub_stereo'; window.amberMock.push();")
+    page.wait_for_function("!document.querySelector('[data-row=crossover]').disabled")
+    go(page, lang, "dsp-crossover")
+    assert page.evaluate(OVERFLOW, ".dspsub .row .lbl, .dspsub .note") == []
+    go(page, lang, "playlist")
+    assert page.evaluate(OVERFLOW, ".bdetail .btn") == []                                       # [X] FAVOURITE / FAVORIT
+    go(page, lang, "sys-network")
+    assert page.evaluate(OVERFLOW, "[data-act=wifi-toggle], [data-act=details], .netrow") == []
