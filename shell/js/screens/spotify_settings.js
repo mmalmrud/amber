@@ -35,7 +35,7 @@ function spotifyEngineRows(s) {
 }
 export function spotifySettings(ctx, items, title = 'SRC / SPOTIFY SETTINGS') {
   const s = store.state;
-  return h('div', {}, subhead(ctx, items, title === 'SRC / SPOTIFY SETTINGS' ? t('SRC / SPOTIFY SETTINGS') : title),
+  return h('div', { class: 'scroll' }, subhead(ctx, items, title === 'SRC / SPOTIFY SETTINGS' ? t('SRC / SPOTIFY SETTINGS') : title),
     h('div', { class: 'stack' }, spotifyAccountRow(ctx, items), ...spotifyEngineRows(s),
       h('div', { class: 'note' }, t('THE ACCOUNT ONLY FEEDS BROWSING · PLAYBACK RUNS THROUGH THE ENGINE (SOLOIST, UPDATED WEEKLY, BUILDS EXPIRE AFTER 90 DAYS)'))));
 }

@@ -34,7 +34,7 @@ export function usbList(ctx, items) {
     items.push({ el: row, kind: 'press', activate: pick });
     return h('div', { class: 'srow' + (on ? ' on' : '') }, row);
   });
-  return h('div', {}, subhead(ctx, items, t('SRC / USB')),
+  return h('div', { class: 'scroll' }, subhead(ctx, items, t('SRC / USB')),
     h('div', { class: 'src stack' }, ...(rows.length ? rows : [h('div', { class: 'note', 'data-row': 'none' }, t(NO_INPUTS))]),
       store.state?.usb?.error ? h('div', { class: 'errline' }, tr(store.state.usb.error)) : null));
 }
@@ -59,7 +59,7 @@ export function usbSettings(ctx, items, title = 'SRC / USB SETTINGS') {
     blocks.push(h('div', { class: 'row tall pad d', 'data-row': 'name:' + i.id }, String(i.name).toUpperCase()), trim, auto);
   });
   if (!blocks.length) blocks.push(h('div', { class: 'note', 'data-row': 'none' }, t(NO_INPUTS)));
-  return h('div', {}, subhead(ctx, items, title),
+  return h('div', { class: 'scroll' }, subhead(ctx, items, title),
     h('div', { class: 'stack' }, ...blocks, settingRow('usb.auto_threshold_db', items), settingRow('usb.auto_hold_s', items),
       h('div', { class: 'note' }, t('TRIM IS A PLAYBACK GAIN (THE NOW LEVEL SHOWS IT) · SWITCH ON SIGNAL (OFF BY DEFAULT) LISTENS TO THE INPUT AND TAKES OVER WHEN THE RAW INPUT LEVEL, BEFORE TRIM, STAYS ABOVE THE THRESHOLD FOR THE HOLD TIME AND NOTHING ELSE IS PLAYING · ROOM CORRECTION AND A USB INPUT CANNOT USE ONE CARD AT THE SAME TIME'))));
 }

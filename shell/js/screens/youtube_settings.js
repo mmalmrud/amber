@@ -12,7 +12,7 @@ const seg = (items, key, label, labelOf) => {
 export function youtubeSettings(ctx, items, title = 'SRC / YOUTUBE SETTINGS') {
   const yt = store.state?.youtube || {};
   const status = h('div', { class: 'row tall pad', 'data-row': 'status' }, h('span', {}, t('STATUS')), h('span', { class: yt.available === false ? '' : 'd' }, yt.available === false ? t('YT-DLP OR MPV MISSING') : t('READY')));
-  return h('div', {}, subhead(ctx, items, title === 'SRC / YOUTUBE SETTINGS' ? t('SRC / YOUTUBE SETTINGS') : title),
+  return h('div', { class: 'scroll' }, subhead(ctx, items, title === 'SRC / YOUTUBE SETTINGS' ? t('SRC / YOUTUBE SETTINGS') : title),
     h('div', { class: 'stack' }, status,
       seg(items, 'youtube.default_mode', t('DEFAULT MODE'), x => t(String(x).toUpperCase())),
       seg(items, 'youtube.max_height', t('MAX RESOLUTION'), x => x + 'P'),
