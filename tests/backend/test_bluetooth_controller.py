@@ -77,7 +77,7 @@ async def phone_plays(c):
 
 async def test_snapshot_has_bluetooth_section(ctrl):
     b = ctrl.snapshot()["bluetooth"]
-    assert set(b) == {"available", "pairing", "devices", "connected", "playing"} and b["available"] is True
+    assert set(b) == {"available", "pairing", "confirm", "devices", "connected", "playing"} and b["available"] is True
     assert b["pairing"] == {"active": False, "until": None} and b["devices"][0]["addr"] == ADDR
     assert ctrl.snapshot()["services"]["bluetooth"] is True
 

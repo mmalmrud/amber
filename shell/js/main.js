@@ -13,6 +13,7 @@ import { createSys } from './screens/sys.js';
 import { createBrowse } from './screens/browse.js';
 import { createQueue } from './screens/queue.js';
 import { createBluetooth } from './screens/bluetooth.js';
+import { btConfirm } from './screens/btconfirm.js';
 import { attachBars } from './scrollbar.js';
 import { t, tr, onLang, errText } from './i18n.js';
 
@@ -52,7 +53,7 @@ bindControls(ctx);
 focus.setTabs({ get el() { return document.querySelector('.tab.active'); }, kind: 'edit',
   step: d => { const i = TABS.indexOf(TAB_OF[route.tab] || route.tab); go(TABS[(i + Math.sign(d) + TABS.length) % TABS.length]); } });
 // NAV never times out while a sheet / confirm page is open or a wizard asks for it (view.navSticky()).
-focus.setSticky(() => !!document.querySelector('.sheetwrap, .confirm') || !!views[route.tab]?.navSticky?.());
+focus.setSticky(() => !!document.querySelector('.sheetwrap, .confirm, .btconfirm') || !!views[route.tab]?.navSticky?.());
 const input = setupInput(ctx);
 ctx.syncInput = () => input.sync();            // screens that fill their list after load tell the input layer to (un)grab the encoder
 link.onopen = () => input.resend();
@@ -179,7 +180,7 @@ function engineWarning(s) {
 }
 
 // A language change re-renders everything that is on screen (tabs and chips from index.html are refreshed by i18n.js itself).
-onLang(() => { placeHl(); if (stMode.dataset.mode) setText(stMode, t(stMode.dataset.mode === 'nav' ? 'NAV' : 'VOL')); if (!store.state) return; header(); engineWarning(store.state); if (!stVol.hidden) setText(stVol, volText()); render(true); });
+onLang(() => { btConfirm.relang(); placeHl(); if (stMode.dataset.mode) setText(stMode, t(stMode.dataset.mode === 'nav' ? 'NAV' : 'VOL')); if (!store.state) return; header(); engineWarning(store.state); if (!stVol.hidden) setText(stVol, volText()); render(true); });
 let hp = null, started = false;
 store.sub(kind => {
   if (kind === 'settings') applySettings();
@@ -187,6 +188,7 @@ store.sub(kind => {
   header();
   const s = store.state; if (!s) return;
   if (kind === 'state') {
+    btConfirm.sync(s, ctx);                                            // a phone is pairing: the passkey prompt on top of every screen
     reloadOnNewVersion(s.version);
     engineWarning(s);
     if (hp !== null && s.output.headphones !== hp) {                  // plug/unplug: show or leave the HEADPHONES screen

@@ -122,7 +122,7 @@ async def test_start_sets_up_adapter_and_agent_and_derives_state():
     assert bus.last("Powered") is True and bus.last("Alias") == "Amber"
     assert bus.last("Discoverable") is False and bus.last("Pairable") is False   # stale window closed
     assert bus.exported == [(AGENT_PATH, svc)]
-    assert [(c[2], c[3]) for c in bus.calls] == [("RegisterAgent", (AGENT_PATH, "NoInputNoOutput")),
+    assert [(c[2], c[3]) for c in bus.calls] == [("RegisterAgent", (AGENT_PATH, "DisplayYesNo")),
                                                  ("RequestDefaultAgent", (AGENT_PATH,))]
     await stopped(svc)
 
@@ -137,7 +137,7 @@ async def test_window_closed_after_agent_registration():
 
 async def test_snapshot_shape_exact_when_idle():
     svc, bus, _ = await started()
-    assert svc.snapshot() == {"available": True, "pairing": {"active": False, "until": None},
+    assert svc.snapshot() == {"available": True, "pairing": {"active": False, "until": None}, "confirm": None,
                               "devices": [], "connected": False, "playing": False, "player": None}
     await stopped(svc)
 
@@ -339,7 +339,10 @@ async def test_agent_rejects_when_window_closed():
 async def test_agent_accepts_during_window():
     svc, bus, _ = await started()
     await svc.pair_start(60)
-    await svc.agent_request_confirmation(PHONE, 123456)
+    task = asyncio.ensure_future(svc.agent_request_confirmation(PHONE, 123456))
+    await settle()
+    assert svc.pair_confirm(True)                     # numeric comparison waits for the user (test_bluetooth_confirm.py)
+    await task
     await svc.agent_request_authorization(PHONE2)
     await stopped(svc)
 
@@ -564,7 +567,7 @@ async def test_mock_bluetooth_api():
     m = MockBluetooth(lambda: changes.append(1), {"bluetooth": {"pair_window_s": 60}}, clock=Clock())
     await m.start()
     s = m.snapshot()
-    assert set(s) == {"available", "pairing", "devices", "connected", "playing", "player"}
+    assert set(s) == {"available", "pairing", "confirm", "devices", "connected", "playing", "player"}
     assert s["player"] is None and len(s["devices"]) == 1
     assert await m.pair_start() == 1060.0 and m.snapshot()["pairing"]["active"]
     m.simulate_pair()

@@ -5,7 +5,7 @@
 import { clamp } from './dom.js';
 
 export const NAV_MS = 4000;
-let items = [], idx = 0, editing = false, visible = false, onTabs = false, tabs = null, nav = false, navT = 0;
+let items = [], idx = 0, held = null, editing = false, visible = false, onTabs = false, tabs = null, nav = false, navT = 0;
 let sticky = () => false;
 const modeSubs = new Set();
 
@@ -33,7 +33,11 @@ function setNav(on) {
   for (const f of modeSubs) f(on ? 'nav' : 'vol');
 }
 export const focus = {
-  set(list) { items = list; idx = clamp(idx, 0, Math.max(0, items.length - 1)); paint(); },
+  // A full-screen prompt (the Bluetooth passkey) takes the ring: screens re-rendering underneath do not get it until unlock().
+  lock(list) { if (!held) held = { items, idx }; items = list; idx = 0; paint(); },
+  unlock() { if (!held) return; const h = held; held = null; items = h.items; idx = clamp(h.idx, 0, Math.max(0, items.length - 1)); paint(); },
+  locked() { return !!held; },
+  set(list) { if (held) { held.items = list; return; } items = list; idx = clamp(idx, 0, Math.max(0, items.length - 1)); paint(); },
   index() { return idx; },
   setIndex(i) { idx = clamp(i, 0, Math.max(0, items.length - 1)); paint(); },
   has() { return items.length > 0; },

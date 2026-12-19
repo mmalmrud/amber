@@ -438,3 +438,7 @@ html.short .netip .iprow{margin-top:4px}
 .syspage .syspwr{margin-top:16px}
 .syspage .syspwr .btn{flex:1}
 .sheet .d{font-size:var(--fs-m);padding:2px 0 8px}
+/* impl-btpin: Bluetooth passkey prompt over the whole panel (tab bar too) */
+.btconfirm{position:absolute;inset:0;z-index:60;background:#000}
+.btconfirm .btkey{font-size:96px;line-height:1;letter-spacing:.12em;color:var(--a)}
+.btconfirm .btcount{font-size:var(--fs-m)}

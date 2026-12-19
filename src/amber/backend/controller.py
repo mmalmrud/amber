@@ -214,6 +214,7 @@ class Controller:
         self.bt_pause_check_s = BT_PAUSE_CHECK_S
         self._bt_playing = False                 # last seen snapshot["playing"] (the edge false -> true is "a phone started playing")
         self._bt_lock = asyncio.Lock()
+        self._bt_confirm_seen: Optional[str] = None  # passkey of the pairing prompt last seen (a new one wakes the screen)
         self._bt_vol_path: Any = None            # the volume transport last seen (a new one gets Amber's volume pushed)
         self._bt_vol_want: Optional[float] = None  # dB waiting to be written to the phone (debounced)
         self._bt_vol_task: Optional[asyncio.Task] = None
@@ -558,9 +559,11 @@ class Controller:
     def _bt_state(self) -> dict:
         """The `bluetooth` part of the state snapshot (the AVRCP player goes to `now`, not here)."""
         if self.bluetooth is None:
-            return {"available": False, "pairing": {"active": False, "until": None}, "devices": [], "connected": False, "playing": False}
+            return {"available": False, "pairing": {"active": False, "until": None}, "confirm": None, "devices": [], "connected": False, "playing": False}
         s = self.bluetooth.snapshot()
+        c = s.get("confirm")
         return {"available": bool(s["available"]), "pairing": {"active": bool(s["pairing"]["active"]), "until": s["pairing"]["until"]},
+                "confirm": {"addr": c["addr"], "name": c["name"], "passkey": c["passkey"], "until": c["until"]} if c else None,
                 "devices": [dict(d) for d in s["devices"]], "connected": bool(s["connected"]), "playing": bool(s["playing"])}
 
     def settings_payload(self) -> dict:
@@ -1487,6 +1490,10 @@ class Controller:
         if self.bluetooth is None:
             return
         self._bt_attach()
+        pk = (self.bluetooth.snapshot().get("confirm") or {}).get("passkey")
+        if pk and pk != self._bt_confirm_seen:
+            await self.activity()                   # a phone is pairing: wake the screen from dim / blank to show the passkey
+        self._bt_confirm_seen = pk
         vp = self.bluetooth.volume_transport() if hasattr(self.bluetooth, "volume_transport") else None
         if vp != self._bt_vol_path:
             self._bt_vol_path = vp
@@ -1547,6 +1554,13 @@ class Controller:
                 raise CommandError("BLUETOOTH NOT AVAILABLE")
             self.changed()
             return {"until": until}
+        if action == "pair_confirm":
+            if not isinstance(a.get("accept"), bool):
+                raise CommandError("accept must be true or false")
+            if not bt.pair_confirm(a["accept"]):
+                raise CommandError("NO PAIRING TO CONFIRM")        # it timed out or the phone cancelled meanwhile
+            self.changed()
+            return None
         if action == "pair_cancel":
             await bt.pair_cancel()
             self.changed()
@@ -1838,7 +1852,7 @@ class Controller:
             return await self._nas_cmd(cmd, a)
         if cmd.startswith("spotify.") and cmd != "spotify.play":
             return await self._spotify_account_cmd(cmd, a)
-        if cmd in ("bt.pair_start", "bt.pair_cancel", "bt.forget", "bt.connect", "bt.disconnect"):
+        if cmd in ("bt.pair_start", "bt.pair_cancel", "bt.pair_confirm", "bt.forget", "bt.connect", "bt.disconnect"):
             return await self._bluetooth_cmd(cmd, a)
         if cmd in ("net.scan", "net.connect", "net.forget", "net.disconnect", "net.wifi_enabled", "net.ipconfig"):
             return await self._network_cmd(cmd, a)

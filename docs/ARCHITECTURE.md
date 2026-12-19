@@ -793,7 +793,9 @@ Public API (all methods are quiet and return False/None when BlueZ is absent; no
 - `await pair_start(seconds=None)` -> `until` (or None when unavailable): default is `bluetooth.pair_window_s`.
   Sets Pairable+Discoverable, our own timer closes it; calling again restarts the window. Closes on the first
   successful pairing (the device is then set Trusted). `await pair_cancel()`. `until` property.
-  The agent (`/amber/agent`, NoInputNoOutput, default agent) rejects with `org.bluez.Error.Rejected` while the
+  The agent (`/amber/agent`, DisplayYesNo, default agent) shows the 6-digit passkey of a new pairing on the panel
+  (`snapshot()["confirm"]`, command `bt.pair_confirm {accept}`; reject, 30 s timeout, the phone cancelling or the window
+  closing refuse it) and rejects with `org.bluez.Error.Rejected` while the
   window is closed, and always rejects PIN/passkey requests; `AuthorizeService` allows the A2DP/AVRCP UUIDs for
   trusted devices or ones pairing now.
 - `devices()` (same list as in the snapshot); `await forget(addr)` (Adapter1.RemoveDevice), `await connect(addr)`,
