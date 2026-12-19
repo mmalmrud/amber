@@ -97,8 +97,8 @@ def _dig(tree: dict, key: str) -> Any:
 
 
 def restart_keys(schema: dict) -> list[str]:
-    """The settings whose apply level is `restart`."""
-    return [k for k, spec in schema["keys"].items() if spec.get("apply") == "restart"]
+    """The settings whose apply level is restart or reboot (the running value is the one this backend started with)."""
+    return [k for k, spec in schema["keys"].items() if spec.get("apply") in ("restart", "reboot")]
 
 
 def restart_values(cfg: dict, keys: list[str]) -> dict:

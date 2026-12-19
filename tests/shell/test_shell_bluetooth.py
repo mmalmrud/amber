@@ -184,29 +184,30 @@ def test_device_name_edit_cancel_and_validation(page):
     assert page.evaluate("window.amberMock.settings.values.bluetooth.device_name") == "Amber"
 
 
-def test_restart_needed_banner(page):
+def test_bluetooth_on_off_opens_the_apply_submenu_and_apply_restarts(page):
     page.click("[data-tab=src]")
     page.click(".srow:has-text('BLUETOOTH') .edit")
     page.click("[data-key='bluetooth.enabled']")
-    page.wait_for_selector(".applybar[data-need=restart]")
-    assert "RESTART NEEDED" in page.inner_text(".applybar")
-    page.click("[data-act=apply-restart]")
-    page.click("[data-act=apply-confirm]")
-    page.wait_for_selector(".applybar", state="detached")
+    page.wait_for_selector(".applymenu")
+    assert page.evaluate("window.amberMock.dev.sets.length") == 0 and page.query_selector(".applybar") is None
+    page.click("[data-role=choices] .btn:nth-child(2)")                      # OFF: still nothing written
+    assert page.evaluate("window.amberMock.dev.sets.length") == 0
+    page.click("[data-act=apply-go]")
+    page.wait_for_function("(window.amberMock.dev.sysCalls || []).length === 1")
     assert page.evaluate("window.amberMock.dev.sysCalls") == ["restart"]
+    assert page.evaluate("window.amberMock.dev.sets") == [{"key": "bluetooth.enabled", "value": False}]
+    page.evaluate("import('/js/store.js').then(m => m.store.setRestarting(false))")
 
 
-def test_restart_banner_cancel_sends_nothing(page):
+def test_bluetooth_apply_return_sends_nothing(page):
     page.click("[data-tab=src]")
     page.click(".srow:has-text('BLUETOOTH') .edit")
     page.click("[data-key='bluetooth.enabled']")
-    page.click("[data-act=apply-restart]")
-    page.wait_for_selector("[data-sheet=apply]")
-    assert (page.evaluate("window.amberMock.dev.sysCalls") or []) == []
-    page.click("[data-act=apply-cancel]")
-    page.wait_for_selector("[data-sheet=apply]", state="detached")
-    assert page.query_selector(".applybar") is not None
-    assert (page.evaluate("window.amberMock.dev.sysCalls") or []) == []
+    page.wait_for_selector(".applymenu")
+    page.click("[data-act=apply-return]")
+    page.wait_for_selector(".applymenu", state="detached")
+    assert (page.evaluate("window.amberMock.dev.sysCalls") or []) == [] and page.evaluate("window.amberMock.dev.sets.length") == 0
+    assert page.query_selector(".applybar") is None
 
 
 def test_text_pattern_is_anchored_like_the_backend(page):

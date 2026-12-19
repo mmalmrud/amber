@@ -203,21 +203,15 @@ def test_settings_edits_round_trip(page, backend):
     shot(page, "sys-display")
     page.get_by_text("BACK").click()
     page.get_by_text("AUDIO SETTINGS").click()
-    act_until(lambda: row(page, "audio.sample_rate").locator("button.arr").last.click(),
-              lambda: saved(data)["audio"]["sample_rate"] == 48000, "sample rate 48000")
-    page.wait_for_selector('.applybar[data-need="restart"]')     # a restart-level setting raises the sticky RESTART NEEDED banner
+    row(page, "audio.sample_rate").click()                      # an install-level setting opens its own sub-menu: no bar, nothing saved yet
+    page.wait_for_selector(".applymenu")
     shot(page, "sys-audio")
-    page.get_by_text("BACK").click()
-    page.get_by_text("AUDIO SETTINGS").click()
-    page.wait_for_timeout(500)
-    act_until(lambda: row(page, "audio.sample_rate").locator("button.arr").first.click(),   # back to the 44100 default for the following tests
-              lambda: "sample_rate" not in saved(data).get("audio", {}), "sample rate back to the default (override dropped)", each=4.0)
-    page.evaluate("document.querySelector('.applybar')?.remove()")   # the banner stays until RESTART NOW is pressed (by design) and would cover the lower rows of later tests
+    assert page.query_selector(".applybar") is None and "sample_rate" not in saved(data).get("audio", {})
+    page.get_by_text("RETURN").click()
 
 
 def test_output_mode_switches_dsp_config(page, backend):
     base, data = backend
-    page.evaluate("document.querySelector('.applybar')?.remove()")   # a RESTART NEEDED banner left by an earlier test must not cover the rows below
     tab(page, "sys")
     page.get_by_text("OUTPUT MODE").click()
     page.wait_for_timeout(500)

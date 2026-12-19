@@ -128,7 +128,8 @@ class Controller:
                  chain_rate: Callable[[], int | None] | None = None):
         self.camilla, self.mpd = camilla, mpd
         # the rate the audio chain is INSTALLED for (PipeWire's clock, the loopback cables): audio.sample_rate only takes effect through install.sh
-        self._chain_rate_val = (chain_rate or (lambda: None))()          # read once: only install.sh changes it, and it restarts the backend
+        self._chain_rate_fn = chain_rate or (lambda: None)
+        self._chain_rate_val = self._chain_rate_fn()          # re-read after an install (refresh_chain_rate): install.sh may not restart this backend
         self._volume_lock = asyncio.Lock()
         self.spotify_web = spotify_web or SpotifyWeb()      # Web API sign-in + browse data (not playback)
         self.spotify_web.on_change = self._spotify_account_changed
@@ -279,7 +280,7 @@ class Controller:
         if self.bluetooth is not None:
             self._tasks.append(asyncio.create_task(self._bluetooth_start()))
         if self.updates is not None:
-            self.updates.on_change = self.changed
+            self.updates.on_change = self._updates_changed
             self._tasks.append(asyncio.create_task(self.updates.run()))
         if self.network is not None:
             self.network.on_change = self.changed
@@ -447,7 +448,7 @@ class Controller:
                     "clip": {"count": self.clip_count, "last_at": self.clip_last_at},
                     "user_presets": self.user_presets(),
                     "state": "idle" if self.idle.standby and self.dsp_state == "running" else self.dsp_state},
-            "audio": {"rate_pending": self.rate_pending(), "pending": self.settings_pending()},
+            "audio": {"running": self.audio_running()},
             "display": {"power": self.idle.power},
             "sleep": {"minutes": self.sleep_minutes, "remaining_s": max(0, int(self.sleep_until - self.clock() + 0.999)) if self.sleep_minutes else 0},
             "standby": self.idle.standby,
@@ -697,15 +698,29 @@ class Controller:
         cfg["audio"]["sample_rate"] = have
         return cfg
 
-    def rate_pending(self) -> dict | None:
-        want, have = self.cfg["audio"]["sample_rate"], self._chain_rate_val
-        return {"requested": want, "running": have} if have is not None and have != want else None
+    def refresh_chain_rate(self) -> bool:
+        """Re-read the rate the chain is installed for (an install finished: the installer restarts PipeWire and CamillaDSP but not
+        always this backend). A change re-renders the CamillaDSP config for it. True when it changed."""
+        have = self._chain_rate_fn()
+        if have is None or have == self._chain_rate_val:
+            return False
+        self._chain_rate_val = have
+        self.schedule_dsp()
+        return True
 
-    def settings_pending(self) -> dict:
-        """{key: {requested, running}} for each restart-level setting whose value differs from the value this backend started with; switching
-        a value back removes it, so the shell's RESTART NEEDED note goes with it."""
-        return {k: {"requested": v, "running": self._running_vals[k]}
-                for k, v in settings.restart_values(self.cfg, self._restart_keys).items() if k in self._running_vals and v != self._running_vals[k]}
+    def _updates_changed(self) -> None:
+        """Update/install state changed: when no install is running any more, the running rate may have changed."""
+        if self.updates is not None and self.updates.state().get("status") != "applying":
+            self.refresh_chain_rate()
+        self.changed()
+
+    def audio_running(self) -> dict:
+        """{key: value} of every setting that needs an apply (restart, reboot or install level) as it is RUNNING now: what this backend
+        started with (a backend restart is what applies the restart level), the installed rate for the sample rate. The shell's apply
+        sub-menu marks it; choosing a value changes nothing until APPLY."""
+        out = copy.deepcopy(self._running_vals)
+        out["audio.sample_rate"] = self._chain_rate_val if self._chain_rate_val is not None else self.cfg["audio"]["sample_rate"]
+        return out
 
     def _rc_render_args(self) -> tuple[dict, dict | None]:
         """(cfg, room filters) for rendering: the real settings, or what the room-correction wizard asks for right now
