@@ -101,7 +101,8 @@ def test_every_non_live_setting_opens_a_submenu_and_choosing_changes_nothing(pag
 
 def test_running_value_is_marked_and_apply_is_disabled_until_something_differs(page):
     open_key(page, "audio.sample_rate")
-    assert "●" in page.inner_text("[data-val='48000']") and "●" not in page.inner_text("[data-val='96000']")
+    assert "●" not in page.inner_text("[data-role=choices]")                          # one marker only: the filled button (impl-pages); the running value is the flat RUNNING NOW line
+    assert "on" in page.get_attribute("[data-val='48000']", "class").split() and "48" in page.inner_text("[data-role=running]")
     assert "dis" in page.get_attribute("[data-act=apply-go]", "class")
     page.click("[data-act=apply-go]")
     assert mock(page, "dev.updateCalls") == [] and sets(page) == []
@@ -122,7 +123,7 @@ def test_install_apply_saves_installs_and_the_running_rate_follows(page):
     assert page.evaluate(f"{STORE}.state.audio.running['audio.sample_rate'])") == 96000
     assert page.evaluate("document.body.classList.contains('restarting')") is False
     open_key(page, "audio.sample_rate")
-    assert "●" in page.inner_text("[data-val='96000']") and "●" not in page.inner_text("[data-val='48000']")
+    assert "96" in page.inner_text("[data-role=running]") and "on" in page.get_attribute("[data-val='96000']", "class").split()
 
 
 def test_restart_apply_saves_then_restarts_and_shows_restarting(page):
