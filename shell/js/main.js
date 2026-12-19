@@ -158,6 +158,7 @@ function header() {
   paintLink();                                                             // no link / restarting: one banner state over the dimmed, inert view (css #content.nolink)
   if (!s) return;
   $('st-clip').hidden = !s.dsp.clipped;
+  const stHp = $('st-hp'); stHp.hidden = !s.output.headphones; if (s.output.headphones) setText(stHp, 'HP');     // impl-hp
   const dspDown = s.services?.camilladsp === false;                      // CamillaDSP is not reachable: the volume shown would be a guess
   $('st-dsp').hidden = !dspDown;
   $('st-mute').hidden = !s.volume.muted || dspDown || !stVol.hidden;
@@ -181,7 +182,7 @@ function engineWarning(s) {
 
 // A language change re-renders everything that is on screen (tabs and chips from index.html are refreshed by i18n.js itself).
 onLang(() => { btConfirm.relang(); placeHl(); if (stMode.dataset.mode) setText(stMode, t(stMode.dataset.mode === 'nav' ? 'NAV' : 'VOL')); if (!store.state) return; header(); engineWarning(store.state); if (!stVol.hidden) setText(stVol, volText()); render(true); });
-let hp = null, started = false;
+let started = false;
 store.sub(kind => {
   if (kind === 'settings') applySettings();
   if (kind === 'state') applyPower();
@@ -191,11 +192,9 @@ store.sub(kind => {
     btConfirm.sync(s, ctx);                                            // a phone is pairing: the passkey prompt on top of every screen
     reloadOnNewVersion(s.version);
     engineWarning(s);
-    if (hp !== null && s.output.headphones !== hp) {                  // plug/unplug: show or leave the HEADPHONES screen
-      if (s.output.headphones) route.tab === 'dsp' && !route.sub ? render(true) : go('dsp');
-      else if (route.tab === 'dsp') go('now');
-    } else if (hp === null && s.output.headphones) go('dsp');
-    hp = s.output.headphones;
+    // impl-hp: plugging in never moves the user (a persistent chip in the top bar and a HEADPHONES entry on DSP show it); unplugging only
+    // closes the headphone page when it is the one on screen.
+    if (route.tab === 'dsp' && route.sub === 'headphones' && !s.output.headphones) go('dsp');
     if (route.sub === 'crossover' && s.output.mode === 'sub_off') go('dsp');
   }
   if (!started) { started = true; go(route.tab); signalReady(); } else render();
