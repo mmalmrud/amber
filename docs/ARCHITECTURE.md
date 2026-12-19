@@ -1331,6 +1331,6 @@ Counts come from `apt list --upgradable` (backend, unprivileged, nothing blocks 
 `check` and `install`, verb start only). The job leaves `/var/lib/amber-osupdate/result.json`; the backend follows it. Security = origin suite ending `-security`.
 `HELD_BACK` (osupdates.py, the one list): linux-image-*, raspberrypi-kernel*, raspi-firmware, rpi-eeprom*, *pipewire*, wireplumber*, libwireplumber*, libasound*, alsa-*, camilladsp*.
 Nightly: `amber-osupdate-security.timer` (hourly 01:30-04:30, enabled by the installer) starts `amber-osupdate@security.service`, which installs security updates
-only when Amber is idle (`GET /api/state`: `now.playing` false, `usb.active` false, `standby` true; unreadable state = not idle) and at most once per ~20 h, never the held-back
+only when Amber is idle (`GET /api/state`: `now.playing` false, `usb.state` not starting or running, `standby` true; unreadable state = not idle) and at most once per ~20 h, never the held-back
 packages, and aborts when a simulated `apt-get -s install --only-upgrade` would remove anything or touch a held package as a dependency. Never reboots: `/var/run/reboot-required`
 shows as REBOOT NEEDED with a confirmed REBOOT. The manual panel install (SYS > UPDATE > OS UPDATES > INSTALL ALL) includes the held-back packages and says so in its confirm page.

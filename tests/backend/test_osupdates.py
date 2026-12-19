@@ -9,7 +9,7 @@ import pytest
 from amber.backend import osupdates as osu
 from amber.backend.osupdates import OsUpdateError, OsUpdates
 
-pytestmark = pytest.mark.asyncio
+pytestmark = pytest.mark.filterwarnings('ignore::pytest.PytestWarning')
 
 APT_LIST = """Listing...
 chromium/stable 1:156.0.8078.149-1~deb13u1+rpt1 arm64 [upgradable from: 1:156.0.8078.129-1~deb13u1+rpt1]
@@ -49,7 +49,9 @@ def test_idle_now_needs_standby_and_no_playback():
     assert osu.idle_now({"now": {"playing": False}, "standby": True})
     assert not osu.idle_now({"now": {"playing": True}, "standby": True})
     assert not osu.idle_now({"now": {"playing": False}, "standby": False})
-    assert not osu.idle_now({"now": {"playing": False}, "standby": True, "usb": {"active": True}})
+    assert not osu.idle_now({"now": {"playing": False}, "standby": True, "usb": {"state": "running"}})
+    assert not osu.idle_now({"now": {"playing": False}, "standby": True, "usb": {"state": "starting"}})
+    assert osu.idle_now({"now": {"playing": False}, "standby": True, "usb": {"state": "idle"}})
     assert not osu.idle_now({})
 
 
@@ -89,6 +91,7 @@ def make(tmp_path, **kw):
     return svc, fake, clock
 
 
+@pytest.mark.asyncio
 async def test_check_runs_job_then_counts(tmp_path):
     svc, fake, clock = make(tmp_path)
     r = await svc.check()
@@ -97,6 +100,7 @@ async def test_check_runs_job_then_counts(tmp_path):
     assert ("systemctl", "start", "--no-block", "amber-osupdate@check.service") == fake.calls[0][:4]
 
 
+@pytest.mark.asyncio
 async def test_check_refused_during_playback_and_when_busy(tmp_path):
     playing = [True]
     svc, fake, clock = make(tmp_path, playing=lambda: playing[0])
@@ -109,6 +113,7 @@ async def test_check_refused_during_playback_and_when_busy(tmp_path):
         await svc.check()
 
 
+@pytest.mark.asyncio
 async def test_manual_check_rate_limit(tmp_path):
     svc, fake, clock = make(tmp_path)
     await svc.check()
@@ -120,6 +125,7 @@ async def test_manual_check_rate_limit(tmp_path):
     assert len(fake.starts()) == 2
 
 
+@pytest.mark.asyncio
 async def test_failed_check_reports_error(tmp_path):
     svc, fake, clock = make(tmp_path)
     fake.on_start = lambda u: (tmp_path / "result.json").write_text(json.dumps({"job": "check", "ok": False, "error": "Temporary failure resolving", "finished": clock[0] + 1}))
@@ -130,6 +136,7 @@ async def test_failed_check_reports_error(tmp_path):
     assert (await svc.check())["status"] == "failed" and "could not start" in svc.state()["error"]
 
 
+@pytest.mark.asyncio
 async def test_auto_check_every_6h_not_during_playback(tmp_path):
     playing = [True]
     svc, fake, clock = make(tmp_path, playing=lambda: playing[0])
@@ -148,6 +155,7 @@ async def test_auto_check_every_6h_not_during_playback(tmp_path):
     assert len(fake.starts()) == 2
 
 
+@pytest.mark.asyncio
 async def test_install_flow_and_reboot_flag(tmp_path):
     svc, fake, clock = make(tmp_path)
     with pytest.raises(OsUpdateError, match="CHECK FOR UPDATES"):
@@ -165,6 +173,7 @@ async def test_install_flow_and_reboot_flag(tmp_path):
         await svc.install()
 
 
+@pytest.mark.asyncio
 async def test_install_failure_shows_error(tmp_path):
     svc, fake, clock = make(tmp_path)
     await svc.check()
@@ -175,6 +184,7 @@ async def test_install_failure_shows_error(tmp_path):
     assert svc.state()["status"] == "failed" and "dpkg" in svc.state()["error"] and svc.state()["last_install"]["ok"] is False
 
 
+@pytest.mark.asyncio
 async def test_step_picks_up_the_nightly_result(tmp_path):
     svc, fake, clock = make(tmp_path)
     fake.listing = "Listing...\n"
@@ -218,7 +228,7 @@ def test_job_security_installs_only_non_held_security(tmp_path):
 
 
 def test_job_security_skips_when_busy_or_unreadable(tmp_path):
-    for st in ({"now": {"playing": True}, "standby": True}, {"now": {"playing": False}, "standby": False}, None):
+    for st in ({"now": {"playing": True}, "standby": True}, {"now": {"playing": False}, "standby": True, "usb": {"state": "running"}}, {"now": {"playing": False}, "standby": False}, None):
         rc, res, apt = run_job(tmp_path, state=st)
         assert rc == 0 and res is None and apt.calls == []
 

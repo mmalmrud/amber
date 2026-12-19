@@ -112,7 +112,7 @@ def idle_now(state: dict) -> bool:
     """Amber is idle for the nightly job: nothing plays and the soft standby is on. (/api/state of the backend.)"""
     now = state.get("now") or {}
     usb = state.get("usb") or {}
-    return (not now.get("playing")) and not usb.get("active") and bool(state.get("standby"))
+    return (not now.get("playing")) and usb.get("state") not in ("starting", "running") and bool(state.get("standby"))
 
 
 async def real_run(*args: str, timeout: float = 30.0) -> tuple[int, str]:
