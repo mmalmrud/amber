@@ -102,6 +102,9 @@ class CommandError(Exception):
         self.key, self.params = key, {k: str(v) for k, v in params.items()}
 
 
+SEND_TIMEOUT_S = 5.0            # a websocket client that cannot take a state message in this long is dropped (it reconnects)
+
+
 class Client:
     def __init__(self, ws):
         self.ws = ws
@@ -582,11 +585,16 @@ class Controller:
 
     async def _send_all(self, msg: dict) -> None:
         text = json.dumps(msg)
-        for c in list(self.clients):
+
+        async def one(c: Client) -> None:
             try:
-                await c.ws.send_str(text)
-            except Exception:
+                await asyncio.wait_for(c.ws.send_str(text), SEND_TIMEOUT_S)
+            except Exception as e:             # closed, or too slow to take a message (a stalled peer): drop it, the others must not wait
                 self.clients.discard(c)
+                close = getattr(c.ws, "close", None)
+                if close is not None and isinstance(e, asyncio.TimeoutError):
+                    self._spawn(close())           # a stalled peer: close its socket so the shell reconnects with a fresh snapshot
+        await asyncio.gather(*(one(c) for c in list(self.clients)))
 
     def event(self, name: str, data: dict | None = None) -> None:
         self._spawn(self._send_all({"type": "event", "name": name, "data": data or {}}))

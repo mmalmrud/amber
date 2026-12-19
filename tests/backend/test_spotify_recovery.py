@@ -211,7 +211,7 @@ async def test_mpd_seek_sends_seekcur():
     m = MpdService()
     calls = []
 
-    async def call(name, *a):
+    async def call(name, *a, **kw):
         calls.append((name, a))
     m.call = call
     await m.seek(12.3456)
