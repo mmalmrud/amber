@@ -447,3 +447,4 @@ html.short .netip .iprow{margin-top:4px}
 .updscreen .updtop{display:flex;align-items:center;gap:16px;margin:6px 0 8px}
 .updscreen .updtop .btn{flex:none;min-width:300px}
 .updscreen .flat{font-size:var(--fs-m);padding:6px 0;color:var(--a)}
+.updscreen .chlog{display:block;-webkit-line-clamp:unset;overflow:visible}      /* impl-sysmenu: the held-back and changelog lists wrap in full, nothing is cut */
