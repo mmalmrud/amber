@@ -514,7 +514,7 @@ html.short .netip .iprow{margin-top:4px}
 .btn.dis{border-style:dashed}
 /* link down: a 28 px banner row at the top of the content; the view moves down under it. BACK and the crumb stay lit and active; on a
    tab-level screen (no sub-header) everything is dimmed and inert. */
-#nolink{height:28px;font-size:var(--fs-s)}
+#nolink{height:28px;font-size:var(--fs-s);animation:none}        /* one solid style (no blink): the banner is the same bright strip in every screenshot and on every screen */
 #content.nolink #view{top:28px;opacity:1;pointer-events:auto}
 #content.nolink #view:not(:has(.bhead)){opacity:.3;pointer-events:none}
 #content.nolink #view:has(.bhead) :is(.bhead>:not(.bk):not(.crumb),.bhead~*){opacity:.3;pointer-events:none}
