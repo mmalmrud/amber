@@ -9,3 +9,5 @@ pytest-asyncio==1.5.0
 # tools/measure (loopback measurement; matplotlib is optional, only for --plot)
 numpy
 scipy
+# tests/shell pixel checks (crumb centring, BT dim)
+pillow
