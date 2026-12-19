@@ -47,15 +47,16 @@ export function createBrowse(ctx) {
   const frame = o => ({ id: String(++serial), items: [], sections: null, header: null, next: null, loading: false, error: null, signin: false,
     loaded: false, scroll: 0, idx: null, ...o });
   const signedIn = () => store.state?.spotify?.signed_in;
-  const say = msg => ctx.note(msg);
-  const fail = e => (ctx.fail ? ctx.fail(e) : say(errText(e)));
+  const fail = e => (ctx.fail ? ctx.fail(e) : ctx.note(errText(e)));
 
+  // a source that is not set up: no note, the tap leads to where it is set up (its SRC settings page; NAS: the SRC list with its ADD)   // impl-notes
+  const setup = source => ctx.go('src', source === 'nas' ? null : source);
   // ------------------------------------------------------------------ navigation
   function show(f) { cur = f; ctx.go('browse', f.id); }
   function leave() { if (cur && list) { cur.scroll = list.scrollTop; cur.idx = focus.index(); } closeSheet(true); }
   function openRoot(source = 'spotify') {
     const caps = CAPS[source];
-    if (!caps?.ready) return say(t('{name} NOT CONFIGURED', { name: (caps?.name || source).toUpperCase() }));
+    if (!caps?.ready) return setup(source);
     if (stack.length && (stack[0].source || srcOf(stack[0].path)) === source) return show(stack.at(-1));          // resume where we left
     // YOUTUBE has no library to browse: its root is the search
     stack = [caps.search ? frame({ kind: 'search', source, q: '', groups: null, recent: [], label: 'SEARCH' }) : frame({ kind: 'page', path: caps.root, label: caps.name, rev: revGet(caps.root) })];       // labels: English, shown through tr()
@@ -63,7 +64,7 @@ export function createBrowse(ctx) {
   }
   // SRC header SEARCH: a fresh search frame (its BACK returns to SRC), whatever was browsed before
   function openSearch(source) {
-    if (!CAPS[source]?.ready) return say(t('{name} NOT CONFIGURED', { name: (CAPS[source]?.name || source).toUpperCase() }));
+    if (!CAPS[source]?.ready) return setup(source);
     leave();
     stack = [frame({ kind: 'search', source, q: '', groups: null, recent: [], label: 'SEARCH' })];
     show(stack[0]);
@@ -112,7 +113,7 @@ export function createBrowse(ctx) {
       const tog = ['spotify', 'nas', 'youtube'].map(s => {
         const ok = CAPS[s].ready;
         return h('button', { class: 'btn stog' + (cur.source === s ? ' on' : '') + (ok ? '' : ' d'), 'data-source': s,
-          onclick: () => (ok ? (cur.source = s, runSearch(cur.q, true), head2()) : say(t('{name} NOT CONFIGURED', { name: CAPS[s].name }))) }, CAPS[s].name);
+          onclick: () => (ok ? (cur.source = s, runSearch(cur.q, true), head2()) : setup(s)) }, CAPS[s].name);
       });
       head = subhead(ctx, [], '', () => api.back(false), input, h('div', { class: 'stoggle' }, tog));
       head.querySelector('.crumb').remove();
@@ -156,7 +157,7 @@ export function createBrowse(ctx) {
     } finally {
       f.loading = false;
       if (f.rev && f.next != null && !f.error) {                        // REVERSE needs the whole list: keep loading pages (capped)
-        if (f.items.length >= MAX_REVERSE) { f.rev = false; revSet(f.path, false); if (f === cur) say(t('LIST TOO LONG TO REVERSE')); }
+        if (f.items.length >= MAX_REVERSE) { f.rev = false; revSet(f.path, false); f.tooLong = true; }
         else queueMicrotask(() => load(f, true));
       }
       if (f === cur) { if (crumbEl && f.title) crumbEl.textContent = crumbText(); renderBody(); }
@@ -251,14 +252,26 @@ export function createBrowse(ctx) {
   }
   const loadingNote = () => h('div', { class: 'bnote d ldg' }, t('LOADING...'));
 
+  // impl-notes: what was queued this session, per URI: {queue: n, next: n} taps. Persistent feedback for ADD TO QUEUE / PLAY NEXT: a tag on the row and the
+  // sheet buttons turning into IN QUEUE (n). Cleared only by a reload; the real queue length is on NOW's QUEUE button.
+  const queuedBy = new Map();
+  const queuedN = uri => { const q = queuedBy.get(uri); return q ? q.queue + q.next : 0; };
+  const qTagText = n => (n > 1 ? t('QUEUED x{n}', { n }) : t('QUEUED'));
+  function paintQTag(el, uri) {
+    const n = queuedN(uri); let tag = el.querySelector('.qdone');
+    if (!n) { tag?.remove(); return; }
+    if (!tag) { tag = h('span', { class: 'qdone' }); el.querySelector('.sb')?.append(tag); }
+    tag.textContent = qTagText(n);
+  }
   // one 72 px list row
   function rowEl(item, f, index) {
-    const act = () => (item.browsable ? open(item) : item.unplayable ? say(t('NOT PLAYABLE')) : openSheet(item, f, index));
+    const act = () => (item.browsable ? open(item) : item.unplayable ? null : openSheet(item, f, index));
     const el = h('div', { class: 'brow' + (item.browsable ? ' br-b' : ' br-t') + (item.unplayable ? ' dim' : ''), role: 'button', 'data-uri': item.uri },
       cover(item.image, 56),
-      h('div', { class: 'tx' }, h('div', { class: 'nm' }, nm(item)), h('div', { class: 'sb d' }, [sub(item.subtitle, item).trim(), !item.browsable && item.duration_ms ? mmss(item.duration_ms / 1000) : ''].filter(Boolean).join(' · ') || ' ')),
+      h('div', { class: 'tx' }, h('div', { class: 'nm' }, nm(item)), h('div', { class: 'sb d' }, [item.unplayable ? t('NOT PLAYABLE') : sub(item.subtitle, item).trim(), !item.browsable && item.duration_ms ? mmss(item.duration_ms / 1000) : ''].filter(Boolean).join(' · ') || ' ')),
       item.browsable ? h('div', { class: 'rt d' }, '>') : null,
       item.playable && !item.unplayable ? plusBtn(item, f, index) : null);
+    paintQTag(el, item.uri);
     bindPress(el, item, f, index, act);
     focusItems.push({ el, kind: 'press', activate: act, uri: item.uri });
     return el;
@@ -378,6 +391,7 @@ export function createBrowse(ctx) {
     } else {
       const n = f.items.length, wait = f.rev && f.next != null && !f.error;       // reversed: only once the whole list is here
       const mk = f.picker ? pickerRow : rowEl;
+      if (f.tooLong) kids.push(note(t('LIST TOO LONG TO REVERSE'), 'd toolong'));       // impl-notes: a permanent line at the top, was a timed note
       if (f.view === 'tiles') tilesBody(f, kids);
       else if (!wait) f.items.forEach((it, i) => { const k = f.rev ? n - 1 - i : i; kids.push(mk(f.items[k], f, k)); });
       else if (!f.loading) kids.push(loadingNote());
@@ -461,12 +475,9 @@ export function createBrowse(ctx) {
     return a;
   }
   function needReauth() {                                          // only when a player action needed the new permission
-    say(t('SIGN IN AGAIN (NEW PERMISSION)'));
     if (cur) { cur.reauth = true; if (!sheet) renderBody(); }
   }
   async function runAction(act, item, btn) {
-    const mine = sheet;
-    if (btn && btn.classList.contains('done')) return;
     if (!(act.args && (act.args.action === 'next' || act.args.action === 'queue'))) closeSheet();
     if (act.fav) { if (await setFav(act.fav, false) && cur) load(cur); return; }
     try {
@@ -474,13 +485,19 @@ export function createBrowse(ctx) {
       const a = act.args.action;
       if (a === 'next' || a === 'queue') {
         if (r.needs_reauth) needReauth();
-        // several tracks are added in the background (the backend reply is immediate; it sends QUEUED n OF m and ADDED n TRACKS notices)
-        // the result is not visible: the pressed sheet button turns into the cue ("ADDED"), the sheet closes a moment later
-        if (btn) { btn.textContent = r.duplicate ? t('ALREADY ADDING') : r.added > 1 ? t('ADDING {n}', { n: r.added }) : t('ADDED'); btn.classList.add('done'); await new Promise(res => setTimeout(res, 700)); }
-        if (sheet === mine) closeSheet();
+        // several tracks are added in the background (the backend reply is immediate). Persistent result, no timer and no auto-close: the pressed
+        // sheet button reads IN QUEUE (n) (n = taps this session, so a double add shows), the row gets a QUEUED tag, NOW's QUEUE button the length.
+        const uri = act.args.uri, q = queuedBy.get(uri) || { queue: 0, next: 0 };
+        if (r.duplicate) { if (btn) btn.textContent = t('ALREADY ADDING'); }
+        else if (r.added !== 0) {
+          q[a]++; queuedBy.set(uri, q);
+          if (btn) { btn.textContent = t('IN QUEUE ({n})', { n: q[a] }); btn.classList.add('done'); }
+          list?.querySelectorAll('.brow').forEach(el => { if (el.dataset.uri === uri) paintQTag(el, uri); });
+        }
+        const src = srcOf(uri);
+        ctx.cmd('queue.get', { source: src }).then(x => store.setQueue(x), () => {});          // the count on NOW follows at once, not at the next push
       } else {
         if (r.needs_reauth) needReauth();
-        if (r.mode === 'alone' && a === 'from_here') say(t('PLAYING THE TRACK ALONE'));
         if (act.go) { cur.idx = focus.index(); ctx.go('now'); }
       }
     } catch (e) { closeSheet(); fail(e); }
@@ -493,7 +510,8 @@ export function createBrowse(ctx) {
     const items = [], close = () => closeSheet();
     const x = h('button', { class: 'btn sx', 'aria-label': 'close', onclick: close }, 'X');
     const btns = acts.map(a => {
-      const b = h('button', { class: 'btn big sbtn', onclick: () => runAction(a, item, b) }, a.label);
+      const qn = a.args && (a.args.action === 'next' || a.args.action === 'queue') ? queuedBy.get(item.uri)?.[a.args.action] || 0 : 0;
+      const b = h('button', { class: 'btn big sbtn' + (qn ? ' done' : ''), onclick: () => runAction(a, item, b) }, qn ? t('IN QUEUE ({n})', { n: qn }) : a.label);
       items.push({ el: b, kind: 'press', activate: () => runAction(a, item, btns[acts.indexOf(a)]) });
       return b;
     });

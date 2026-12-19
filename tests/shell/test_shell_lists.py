@@ -133,7 +133,8 @@ def test_reverse_cap_notes_and_clears_the_preference(page):
     page.evaluate("window.amberMock.dev.huge = true")
     open_saved_tracks(page)
     page.click(".brev")
-    page.wait_for_function("document.querySelector('#note').textContent.includes('TOO LONG')")
+    page.wait_for_selector(".bnote.toolong")                                  # a permanent line in the list, no timed note
+    assert "TOO LONG" in page.inner_text(".bnote.toolong") and page.locator("#note").is_hidden()
     assert page.evaluate("localStorage.getItem('amber.reverse')") in ("{}", None)
     assert page.locator(".brev.on").count() == 0
     assert page.locator(".blist .brow.br-t .nm").first.inner_text() == names(page)[0]

@@ -101,8 +101,11 @@ def test_play_video_then_queue_next_and_add(page):
     page.wait_for_selector(".brow")
     page.locator(".brow").nth(2).click()
     page.get_by_text("PLAY NEXT").click()
+    page.click(".sheet .sx")                                                   # the sheet stays open after an add: close it
+    page.wait_for_selector(".sheet", state="detached")
     page.locator(".brow").nth(3).click()
     page.get_by_text("ADD TO QUEUE").click()
+    page.click(".sheet .sx")
     q = page.evaluate("window.amberMock.queue.youtube.list.map(t => t.name)")
     assert q == ["JAZZ VIDEO 0", "JAZZ VIDEO 2", "JAZZ VIDEO 3"]
 

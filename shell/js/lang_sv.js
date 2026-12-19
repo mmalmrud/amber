@@ -477,5 +477,7 @@ export const SV = {
   // impl-btpin
   'PAIR WITH {name}?': 'PARA MED {name}?', 'CONFIRM ONLY IF THE PHONE SHOWS THE SAME CODE': 'BEKRÄFTA BARA OM TELEFONEN VISAR SAMMA KOD',
   'REFUSED IN {time} IF NOT ANSWERED': 'AVBRYTS OM {time} UTAN SVAR', 'CONFIRM': 'BEKRÄFTA', 'NO PAIRING TO CONFIRM': 'INGEN PARNING ATT BEKRÄFTA', 'accept must be true or false': 'accept måste vara true eller false',
+  // impl-notes
+  'IN QUEUE ({n})': 'I KÖN ({n})', 'QUEUED': 'I KÖN', 'QUEUED x{n}': 'I KÖN x{n}',
 };
 

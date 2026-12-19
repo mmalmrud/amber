@@ -22,8 +22,7 @@ export function createQueue(ctx) {
   const api = { build, update, sig: () => 'que', back, sheetOpen: () => !!sheet };
 
   const source = () => store.state?.now?.source || 'nas';
-  const say = msg => ctx.note(msg);
-  const fail = e => (ctx.fail ? ctx.fail(e) : say(errText(e)));
+  const fail = e => (ctx.fail ? ctx.fail(e) : ctx.note(errText(e)));
 
   const mode = (cmd, args) => ctx.cmd(cmd, args).catch(fail);
 
@@ -118,6 +117,7 @@ export function createQueue(ctx) {
     // up next
     const kids = [];
     if (src === 'spotify') { const banner = authBanner(ctx, items); if (banner) kids.push(banner); }       // sign-in problems: JUMP and the fallback need the Web API
+    if (q && q.upcoming.length && HINT[src]) kids.push(h('div', { class: 'bnote d qhint' }, t(HINT[src])));        // impl-notes: was a note on tapping a row
     if (!q) kids.push(h('div', { class: 'bnote d ldg' }, t('LOADING...')));
     else if (!(caps.jump || caps.add || caps.remove) && !q.upcoming.length) kids.push(h('div', { class: 'bcenter qempty' }, h('div', {}, q.note ? tr(q.note) : t('NO QUEUE FOR THIS SOURCE'))));
     else if (!q.upcoming.length) {
@@ -174,7 +174,7 @@ export function createQueue(ctx) {
   function openSheet(it, q) {
     if (sheet) return;
     const acts = actionsFor(it, q);
-    if (!acts.length) return say(HINT[source()] ? t(HINT[source()]) : t('NO ACTIONS FOR THIS TRACK'));
+    if (!acts.length) return;                                    // the screen's own note line says why (impl-notes)
     showSheet(it.name, acts);
   }
   function confirmClear() { if (!sheet) showSheet(t('CLEAR THE WHOLE QUEUE?'), [{ label: t('CLEAR QUEUE'), cmd: 'queue.clear', args: {} }]); }

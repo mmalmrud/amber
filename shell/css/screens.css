@@ -451,3 +451,7 @@ html.short .netip .iprow{margin-top:4px}
 .hpsub .scroll{max-height:380px}
 #st-hp{flex:none;color:var(--a);background:var(--a);color:#000;padding:0 6px;text-shadow:none}
 #st-hp[hidden]{display:none}
+
+/* impl-notes */
+.brow .qdone{margin-left:10px;padding:0 6px;background:var(--a);color:#000}        /* QUEUED tag on a row added to the queue this session */
+.bnote.qhint{margin:4px 0}
