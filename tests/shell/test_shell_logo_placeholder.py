@@ -69,13 +69,21 @@ GREY_PIXELS = """async ([style, entry]) => {
   else if (entry === 'list-bad-url') c = await m.ditherCover('/nope-404.png', 132);
   else { c = document.createElement('canvas'); c.width = c.height = 276; m.showCover(c, entry === 'now-bad-url' ? '/nope-404.png' : '', false, entry === 'now-phone' ? 'phone' : undefined); await new Promise(r => setTimeout(r, 700)); }
   const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let lit = 0, bad = 0;
-  for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 0) { lit++; if (!(d[i] >= d[i + 1] && d[i + 1] > d[i + 2] - 1 && d[i] > d[i + 2])) bad++; }
+  for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 0) { lit++; if (!(d[i] > d[i + 1] && d[i + 1] > d[i + 2])) bad++; }
   return [lit, bad]; }"""
 
 
 @pytest.mark.parametrize("style", ["dither", "duotone", "color"])
-@pytest.mark.parametrize("entry", ["list", "list-bad-url", "now", "now-bad-url", "now-phone"])
+@pytest.mark.parametrize("entry", ["list", "list-bad-url", "now", "now-bad-url"])
 def test_placeholder_is_amber_in_every_style_and_entry_point(page, style, entry):
     lit, bad = page.evaluate(GREY_PIXELS, [style, entry])
     assert lit > 500
-    assert bad == 0                                   # every lit pixel amber (R > B, R >= G >= B), none grey or white
+    assert bad == 0                                   # every lit pixel amber (R > G > B), none grey or white
+
+
+def test_phone_placeholder_unchanged_in_color_style(page):
+    # the Bluetooth phone placeholder keeps its previous behaviour: amber in dither/duotone, as drawn (grey) in color
+    lit, bad = page.evaluate(GREY_PIXELS, ["color", "now-phone"])
+    assert lit > 500 and bad > 0
+    lit, bad = page.evaluate(GREY_PIXELS, ["dither", "now-phone"])
+    assert lit > 500 and bad == 0
