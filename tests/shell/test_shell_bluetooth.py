@@ -1,4 +1,4 @@
-"""BLUETOOTH screen, NOW with the Bluetooth source, SRC > BLUETOOTH > EDIT and the #screen stacking context (mock mode)."""
+"""BLUETOOTH screen, NOW with the Bluetooth source, SRC > BLUETOOTH > SETTINGS and the #screen stacking context (mock mode)."""
 import functools
 import http.server
 import threading
@@ -81,7 +81,7 @@ def test_pair_window_countdown_and_cancel(page):
     status = page.inner_text(".btstatus")
     assert "VISIBLE AS AMBER" in status and ":" in status
     assert page.evaluate("window.amberMock.dev.btCalls.map(c => c.cmd)") == ["pair_start"]
-    assert page.inner_text(".btpair").startswith("CANCEL")
+    assert page.inner_text(".btpair") == "CANCEL"
     page.click(".btpair")                                   # tap again = cancel
     page.wait_for_function("document.querySelector('.btpair').textContent === 'PAIR'")
     assert page.evaluate("window.amberMock.dev.btCalls.map(c => c.cmd)") == ["pair_start", "pair_cancel"]
