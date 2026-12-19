@@ -128,6 +128,7 @@ export function settingRow(key, items, opts = {}) {
 // Segmented buttons for small enums (also bool).
 export function segmented(key, items, labelOf = x => t(pretty(x))) {
   const sc = store.schemaFor(key); if (!sc) return null;
+  if (sc.type === 'bool') return settingRow(key, items);              // impl-widgets: a boolean is one [X] row (or an ON/OFF page), never an ON/OFF segmented pair
   const v = store.get(key);
   const wrap = h('div', { class: 'seg', 'data-key': key });
   const vals = sc.type === 'bool' ? [true, false] : sc.values || [];
@@ -160,7 +161,10 @@ export function bandSlider({ label, min, max, step, get, set, items, ui }) {
   const up = () => { send(); if (ui.busy) { ui.busy = false; ui.afterBusy?.(); } };
   bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
   const v0 = get(); draw(v0 ?? 0);
-  const el = h('div', { class: 'band' }, val, bar, h('div', { class: 'bandlab' }, label));
-  items.push({ el, kind: 'edit', step: d => { const v = quant((get() ?? 0) + Math.sign(d) * step); draw(v); set(v); } });
+  // impl-widgets: the drag bar is the coarse control; the - / + buttons nudge the band by one step (0.5 dB) for fine trim. They are not focus stops: the encoder edits the band itself.
+  const nudge = d => { const v = quant((get() ?? 0) + Math.sign(d) * step); draw(v); set(v); };
+  const trim = (d, txt) => h('button', { class: 'trim', 'data-trim': d > 0 ? 'up' : 'down', 'aria-label': (d > 0 ? 'raise ' : 'lower ') + label, onclick: e => { e.stopPropagation(); nudge(d); } }, txt);
+  const el = h('div', { class: 'band' }, val, trim(1, '+'), bar, trim(-1, '-'), h('div', { class: 'bandlab' }, label));
+  items.push({ el, kind: 'edit', step: nudge });
   return el;
 }

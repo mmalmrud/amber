@@ -92,9 +92,9 @@ export function createUpdate(ctx, route) {
     // ONE check for both parts; each part below has its own status and install action.
     const check = button(items, t('CHECK FOR UPDATES'), () => Promise.all([ctx.cmd('update.check', {}), ctx.cmd('update.os_check', {})].map(p => p.catch(fail))), { disabled: busy, id: 'check' });
     const now = button(items, t('UPDATE AMBER'), () => ctx.go('sys', 'update:now'), { disabled: busy || u.status !== 'available', cls: u.status === 'available' && !busy ? 'on' : '', id: 'update-now' });
-    const inst = button(items, t('INSTALL OS UPDATES'), () => ctx.go('sys', 'update:os-install'), { disabled: busy || !o.total, cls: o.total && !busy ? 'on' : '', id: 'os-install' });
+    const inst = button(items, t('INSTALL OS UPDATES'), () => ctx.go('sys', 'update:os-install'), { disabled: busy || !o.total, cls: o.total && !busy && !(u.status === 'available') ? 'on' : '', id: 'os-install' });
     const li = installNote(o.last_install, new Date());
-    const goSys = o.reboot_required ? button(items, t('REBOOT: SYSTEM INFO >'), () => ctx.go('sys', 'system'), { cls: 'on', id: 'os-reboot' }) : null;
+    const goSys = o.reboot_required ? button(items, t('REBOOT: SYSTEM INFO >'), () => ctx.go('sys', 'system'), { id: 'os-reboot' }) : null;
     return h('div', { class: 'scroll updscreen' }, head,
       h('div', { class: 'updtop' }, check, h('span', { class: 'd', 'data-role': 'last-check' }, t('LAST CHECK') + ': ' + lastChecked({ last_checked: checkedAt }))),
       h('div', { class: 'cols' },

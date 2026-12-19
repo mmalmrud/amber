@@ -37,7 +37,7 @@ export function createNow(ctx) {
   const fail = e => (ctx.fail || (() => {}))(e);
   const tl = h('span'), td = h('span');
   const queueBtn = h('button', { class: 'btn big tb qbtn', onclick: () => ctx.openQueue() }, queueLabel(store.state?.now?.source));
-  const playBtn = h('button', { class: 'btn big tb on', 'aria-label': 'play/pause', onclick: () => ctx.cmd('transport.toggle').catch(fail) });
+  const playBtn = h('button', { class: 'btn big tb on', 'data-primary': '1', 'aria-label': 'play/pause', onclick: () => ctx.cmd('transport.toggle').catch(fail) });
   const volTxt = h('span'), volFill = h('i'), volBar = h('div', { class: 'volbox', role: 'slider', 'aria-label': 'volume' }, volFill, volTxt);
   const muteBtn = h('button', { class: 'btn big tb mutebtn', 'aria-label': 'mute', onclick: () => ctx.cmd('volume.mute', { on: !store.state?.volume?.muted }).catch(fail) }, t('MUTE'));
   const modes = h('span', { class: 'modes' });
@@ -229,7 +229,7 @@ export function createNow(ctx) {
       volTxt.textContent = v.muted ? t('MUTE') : fmtDb(v.db);
       volFill.style.clipPath = `inset(0 ${100 - pct(v.db, v.min_db, v.max_db)}% 0 0)`;
     }
-    muteBtn.classList.toggle('on', !!v.muted); muteBtn.setAttribute('aria-pressed', v.muted ? 'true' : 'false');
+    muteBtn.classList.toggle('is-on', !!v.muted); muteBtn.textContent = (v.muted ? '[X] ' : '') + t('MUTE'); muteBtn.setAttribute('aria-pressed', v.muted ? 'true' : 'false');
     tick();
     schedule();
   }

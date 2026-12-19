@@ -84,7 +84,7 @@ export function createSrc(ctx, route) {
         const row = h('button', { class: 'row' + (nasOff || usbOff ? ' d nas' : '') + (id === 'spotify' && hint ? ' warn' : ''), onclick: pick },
           h('span', {}, (active ? '> ' : '  ') + t(name)), h('span', { class: 'rt' }, nasOff ? null : h('small', {}, nas ? nasCount(store.state) : sub), h('b', { class: 'st st-' + st[0] }, t(st[1]))));
         items.push({ el: row, kind: 'press', activate: pick });
-        const box = h('div', { class: 'srow' + (active ? ' on' : '') }, row);
+        const box = h('div', { class: 'srow' + (active ? ' act' : '') }, row);
         if (EDIT[id]) {
           const edit = () => ctx.go('src', EDIT_SUB[id] || id);
           const eb = h('button', { class: 'edit', onclick: edit, 'aria-label': EDIT[id] + ' SETTINGS' }, t('SETTINGS'));

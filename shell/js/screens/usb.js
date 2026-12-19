@@ -32,7 +32,7 @@ export function usbList(ctx, items) {
     const row = h('button', { class: 'row' + (busy ? ' d' : ''), 'data-input': i.id, onclick: pick },
       h('span', {}, (on ? '> ' : '  ') + String(i.name).toUpperCase()), h('small', {}, STATE_TXT[i.state] ? t(STATE_TXT[i.state]) : tr(String(i.state)).toUpperCase()));
     items.push({ el: row, kind: 'press', activate: pick });
-    return h('div', { class: 'srow' + (on ? ' on' : '') }, row);
+    return h('div', { class: 'srow' + (on ? ' act' : '') }, row);
   });
   return h('div', { class: 'scroll' }, subhead(ctx, items, t('USB')),
     h('div', { class: 'src stack' }, ...(rows.length ? rows : [h('div', { class: 'note', 'data-row': 'none' }, t(NO_INPUTS))]),
@@ -56,7 +56,7 @@ export function usbSettings(ctx, items) {
     const auto = h('button', { class: 'row pad', 'data-row': 'auto:' + i.id, onclick: tog },
       h('span', { class: 'lbl' }, t('SWITCH TO IT ON SIGNAL')), h('span', { class: i.auto_switch ? '' : 'd' }, i.auto_switch ? '[X] ' + t('ON') : '[ ] ' + t('OFF')));
     items.push({ el: auto, kind: 'press', activate: tog });
-    blocks.push(h('div', { class: 'row tall pad d', 'data-row': 'name:' + i.id }, String(i.name).toUpperCase()), trim, auto);
+    blocks.push(h('div', { class: 'row tall ro d', 'data-row': 'name:' + i.id }, String(i.name).toUpperCase()), trim, auto);
   });
   if (!blocks.length) blocks.push(h('div', { class: 'note', 'data-row': 'none' }, t(NO_INPUTS)));
   return h('div', { class: 'scroll' }, subhead(ctx, items, title),

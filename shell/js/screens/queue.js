@@ -103,8 +103,8 @@ export function createQueue(ctx) {
     const modes = [];
     if (q?.modes) {
       const rep = q.modes.repeat || 'off', nextRep = { off: 'all', all: 'one', one: 'off' }[rep];
-      const sh = h('button', { class: 'btn big qmode' + (q.modes.random ? ' on' : ''), 'data-act': 'shuffle', onclick: () => mode('queue.shuffle', { source: src, on: !q.modes.random }) }, q.modes.random ? t('SHUFFLE ON') : t('SHUFFLE'));
-      const rp = h('button', { class: 'btn big qmode' + (rep !== 'off' ? ' on' : ''), 'data-act': 'repeat', onclick: () => mode('queue.repeat', { source: src, mode: nextRep }) }, rep === 'off' ? t('REPEAT') : rep === 'all' ? t('REPEAT ALL') : t('REPEAT ONE'));
+      const sh = h('button', { class: 'btn big qmode st' + (q.modes.random ? ' is-on' : ''), 'data-act': 'shuffle', onclick: () => mode('queue.shuffle', { source: src, on: !q.modes.random }) }, (q.modes.random ? '[X] ' : '[ ] ') + t('SHUFFLE'));
+      const rp = h('button', { class: 'btn big qmode st' + (rep !== 'off' ? ' is-on' : ''), 'data-act': 'repeat', onclick: () => mode('queue.repeat', { source: src, mode: nextRep }) }, (rep === 'off' ? '[ ] ' : '[X] ') + (rep === 'off' ? t('REPEAT') : rep === 'all' ? t('REPEAT ALL') : t('REPEAT ONE')));
       modes.push(sh, rp);
     }
     const lab = subhead(ctx, items, LABELS[src] ? t(LABELS[src]) : src.toUpperCase(), () => api.back(), ...modes, clear);

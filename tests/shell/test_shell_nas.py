@@ -273,10 +273,10 @@ def test_queue_shuffle_and_repeat_buttons(nas):
     nas.wait_for_timeout(350)
     nas.locator(".qbtn").click()
     nas.wait_for_selector("[data-act=shuffle]")
-    assert nas.locator("[data-act=shuffle]").inner_text() == "SHUFFLE" and nas.locator("[data-act=repeat]").inner_text() == "REPEAT"
+    assert nas.locator("[data-act=shuffle]").inner_text() == "[ ] SHUFFLE" and nas.locator("[data-act=repeat]").inner_text() == "[ ] REPEAT"
     nas.click("[data-act=shuffle]")
-    nas.wait_for_function("document.querySelector('[data-act=shuffle]').textContent === 'SHUFFLE ON'")
-    for expect in ("REPEAT ALL", "REPEAT ONE", "REPEAT"):
+    nas.wait_for_function("document.querySelector('[data-act=shuffle]').textContent === '[X] SHUFFLE'")
+    for expect in ("[X] REPEAT ALL", "[X] REPEAT ONE", "[ ] REPEAT"):
         nas.click("[data-act=repeat]")
         nas.wait_for_function(f"document.querySelector('[data-act=repeat]').textContent === '{expect}'")
     calls_ = nas.evaluate("window.amberMock.dev.queueCalls")

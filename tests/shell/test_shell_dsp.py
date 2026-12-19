@@ -79,7 +79,7 @@ def test_encoder_focus_order_is_top_to_bottom_left_to_right(page):
     for _ in range(16):
         seen.append(page.evaluate(desc))
         page.keyboard.press("ArrowDown")
-    assert seen[:14] == ["preset", "bypass", "save", "delete", "band", "band", "band", "band", "band",
+    assert seen[:13] == ["preset", "bypass", "save", "band", "band", "band", "band", "band",       # DELETE is disabled on "custom": not in the ring
                          "dsp.bass_db", "dsp.treble_db", "dsp.balance_db", "clip-reset", "crossover"]
 
 
@@ -154,13 +154,12 @@ def test_save_sheet_survives_state_pushes_and_dies_with_the_tab(page):
 
 
 def test_delete_flow_and_builtin_protection(page):
-    page.click("[data-act=delete]")                                    # "custom": nothing to delete
-    assert "NOTHING TO DELETE" in page.inner_text("#note") and page.locator(".sheetwrap").count() == 0
+    assert page.is_disabled("[data-act=delete]")                       # "custom": nothing to delete; the reason is a permanent line, not a note
+    assert "NOTHING TO DELETE" in page.inner_text(".dsp .why") and page.locator("#note").is_hidden()
     page.click(".chip[data-preset=flat]")                              # a built-in
     page.wait_for_function("() => document.querySelector('.chip.on').dataset.preset === 'flat'")
     assert "dis" in page.get_attribute("[data-act=delete]", "class").split()
-    page.click("[data-act=delete]")
-    assert "BUILT-IN" in page.inner_text("#note") and page.locator(".sheetwrap").count() == 0
+    assert page.is_disabled("[data-act=delete]") and "BUILT-IN" in page.inner_text(".dsp .why") and page.locator("#note").is_hidden()
     mock(page, "m.settings.values.dsp.presets['MINE'] = structuredClone(m.settings.values.dsp.presets.flat); s.dsp.user_presets = ['MINE']; s.dsp.preset = 'MINE'; m.pushSettings(); m.push();")
     page.wait_for_function("() => document.querySelector('.chip.on').dataset.preset === 'MINE'")
     page.click("[data-act=delete]")
@@ -194,7 +193,7 @@ def test_state_from_another_client_shows_live(page):
     assert page.inner_text(".band .bv") == "+4"
     mock(page, "s.dsp.bypass = v.dsp.bypass = true; m.push(); m.pushSettings();")
     page.wait_for_selector(".eq.inactive")
-    assert page.inner_text("[data-act=bypass]") == "[ ] EQ ON" and "BYPASS" in page.inner_text(".dsp .note")
+    assert page.inner_text("[data-act=bypass]") == "[ ] EQ ON" and "BYPASS" in page.inner_text(".dsp [data-role=status]")
     assert page.locator("[data-key='dsp.balance_db'].inactive").count() == 0        # balance still applies in bypass
     mock(page, "s.dsp.preset = v.dsp.preset = 'warm'; m.push(); m.pushSettings();")
     page.wait_for_function("() => document.querySelector('.chip.on').dataset.preset === 'warm'")
@@ -204,8 +203,7 @@ def test_crossover_is_disabled_with_a_hint_in_stereo_mode(page):
     mock(page, "s.output.mode = v.output.mode = 'sub_off'; s.output.label = 'STEREO'; m.push(); m.pushSettings();")
     page.wait_for_function("() => document.querySelector('[data-row=crossover]').classList.contains('inactive')")
     assert "N/A: STEREO" in page.inner_text("[data-row=crossover]")
-    page.click("[data-row=crossover]")
-    assert "NO SUB" in page.inner_text("#note") and page.locator(".dspsub").count() == 0
+    assert page.is_disabled("[data-row=crossover]") and "NO SUB" in page.inner_text(".dsp .why") and page.locator("#note").is_hidden()
     mock(page, "s.output.mode = v.output.mode = 'sub_stereo'; m.push(); m.pushSettings();")
     page.wait_for_function("() => !document.querySelector('[data-row=crossover]').classList.contains('inactive')")
 

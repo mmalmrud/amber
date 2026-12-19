@@ -97,7 +97,7 @@ export function createApply(c) {
           h('span', { class: 'val' }, h('button', { class: 'arr', 'aria-label': 'decrease', onclick: () => nudge(-1) }, '<'), val, h('button', { class: 'arr', 'aria-label': 'increase', onclick: () => nudge(1) }, '>')));
         items.push({ el: body, kind: 'edit', step: nudge });
       }
-      const runRow = h('div', { class: 'row', 'data-role': 'running' }, h('span', {}, t('RUNNING NOW')), h('span', { class: 'v' }, nameOf(run)));
+      const runRow = h('div', { class: 'row ro', 'data-role': 'running' }, h('span', {}, t('RUNNING NOW')), h('span', { class: 'v' }, nameOf(run)));
       const ret_ = h('button', { class: 'btn big sbtn', 'data-act': 'apply-return', onclick: ret }, t('RETURN'));
       const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'apply-go', onclick: () => canApply() && apply() }, t('APPLY'));
       const canApply = () => !cur.busy && !(sc.type === 'string' && textProblem(sc, dr() ?? '')) && (!same(dr(), run) || !same(dr(), store.get(key)));

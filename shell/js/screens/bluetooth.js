@@ -112,7 +112,7 @@ export function bluetoothSettings(ctx, items) {
   const title = [t('BLUETOOTH'), t('SETTINGS')];
   const rows = ['bluetooth.enabled', 'bluetooth.pair_window_s', 'bluetooth.auto_source', 'bluetooth.absolute_volume'].map(k => settingRow(k, items)).filter(Boolean);
   const name = settingRow('bluetooth.device_name', items);
-  const st = h('div', { class: 'row tall pad', 'data-row': 'status' }, h('span', {}, t('STATUS')), h('span', { class: 'd' }, btStatus(store.state)));
+  const st = h('div', { class: 'row tall ro', 'data-row': 'status' }, h('span', {}, t('STATUS')), h('span', { class: 'd' }, btStatus(store.state)));
   const toPair = () => ctx.go('bt');
   const pb = h('button', { class: 'btn big btpair btsetpair', onclick: toPair }, t('PAIR'));
   items.push({ el: pb, kind: 'press', activate: toPair });

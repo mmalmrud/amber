@@ -79,7 +79,7 @@ export function createNas(ctx, route) {
       const rb = h('button', { class: 'edit nb', 'data-act': 'rescan', onclick: rescan, 'aria-label': 'rescan ' + s.name }, t('RESCAN'));
       const xb = h('button', { class: 'edit nb', 'data-act': 'remove', onclick: remove, 'aria-label': 'remove ' + s.name }, t('REMOVE'));
       items.push({ el: rb, kind: 'press', activate: rescan }, { el: xb, kind: 'press', activate: remove });
-      const bdg = h('span', { class: 'bdg' + (ok ? ' on' : ''), 'data-b': 'status' }, ok ? t('ONLINE') : upt(s.status));
+      const bdg = h('span', { class: 'bdg' + (ok ? ' ok' : ''), 'data-b': 'status' }, ok ? '[X] ' + t('ONLINE') : upt(s.status));
       const row = h('div', { class: 'orow nasrow' + (ok ? '' : ' missing'), 'data-server': s.id }, info, bdg, rb, xb);
       if (!ok && s.error) info.querySelector('.sub').textContent = upt(s.error);
       return row;

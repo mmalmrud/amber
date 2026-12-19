@@ -518,7 +518,7 @@ def test_swedish_dsp_buttons_and_labels_do_not_overflow(page):
     tab(page, "dsp")
     assert page.inner_text(".cl > div") == "VOLYMMARGINAL 3.0 dB · AUTO", page.inner_text(".cl > div")
     assert page.inner_text("[data-act=clip-reset]") == "NOLLSTÄLL KLIPP"
-    assert "AUTOMATISKT" in page.inner_text(".dsp .note")
+    assert "AUTOMATISKT" in page.inner_text(".dsp [data-role=status]")
     assert page.locator(".cliprow").evaluate("e => getComputedStyle(e).borderTopWidth") == "0px"      # information, not a control
     assert page.evaluate(DSP_OVERFLOW) == []
     shot(page, "sv-dsp-main")

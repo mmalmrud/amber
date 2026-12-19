@@ -23,7 +23,7 @@ function spotifyAccountRow(ctx, items) {
 }
 function spotifyEngineRows(s) {
   const e = s.spotify?.engine || {}, rows = [];
-  const line = (key, label, value, bright) => rows.push(h('div', { class: 'row tall pad', 'data-row': key }, h('span', {}, label), h('span', { class: bright ? '' : 'd' }, value)));
+  const line = (key, label, value, bright) => rows.push(h('div', { class: 'row tall ro', 'data-row': key }, h('span', {}, label), h('span', { class: bright ? '' : 'd' }, value)));
   if (!e.enabled) { line('engine', t('SPOTIFY ENGINE'), t('DISABLED')); return rows; }
   const link = s.services?.spotify === false ? 'OFFLINE' : s.services?.spotify_connecting ? 'CONNECTING' : s.services?.spotify_paired === false ? 'NOT PAIRED' : 'CONNECTED';       // codes: shown through t()
   const days = e.days_left == null ? '' : e.days_left < 0 ? ' · ' + t('EXPIRED') : ' · ' + t('{n} DAYS LEFT', { n: e.days_left });

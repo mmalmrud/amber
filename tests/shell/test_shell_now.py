@@ -143,10 +143,10 @@ def test_volume_bar_tap_and_drag_set_the_level(open_now):
 
 def test_mute_button_toggles(open_now):
     pg = open_now()
-    assert pg.locator(".mutebtn").inner_text() == "MUTE" and "on" not in (pg.locator(".mutebtn").get_attribute("class") or "").split()
+    assert pg.locator(".mutebtn").inner_text() == "MUTE" and "is-on" not in (pg.locator(".mutebtn").get_attribute("class") or "").split()
     pg.click(".mutebtn")
     pg.wait_for_function("window.amberMock.state.volume.muted === true")
-    assert "on" in pg.locator(".mutebtn").get_attribute("class").split() and pg.locator(".volbox span").inner_text() == "MUTE"
+    assert "is-on" in pg.locator(".mutebtn").get_attribute("class").split() and "on" not in pg.locator(".mutebtn").get_attribute("class").split() and pg.locator(".mutebtn").inner_text() == "[X] MUTE" and pg.locator(".volbox span").inner_text() == "MUTE"
     pg.click(".mutebtn")
     pg.wait_for_function("window.amberMock.state.volume.muted === false")
 

@@ -659,8 +659,8 @@ def test_other_sys_pages_still_start_at_the_top_on_a_rebuild(opened):
 
 def test_list_rows_carry_an_on_off_chip_and_a_tap_opens_the_device_without_toggling(opened):
     pg = opened("mock=1")
-    chips = pg.evaluate("() => [...document.querySelectorAll('.dvrow .st')].map(e => [e.textContent, e.classList.contains('on'), e.classList.contains('chip')])")
-    assert chips[0] == ["ON", True, True] and chips[1] == ["OFF", False, True]
+    chips = pg.evaluate("() => [...document.querySelectorAll('.dvrow .st')].map(e => [e.textContent, e.classList.contains('act'), e.classList.contains('chip')])")
+    assert chips[0] == ["[X] ON", True, True] and chips[1] == ["OFF", False, True]
     before = pg.evaluate("() => JSON.stringify(window.amberMock.settings.values.outputs)")
     pg.click(f"[data-dev='{CODEC}'] .st")                                          # even a tap on the chip opens the page
     pg.wait_for_selector("[data-key=enabled]")
