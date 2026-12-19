@@ -119,7 +119,7 @@ def test_confirming_restart_backend_shows_it_at_once_and_a_failed_command_clears
     page.evaluate("() => { window.amberMock.handlers['system.restart'] = () => { throw new Error('nope'); }; }")
     page.click("[data-tab=sys]")
     page.wait_for_timeout(400)
-    page.locator(".sysmenu .row", has_text="UPDATE").first.click()
+    page.locator(".sysmenu .row", has_text="SYSTEM INFO").first.click()      # RESTART PLAYER lives on SYSTEM INFO
     page.click("[data-act=restart]")
     page.click("[data-act=confirm]")
     page.wait_for_function("document.getElementById('nolink').hidden === true", timeout=3000)   # refused: no shield left behind
@@ -129,7 +129,7 @@ def test_confirming_restart_backend_shows_it_at_once_and_a_failed_command_clears
 def test_confirming_restart_shows_the_shield_until_the_state_after_the_drop(page):
     page.click("[data-tab=sys]")
     page.wait_for_timeout(400)
-    page.locator(".sysmenu .row", has_text="UPDATE").first.click()
+    page.locator(".sysmenu .row", has_text="SYSTEM INFO").first.click()      # RESTART PLAYER lives on SYSTEM INFO
     page.click("[data-act=restart]")
     page.click("[data-act=confirm]")
     page.wait_for_selector("#nolink:not([hidden])")
