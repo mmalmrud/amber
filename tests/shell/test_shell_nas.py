@@ -238,9 +238,9 @@ def test_browse_servers_artists_album_with_play_header(nas):
 
 def test_track_sheet_offers_play_from_here_and_queue_actions_edit_the_mpd_queue(nas):
     open_album(nas)
-    nas.locator(".brow", has_text="Blue in Green").click()
+    nas.locator(".brow", has_text="Blue in Green").locator(".more").click()
     labels = nas.locator(".sheet .sbtn").all_inner_texts()
-    assert labels == ["PLAY FROM HERE", "PLAY NOW", "PLAY NEXT", "ADD TO QUEUE"]
+    assert labels == ["PLAY FROM HERE", "ONLY THIS TRACK", "PLAY NEXT", "ADD TO QUEUE"]
     nas.get_by_text("PLAY FROM HERE").click()
     nas.wait_for_selector(".now .title")
     nas.evaluate("document.querySelector('[data-tab=now]').click()")

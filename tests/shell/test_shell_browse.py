@@ -113,26 +113,78 @@ def test_infinite_scroll_loads_next_page_and_covers_are_lazy(page):
     assert page.errors == []
 
 
-def test_track_tap_opens_action_sheet_with_source_actions(page):
+def open_more(pg, n):
+    pg.locator(".brow.br-t").nth(n).locator(".more").click()
+    pg.wait_for_selector(".sheet")
+
+
+def test_track_tap_plays_from_here_and_plus_queues_and_more_opens_the_sheet(page):
+    """UX2-14: row tap = PLAY FROM HERE (one tap), '+' = ADD TO QUEUE with the QUEUED feedback, '...' = the full sheet."""
     open_chill(page)
-    page.locator(".brow.br-t").nth(2).click()
-    page.wait_for_selector(".sheet")
-    labels = page.locator(".sbtn").all_inner_texts()
-    assert labels == ["PLAY FROM HERE", "PLAY NOW", "PLAY NEXT", "ADD TO QUEUE"]    # nothing for remove/reorder on Spotify
+    row = page.locator(".brow.br-t").nth(2)
+    assert page.evaluate("Math.min(...[...document.querySelectorAll('.brow.br-t:nth-child(-n+4) .plus, .brow.br-t:nth-child(-n+4) .more')].map(b => Math.min(b.offsetHeight, b.offsetWidth)))") >= 64
+    assert row.locator(".plus").inner_text() == "+" and row.locator(".more").inner_text() == "..."
+    row.locator(".plus").click()                                           # '+' queues straight away: no sheet
+    page.wait_for_selector(".brow.br-t .qdone")
+    assert page.locator(".sheet").count() == 0
+    assert plays(page)[-1] == {"uri": "spotify:track:t2", "action": "queue"}
+    assert row.locator(".qdone").inner_text() == "QUEUED" and row.locator(".plus.done").count() == 1
+    assert page.locator("#toast").count() == 0
+    open_more(page, 2)                                                     # '...' opens the sheet, the button reads IN QUEUE (1)
+    assert page.locator(".sbtn").all_inner_texts() == ["PLAY FROM HERE", "ONLY THIS TRACK", "PLAY NEXT", "IN QUEUE (1)"]
     assert page.evaluate("Math.min(...[...document.querySelectorAll('.sbtn')].map(b => b.offsetHeight))") >= 64
-    page.get_by_text("ADD TO QUEUE").click()
-    page.wait_for_selector(".sbtn.done")                                   # the sheet stays open: the button reads IN QUEUE (1)
-    assert page.locator(".sbtn.done").inner_text() == "IN QUEUE (1)"
+    assert page.evaluate("parseFloat(getComputedStyle(document.querySelector('.stitle .nm')).fontSize)") >= 26
+    page.get_by_text("PLAY NEXT").click()
+    page.wait_for_function("document.querySelectorAll('.sbtn.done').length === 2")
     page.click(".sheet .sx")
     page.wait_for_selector(".sheet", state="detached")
-    assert plays(page)[-1] == {"uri": "spotify:track:t2", "action": "queue"}
-    assert page.locator("#toast").count() == 0
-    page.locator(".brow.br-t").nth(4).click()
-    page.get_by_text("PLAY FROM HERE").click()
+    assert plays(page)[-1] == {"uri": "spotify:track:t2", "action": "next"}
+    n = len(plays(page))
+    page.locator(".brow.br-t").nth(4).click(position={"x": 120, "y": 30})  # tap on the row: plays from here, to NOW, no sheet
+    page.wait_for_selector("text=NOW PLAYING")
+    assert len(plays(page)) == n + 1
     assert plays(page)[-1] == {"path": "spotify:playlist:chill", "action": "from_here", "from_item_id": "spotify:track:t4", "index": 4,
                               "following": plays(page)[-1]["following"]}
     assert plays(page)[-1]["following"][:2] == ["spotify:track:t5", "spotify:track:t6"] and len(plays(page)[-1]["following"]) == 45
-    page.wait_for_selector("text=NOW PLAYING")                             # play actions go to NOW
+    assert page.errors == []
+
+
+def test_track_long_press_opens_sheet_and_only_this_track_plays_one(page):
+    open_chill(page)
+    box = page.locator(".brow.br-t").nth(2).bounding_box()
+    page.mouse.move(box["x"] + 200, box["y"] + 30)
+    page.mouse.down()
+    page.wait_for_timeout(650)
+    page.mouse.up()
+    page.wait_for_selector(".sheet")
+    assert not any(p.get("action") == "from_here" for p in plays(page))     # the long press did not also play
+    page.get_by_text("ONLY THIS TRACK").click()
+    assert plays(page)[-1] == {"uri": "spotify:track:t2", "action": "now"}
+    page.wait_for_selector("text=NOW PLAYING")
+    assert page.errors == []
+
+
+def test_track_and_collection_sheets_share_order_and_the_encoder_reaches_it(page):
+    open_chill(page)
+    page.wait_for_function("window.amberMock.grabbed() && document.querySelectorAll('.brow.br-t').length > 3")
+    for _ in range(6):
+        page.keyboard.press("ArrowDown")
+        if page.locator(".brow.br-t.focus").count():
+            break
+    focused(page, ".brow.br-t")
+    page.keyboard.press("Enter")                                           # the encoder opens the full sheet (one push), first button focused
+    page.wait_for_selector(".sheet")
+    focused(page, ".sheet .sbtn")
+    track = page.locator(".sbtn").all_inner_texts()
+    page.keyboard.press("ArrowDown")                                       # reach ONLY THIS TRACK, then PLAY NEXT, then ADD TO QUEUE
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".sbtn.done")
+    assert plays(page)[-1]["action"] == "queue" and page.locator(".sbtn.done").inner_text() == "IN QUEUE (1)"
+    page.click(".sheet .sx")
+    page.wait_for_selector(".sheet", state="detached")
+    assert track == ["PLAY FROM HERE", "ONLY THIS TRACK", "PLAY NEXT", "ADD TO QUEUE"]
     assert page.errors == []
 
 
@@ -156,6 +208,17 @@ def test_long_press_on_album_row_opens_sheet_and_tap_does_not(page):
     page.wait_for_selector(".bdetail")
     page.get_by_role("button", name="SHUFFLE").click()
     assert plays(page)[-1] == {"uri": "spotify:playlist:chill", "action": "now", "shuffle": True}
+    assert page.errors == []
+
+
+def test_collection_rows_have_more_not_plus_and_the_same_sheet_order(page):
+    enter_spotify(page)
+    row = page.locator(".brow", has_text="Kind of Blue").first
+    assert row.locator(".plus").count() == 0
+    row.locator(".more").click()
+    page.wait_for_selector(".sheet")
+    assert page.locator(".sbtn").all_inner_texts() == ["PLAY NOW", "SHUFFLE", "PLAY NEXT", "ADD TO QUEUE"]    # play, play, next, queue as on tracks
+    assert page.locator(".bdetail").count() == 0
     assert page.errors == []
 
 
@@ -395,8 +458,7 @@ def test_play_from_here_follows_the_reversed_order_on_screen(page):
     open_chill(page)
     page.locator("[data-act=reverse]").click()
     page.wait_for_function("document.querySelectorAll('.brow.br-t').length === 60")
-    page.locator(".brow.br-t").nth(1).click()                              # the second row on screen = the second last of the playlist
-    page.get_by_text("PLAY FROM HERE").click()
+    page.locator(".brow.br-t").nth(1).click(position={"x": 120, "y": 30})   # the second row on screen = the second last of the playlist; a tap plays from here
     p = plays(page)[-1]
     assert p["from_item_id"] == "spotify:track:t58" and p["index"] == 58 and p["order"] == "reverse"
     assert p["following"][:3] == ["spotify:track:t57", "spotify:track:t56", "spotify:track:t55"] and len(p["following"]) == 50

@@ -479,5 +479,7 @@ export const SV = {
   'REFUSED IN {time} IF NOT ANSWERED': 'AVBRYTS OM {time} UTAN SVAR', 'CONFIRM': 'BEKRÄFTA', 'NO PAIRING TO CONFIRM': 'INGEN PARNING ATT BEKRÄFTA', 'accept must be true or false': 'accept måste vara true eller false',
   // impl-notes
   'IN QUEUE ({n})': 'I KÖN ({n})', 'QUEUED': 'I KÖN', 'QUEUED x{n}': 'I KÖN x{n}',
+  // impl-sheet
+  'ONLY THIS TRACK': 'BARA DEN HÄR LÅTEN',
 };
 
