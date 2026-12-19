@@ -2,6 +2,7 @@
 // Choosing a value here changes nothing; APPLY saves it and applies it (restart: the existing backend restart; install: update.install;
 // reboot: the existing reboot), RETURN goes back without writing anything. The running value (state.audio.running) is marked.
 import { store } from '../store.js';
+import { focus } from '../focus.js';
 import { h, fmtValue, labelFor, clamp } from '../dom.js';
 import { subhead } from './dsp.js';
 import { textProblem } from '../controls.js';
@@ -76,35 +77,36 @@ export function createApply(c) {
       const nameOf = v => fmtValue(sc, v), dr = () => cur.draft;
       let body, paint;
       if (list) {
-        const btns = list.map(v => h('button', { class: 'btn', 'data-val': String(v), onclick: () => pick(v) }, (same(v, run) ? '● ' : '') + nameOf(v)));
+        const btns = list.map(v => h('button', { class: 'btn', 'data-val': String(v), onclick: () => pick(v) }, nameOf(v)));
         paint = () => btns.forEach((b, i) => b.classList.toggle('on', same(list[i], dr())));
         const seg = h('div', { class: 'seg' }, btns);
-        body = h('div', { class: 'row sr', 'data-role': 'choices' }, h('span', { class: 'lbl' }, labelFor(key, sc)), seg);
+        body = h('div', { class: 'row sr', 'data-role': 'choices', 'aria-label': labelFor(key, sc) }, seg);       // the crumb names the setting: no repeated label here
         items.push({ el: body, kind: 'edit', step: d => { const i = list.findIndex(v => same(v, dr())); pick(list[clamp((i < 0 ? 0 : i) + Math.sign(d), 0, list.length - 1)]); } });
       } else if (sc.type === 'string') {                              // a text field: only the draft changes, nothing is written until APPLY
         const input = h('input', { class: 'sfield', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': labelFor(key, sc), value: String(dr() ?? '') });
         if (sc.max_len) input.maxLength = sc.max_len;
         input.addEventListener('input', () => { if (!cur.busy) { cur.draft = input.value.trim(); cur.err = null; ok.classList.toggle('dis', !canApply()); } });
         paint = () => {};
-        body = h('div', { class: 'row', 'data-role': 'choices' }, h('span', { class: 'lbl' }, labelFor(key, sc)), input);
+        body = h('div', { class: 'row', 'data-role': 'choices' }, input);
         items.push({ el: body, kind: 'press', activate: () => input.focus() });
       } else {
         const step = sc.step || 1, lo = sc.min ?? -Infinity, hi = sc.max ?? Infinity, dec = (String(step).split('.')[1] || '').length;
         const val = h('span', { class: 'v' }, '');
         const nudge = d => typeof dr() === 'number' && pick(+clamp((dr() ?? 0) + Math.sign(d) * step, lo, hi).toFixed(dec));
         paint = () => { val.textContent = nameOf(dr()); };
-        body = h('div', { class: 'row', 'data-role': 'choices' }, h('span', { class: 'lbl' }, labelFor(key, sc)),
+        body = h('div', { class: 'row', 'data-role': 'choices' },
           h('span', { class: 'val' }, h('button', { class: 'arr', 'aria-label': 'decrease', onclick: () => nudge(-1) }, '<'), val, h('button', { class: 'arr', 'aria-label': 'increase', onclick: () => nudge(1) }, '>')));
         items.push({ el: body, kind: 'edit', step: nudge });
       }
-      const runRow = h('div', { class: 'row ro', 'data-role': 'running' }, h('span', {}, t('RUNNING NOW')), h('span', { class: 'v' }, nameOf(run)));
+      const runRow = h('div', { class: 'runnow', 'data-role': 'running' }, h('span', {}, t('RUNNING NOW')), h('span', { class: 'v' }, nameOf(run)));      // a flat info line, not a control
       const ret_ = h('button', { class: 'btn big sbtn', 'data-act': 'apply-return', onclick: ret }, t('RETURN'));
       const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'apply-go', onclick: () => canApply() && apply() }, t('APPLY'));
       const canApply = () => !cur.busy && !(sc.type === 'string' && textProblem(sc, dr() ?? '')) && (!same(dr(), run) || !same(dr(), store.get(key)));
       function pick(v) { if (cur.busy) return; cur.draft = v; cur.err = null; paint(); ok.classList.toggle('dis', !canApply()); }
       paint(); ok.classList.toggle('dis', !canApply());
       items.push({ el: ret_, kind: 'press', activate: ret }, { el: ok, kind: 'press', activate: () => canApply() && apply() });
-      return h('div', { class: 'scroll applymenu' }, head, h('div', { class: 'stack' }, body, runRow),
+      if (!cur.focused) { cur.focused = true; queueMicrotask(() => focus.setIndex(1)); }          // first focus: the current value (item 0 is BACK), not RETURN
+      return h('div', { class: 'scroll applymenu' }, head, h('div', { class: 'stack' }, body), runRow,
         h('div', { class: 'note', 'data-role': 'apply-text' }, textFor(sc.apply)),
         cur.err ? h('div', { class: 'note bad', 'data-role': 'apply-error' }, t('INSTALL FAILED: {why}', { why: tr(cur.err).toUpperCase().slice(0, 90) })) : null,
         h('div', { class: 'sgrid' }, ret_, ok));

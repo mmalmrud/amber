@@ -1,4 +1,5 @@
 // SYS: list menu and its sub-screens.
+import { idleGroup } from './idle.js';
 import { store } from '../store.js';
 import { h } from '../dom.js';
 import { settingRow, segmented } from '../controls.js';
@@ -68,8 +69,9 @@ function audio(ctx, items) {
 }
 function display(ctx, items) {
   const dk = DISPLAY_KEYS.filter(k => store.schemaFor(k) && store.schemaFor(k).ui !== false);
-  const idle = [...store.keys(/^(display|standby)\./)].filter(k => !DISPLAY_KEYS.includes(k));
-  return oneCol(ctx, items, t('DISPLAY & IDLE'), [[t('DISPLAY'), dk], [t('IDLE & STANDBY'), idle]], t('CHANGES APPLY LIVE · ANY TOUCH OR ENCODER TURN WAKES THE SCREEN'));
+  const first = oneCol(ctx, items, t('DISPLAY & IDLE'), [[t('DISPLAY'), dk]], null);          // impl-pages: the idle group is its own ordered block (idle.js)
+  first.append(idleGroup(items), h('div', { class: 'note' }, t('CHANGES APPLY LIVE · ANY TOUCH OR ENCODER TURN WAKES THE SCREEN')));
+  return first;
 }
 const isOut = sub => sub === 'outputs' || (sub || '').startsWith('out:') || (sub || '').startsWith('dev:');
 export function createSys(ctx, route) {
