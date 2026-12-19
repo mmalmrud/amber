@@ -9,6 +9,15 @@ let items = [], idx = 0, held = null, editing = false, visible = false, onTabs =
 let sticky = () => false;
 const modeSubs = new Set();
 
+// impl-states: an item under the NO LINK banner is dimmed and inert (css pointer-events:none); the ring steps over it and a push on it does nothing.
+const inert = it => !!it?.el?.isConnected && getComputedStyle(it.el).pointerEvents === 'none';
+// Next live (not inert) item from `from` in direction `s`; if there is none that way, the nearest live one the other way; else stay.
+function step(from, s) {
+  for (let i = from + s; i >= 0 && i < items.length; i += s) if (!inert(items[i])) return i;
+  if (!inert(items[from])) return from;
+  for (let i = from - s; i >= 0 && i < items.length; i -= s) if (!inert(items[i])) return i;
+  return from;
+}
 const cur = () => (onTabs ? tabs : items[idx]);
 function paint() {
   document.querySelectorAll('.tab.focus, .tab.editing').forEach(e => e.classList.remove('focus', 'editing'));
@@ -62,7 +71,7 @@ export const focus = {
     const s = Math.sign(d);
     if (onTabs) { if (s > 0 && items.length) { onTabs = false; idx = 0; } }
     else if (idx === 0 && s < 0 && tabs) onTabs = true;
-    else idx = clamp(idx + s, 0, items.length - 1);
+    else idx = step(idx, s);
     paint();
   },
   push() {
@@ -70,6 +79,7 @@ export const focus = {
     arm();
     const it = cur(); if (!it) return;
     if (!visible) { visible = true; paint(); return; }
+    if (inert(it)) return;
     if (editing) { editing = false; paint(); }
     else if (it.kind === 'edit') { editing = true; paint(); }
     else it.activate?.();

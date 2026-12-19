@@ -92,7 +92,7 @@ export function createBrowse(ctx) {
   const crumbs = () => stack.map(f => tr(f.label || f.title || '')).filter(Boolean);
 
   // ------------------------------------------------------------------ view hooks
-  function sig() { return `${cur?.id}/${signedIn()}/${authState()}`; }
+  function sig() { return `${cur?.id}/${signedIn()}/${authState()}/${cur?.error ? failPart(netDown(cur.error)) : ""}`; }      // impl-states: the cause line follows the network state
   function update() {
     if (cur?.signin && signedIn()) { cur.signin = false; cur.error = null; if (cur.kind === 'page') load(cur); else runSearch(cur.q, true); }
   }
@@ -109,7 +109,7 @@ export function createBrowse(ctx) {
       const tog = ['spotify', 'nas', 'youtube'].map(s => {
         const ok = CAPS[s].ready;
         return h('button', { class: 'btn stog' + (cur.source === s ? ' on' : '') + (ok ? '' : ' d'), 'data-source': s,
-          onclick: () => (ok ? (cur.source = s, runSearch(cur.q, true), head2()) : setup(s)) }, CAPS[s].name);
+          onclick: () => (ok ? (cur.source = s, runSearch(cur.q, true), head2()) : setup(s)) }, (ok ? '' : '+ ') + CAPS[s].name);
       });
       head = subhead(ctx, [], '', () => api.back(false), input, h('div', { class: 'stoggle' }, tog));
       head.querySelector('.crumb').remove();
@@ -119,7 +119,7 @@ export function createBrowse(ctx) {
     } else {
       revBtn = h('button', { class: 'btn big brev', 'data-act': 'reverse', onclick: () => toggleRev(cur), hidden: true }, t('REVERSE'));
       head = subhead(ctx, [], crumbs(), () => api.back(false), revBtn,
-        h('button', { class: 'btn big', onclick: () => api.search(srcOf(cur.path)) }, t('SEARCH')));
+        h('button', { class: 'btn big', 'data-act': 'search', onclick: () => { if (!cur?.error) api.search(srcOf(cur.path)); } }, t('SEARCH')));
       crumbEl = head.querySelector('.crumb');
       headEls = [head.querySelector('.bk'), revBtn, head.lastElementChild];
     }
@@ -341,6 +341,13 @@ export function createBrowse(ctx) {
     if (b) kids.push(b);
     return !!b;
   }
+  // Which part failed, from what the store knows: our own link to the network, or the service behind it.
+  function failPart(netErr) {
+    const n = store.state?.network;
+    const online = !n || n.ethernet?.connected || n.wifi?.state === 'connected';
+    if (!online) return n.wifi?.connecting ? 'WI-FI IS CONNECTING, NOT ONLINE YET' : 'AMBER IS OFFLINE: CHECK WI-FI OR CABLE';
+    return netErr ? 'AMBER IS ONLINE, THE SERVICE DID NOT ANSWER' : 'AMBER IS ONLINE, THE SERVICE REPORTED AN ERROR';
+  }
   function status(f, empty, banner) {
     const out = [];
     if (f.reauth && !f.signin && !banner) {
@@ -353,9 +360,12 @@ export function createBrowse(ctx) {
       out.push(h('div', { class: 'bcenter' }, h('div', {}, what), h('button', { class: 'btn big signin', onclick: go }, t('SIGN IN TO SPOTIFY'))));
       focusItems.push({ el: out.at(-1).querySelector('button'), kind: 'press', activate: go });
     } else if (f.error) {
-      const off = netDown(f.error);
-      out.push(note(off && (f.kind === 'search' ? f.source : srcOf(f.path)) === 'spotify' ? t('NETWORK DOWN: CANNOT REACH SPOTIFY') : t('COULD NOT LOAD: {why}', { why: tr(f.error).toUpperCase().slice(0, 60) }), 'd neterr'));
-      out.push(pressRow('retry', t('TAP TO RETRY'), () => (f.kind === 'search' ? runSearch(f.q, true) : load(f, f.items.length > 0 && f.next != null))));
+      const off = netDown(f.error), src = f.kind === 'search' ? f.source : srcOf(f.path), spot = off && src === 'spotify';
+      const retry = () => (f.kind === 'search' ? runSearch(f.q, true) : load(f, f.items.length > 0 && f.next != null));
+      const btn = h('button', { class: 'btn big retry', 'data-act': 'retry', onclick: retry }, t('RETRY'));
+      out.push(h('div', { class: 'bcenter neterr' }, h('div', { class: 'em' }, spot ? t('NETWORK DOWN: CANNOT REACH SPOTIFY') : t('COULD NOT LOAD: {why}', { why: tr(f.error).toUpperCase().slice(0, 60) })),
+        h('div', { class: 'd ec' }, t(failPart(off))), btn, h('div', { class: 'd es' }, t('SEARCH IS OFF UNTIL THIS WORKS'))));
+      focusItems.push({ el: btn, kind: 'press', activate: retry });
     } else if (f.loading) out.push(loadingNote());
     else if (empty) out.push(note(empty, 'd'));
     return out;
@@ -369,7 +379,9 @@ export function createBrowse(ctx) {
     more = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && f === cur && !f.loading && f.next != null && !f.error) load(f, true); }, { root: list, rootMargin: '320px' });
     focusItems.length = 0;
     if (revBtn) revBtn.hidden = !reversible(f);
-    for (const el of headEls) if (el && !el.hidden) focusItems.push({ el, kind: 'press', activate: () => el.click() });
+    const sb = headEls.find(el => el?.dataset?.act === 'search');
+    if (sb) sb.classList.toggle('dis', !!f.error);           // impl-states: SEARCH cannot work while the page itself failed to load (the error block says so)
+    for (const el of headEls) if (el && !el.hidden && !(el === sb && f.error)) focusItems.push({ el, kind: 'press', activate: () => el.click() });
     headN = focusItems.length;      // the header buttons, in reading order, before the rows
     const kids = [];
     if (f.kind === 'search') searchBody(f, kids); else pageBody(f, kids);

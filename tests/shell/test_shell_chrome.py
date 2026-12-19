@@ -84,7 +84,7 @@ def test_offline_banner_dims_and_blocks_the_view(page):
     page.evaluate("import('/js/store.js').then(m => m.store.setConnected(false))")
     page.wait_for_selector("#nolink:not([hidden])")
     box = page.locator("#nolink").bounding_box()
-    assert box["width"] == 960 and box["height"] == 40
+    assert box["width"] == 960 and box["height"] == 28           # impl-states: a 28 px row, the view starts under it
     assert page.inner_text("#nolink") == "NO LINK TO AMBER · RETRYING"
     assert float(page.evaluate("getComputedStyle(document.getElementById('view')).opacity")) < 0.5
     assert page.evaluate("getComputedStyle(document.getElementById('view')).pointerEvents") == "none"

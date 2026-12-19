@@ -66,10 +66,10 @@ def plays(pg):
     return pg.evaluate("window.amberMock.dev.plays")
 
 
-def test_nas_entry_is_greyed_and_opens_the_add_wizard(page):
+def test_nas_entry_reads_as_an_action_and_opens_the_add_wizard(page):
     page.click("[data-tab=src]")
     nas = page.locator(".src .row.nas")
-    assert "NOT SET UP" in nas.inner_text() and "NAS LIBRARY" in nas.inner_text()
+    assert "SET UP NAS" in nas.inner_text() and "ADD >" in nas.inner_text()      # impl-states: not greyed, it is an action
     nas.click()
     page.wait_for_timeout(300)
     assert page.locator(".brow").count() == 0 and "SRC > NAS" in page.inner_text(".subhead .title")      # the ADD NAS wizard, not a note
@@ -303,7 +303,7 @@ def test_search_debounce_groups_more_and_recent_queries(page):
     page.wait_for_selector(".sfield")
     page.wait_for_function("document.activeElement.classList.contains('sfield')")   # focus on entry: squeekboard pops up
     assert "TYPE TO SEARCH" in page.inner_text(".blist")
-    assert page.locator(".stog.d").inner_text() == "NAS"
+    assert page.locator(".stog.d").inner_text() == "+ NAS"
     page.locator(".stog.d").click()                                       # an unset source leads to its setup (the SRC list), no note
     page.wait_for_selector(".src")
     assert page.locator("#note").is_hidden() and page.locator(".stog").count() == 0
@@ -350,9 +350,9 @@ def test_not_signed_in_and_error_retry_and_unavailable_section(browser, server):
     pg.evaluate("window.amberMock.dev.fail = 'Spotify API home failed (500)'")
     pg.click("[data-tab=src]")
     pg.get_by_text("SPOTIFY").first.click()
-    pg.wait_for_selector(".brow.retry")
+    pg.wait_for_selector(".neterr .retry")
     assert "COULD NOT LOAD" in pg.inner_text(".blist")
-    pg.click(".brow.retry")                                                # the retry row works
+    pg.click(".neterr .retry")                                                # the retry row works
     pg.wait_for_selector(".brow.br-b")
     pg.close()
 

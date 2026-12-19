@@ -50,8 +50,8 @@ def status(pg, name):
 def test_every_row_has_a_status_word(browser, server):
     pg = open_src(browser, server)
     assert pg.locator(".srow .st").count() == 5
-    for name in ("NAS LIBRARY", "SPOTIFY", "BLUETOOTH", "YOUTUBE", "USB"):
-        assert status(pg, name) in {"PLAYING", "READY", "NOT CONNECTED", "NOT SET UP", "UNAVAILABLE"}, name
+    for name in ("SET UP NAS", "SPOTIFY", "BLUETOOTH", "YOUTUBE", "USB"):
+        assert status(pg, name) in {"PLAYING", "READY", "NOT CONNECTED", "ADD >", "UNAVAILABLE"}, name
     pg.close()
 
 
@@ -149,9 +149,9 @@ def test_nas_and_spotify_rows_show_no_reachability(browser, server):
     pg.close()
 
 
-def test_unconfigured_nas_still_says_not_set_up(browser, server):
+def test_unconfigured_nas_reads_as_an_action(browser, server):
     pg = open_src(browser, server)
     pg.evaluate("amberMock.state.nas.servers = []; amberMock.push()")
     pg.wait_for_timeout(300)
-    assert status(pg, "NAS LIBRARY") == "NOT SET UP"
+    assert status(pg, "SET UP NAS") == "ADD >"
     pg.close()

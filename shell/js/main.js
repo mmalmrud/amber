@@ -143,7 +143,7 @@ focus.onMode(m => {
   stMode.hidden = false; stMode.dataset.mode = m; setText(stMode, t(m === 'nav' ? 'NAV' : 'VOL')); header();
   if (m === 'vol') modeT = setTimeout(() => { stMode.hidden = true; header(); }, 1500);
 });
-// The link banner (#nolink): NO LINK = a 40 px banner over the top of the dimmed view; RESTARTING = the same element as a full-screen
+// The link banner (#nolink): NO LINK = a 28 px banner row above the view (BACK stays live, the rest dimmed); RESTARTING = the same element as a full-screen
 // shield (over the tab bar too), so presses are not lost silently: a press on it only flashes it. Back to normal when the new backend's state arrives.
 const linkEl = $('nolink');
 linkEl.addEventListener('pointerdown', () => { if (linkEl.dataset.v === 'restarting') { linkEl.classList.add('tapped'); setTimeout(() => linkEl.classList.remove('tapped'), 250); } });
