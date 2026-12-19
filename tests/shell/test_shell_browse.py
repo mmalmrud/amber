@@ -149,6 +149,31 @@ def test_track_tap_plays_from_here_and_plus_queues_and_more_opens_the_sheet(page
     assert page.errors == []
 
 
+def test_sv_row_tap_plus_and_sheet_labels(page):
+    """UX2-14 in Swedish: same behaviour, SV sheet order and wording, QUEUED feedback."""
+    page.evaluate("import('/js/i18n.js').then(m => m.setLang('sv'))")
+    page.wait_for_timeout(200)
+    page.click("[data-tab=src]")
+    page.get_by_text("SPOTIFY").first.click()
+    page.wait_for_selector(".brow")
+    page.get_by_text("VISA ALLA SPELLISTOR").click()
+    page.locator(".tile", has_text="Chill").first.click()
+    page.wait_for_selector(".brow.br-t")
+    row = page.locator(".brow.br-t").nth(2)
+    row.locator(".plus").click()
+    page.wait_for_selector(".brow.br-t .qdone")
+    assert plays(page)[-1] == {"uri": "spotify:track:t2", "action": "queue"} and page.locator(".sheet").count() == 0
+    assert row.locator(".qdone").inner_text() == "I KÖN"
+    row.locator(".more").click()
+    page.wait_for_selector(".sheet")
+    assert page.locator(".sbtn").all_inner_texts() == ["SPELA FRÅN HÄR", "BARA DEN HÄR LÅTEN", "SPELA NÄSTA", "I KÖN (1)"]
+    page.click(".sheet .sx")
+    page.wait_for_selector(".sheet", state="detached")
+    page.locator(".brow.br-t").nth(4).click(position={"x": 120, "y": 30})
+    page.wait_for_function("window.amberMock.dev.plays.at(-1).action === 'from_here'")
+    assert page.errors == []
+
+
 def test_track_long_press_opens_sheet_and_only_this_track_plays_one(page):
     open_chill(page)
     box = page.locator(".brow.br-t").nth(2).bounding_box()
