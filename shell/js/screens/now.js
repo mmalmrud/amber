@@ -7,7 +7,8 @@ import { motion, marquee } from '../fx.js';
 import { spotifyHint } from './src.js';
 import { btConnected } from './bluetooth.js';
 import { t, tr, errText, lang } from '../i18n.js';
-import { sleepLabel, recordRecent } from './strip.js';
+import { sleepLeft, recordRecent } from './strip.js';      // impl-sleep (sleepLeft)
+import { createSleep } from './sleep.js';          // impl-sleep
 import { queueLabel } from '../qcount.js';          // impl-notes
 
 // Nothing loaded on SPOTIFY: say what is missing (engine down / not paired) or how to start.
@@ -40,9 +41,16 @@ export function createNow(ctx) {
   const volTxt = h('span'), volFill = h('i'), volBar = h('div', { class: 'volbox', role: 'slider', 'aria-label': 'volume' }, volFill, volTxt);
   const muteBtn = h('button', { class: 'btn big tb mutebtn', 'aria-label': 'mute', onclick: () => ctx.cmd('volume.mute', { on: !store.state?.volume?.muted }).catch(fail) }, t('MUTE'));
   const modes = h('span', { class: 'modes' });
-  // sleep timer countdown after the source name while it runs; a tap cancels it (SRC > the strip sets it)
-  const sleepTag = h('span', { class: 'sleeptag', hidden: true, role: 'button', onclick: () => ctx.cmd('sleep.set', { minutes: 0 }).catch(fail) });
-  function paintSleep() { const x = sleepLabel(); sleepTag.hidden = !x; if (sleepTag.textContent !== x) sleepTag.textContent = x; }
+  // impl-sleep: SLEEP button next to QUEUE/MUTE: opens NOW > SLEEP TIMER (OFF/15/30/60/90); while the timer runs it shows the time left
+  const sleepTop = h('span'), sleepTime = h('small', { hidden: true });
+  const sleepBtn = h('button', { class: 'btn big sleepbtn', 'aria-label': 'sleep timer', onclick: () => ctx.go('now', 'sleep') }, sleepTop, sleepTime);
+  let sleepEl = null;
+  function paintSleep() {
+    const l = sleepLeft(), x = l == null ? '' : mmss(l);
+    sleepBtn.classList.toggle('run', l != null); sleepTime.hidden = !x;
+    if (sleepTime.textContent !== x) sleepTime.textContent = x;
+    if (sleepTop.textContent !== t('SLEEP')) sleepTop.textContent = t('SLEEP');
+  }
   // CHOOSE A SOURCE: the empty NOW screen has no live transport; this goes to SRC
   const chooseBtn = h('button', { class: 'btn big choose', onclick: () => ctx.go('src') }, t('CHOOSE A SOURCE'));
   // an error of this screen (STREAM STALLED from the YouTube player, a refused video command) takes the place of the album line
@@ -59,13 +67,13 @@ export function createNow(ctx) {
     h('div', { class: 'top' },
       h('div', { class: 'cover' }, canvas),
       h('div', { class: 'info' },
-        h('div', { class: 'lbl' }, glyph, nowTxt, srcLab, modes, sleepTag), title, artist, album, errLine, h('div', { class: 'spacer' }), chooseBtn, pg,
+        h('div', { class: 'lbl' }, glyph, nowTxt, srcLab, modes), title, artist, album, errLine, h('div', { class: 'spacer' }), chooseBtn, pg,      // impl-sleep: no sleep tag in .lbl any more
         h('div', { class: 'times' }, tl, td))),
     // bottom control band, anchored to the bottom edge: prev/play/next | QUEUE (SHOW VIDEO) | MUTE, volume -/bar/+ (every button >= 64 px high and wide)
     h('div', { class: 'transport' },
       prevBtn, playBtn, nextBtn,
       h('div', { class: 'sp' }),
-      queueBtn, vidBtn,
+      queueBtn, vidBtn, sleepBtn,      // impl-sleep
       h('div', { class: 'sp' }),
       muteBtn,
       volDown, volBar, volUp));
@@ -167,6 +175,7 @@ export function createNow(ctx) {
   let lastPw = null, wasShown = false, asked = new Set(), QSRC = ['spotify', 'nas', 'youtube'], lastFocus = [false, false, false, false];
   function update() {
     const s = store.state; if (!s) return;
+    if (ctx.route?.sub === 'sleep') { sleepEl?.paint?.(); return; }       // impl-sleep: the picker is shown, not NOW
     const shown = el.isConnected;
     const pw = document.body.dataset.power || 'on';
     if (shown && (!wasShown || pw !== lastPw)) wanderLines();
@@ -228,11 +237,14 @@ export function createNow(ctx) {
   let focusItems = null;
   function syncFocus(empty, usb, bt, vid) {
     if (!focusItems) return;
-    const btns = empty ? [chooseBtn, muteBtn, volDown, volUp] : usb ? [muteBtn, volDown, volUp]
-      : [prevBtn, playBtn, nextBtn, ...(bt ? [] : [queueBtn]), ...(vid ? [vidBtn] : []), muteBtn, volDown, volUp];
+    // impl-sleep: sleepBtn is in all three lists (every source can have a sleep timer)
+    const btns = empty ? [chooseBtn, sleepBtn, muteBtn, volDown, volUp] : usb ? [sleepBtn, muteBtn, volDown, volUp]
+      : [prevBtn, playBtn, nextBtn, ...(bt ? [] : [queueBtn]), ...(vid ? [vidBtn] : []), sleepBtn, muteBtn, volDown, volUp];
     if (focusItems.length === btns.length && focusItems.every((it, i) => it.el === btns[i])) return;
     focusItems.length = 0; focusItems.push(...btns.map(b => ({ el: b, kind: 'press', activate: () => b.click() })));
     if (el.isConnected) focus.set(focusItems);
   }
-  return { sig: () => 'now', build: its => { focusItems = its; syncFocus(...lastFocus); return el; }, update };
+  return { sig: () => 'now' + (ctx.route?.sub || ''),      // impl-sleep
+   build: its => { if (ctx.route?.sub === 'sleep') { sleepEl = createSleep(ctx, its); return sleepEl; } focusItems = its;      // impl-sleep
+       syncFocus(...lastFocus); return el; }, update };
 }

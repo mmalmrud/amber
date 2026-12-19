@@ -136,7 +136,6 @@ def test_row_and_edit_are_separate_focus_items_in_order(page):
     seen = []
     page.keyboard.press("Enter")                                            # a push enters NAV and shows the cursor
     page.keyboard.press("ArrowRight")                                       # past the SEARCH header button to the first source row
-    page.keyboard.press("ArrowRight")                                       # past the home strip's SLEEP TIMER chip (no recent tiles on a fresh page)
     for _ in range(8):
         seen.append(page.evaluate("""() => { const f = document.querySelector('.focus'); if (!f) return null;
             const r = f.closest('.srow'); return [r.innerText.split('\\n')[0].trim().replace('> ', ''), f.classList.contains('edit') ? 'EDIT' : 'ROW']; }"""))
