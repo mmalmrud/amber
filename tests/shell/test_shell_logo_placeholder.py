@@ -59,3 +59,24 @@ def test_letter_strokes_survive_at_list_thumbnail_size(page):
       const d = c.getContext('2d').getImageData(x0, y0, x1 - x0, y1 - y0).data; let lit = 0;
       for (let i = 0; i < d.length; i += 4) if (d[i] > 150) lit++; return lit; }""")
     assert n >= 60
+
+
+# Device bug: the panel had display.cover_style = "color", where level() draws the source as is, so the greyscale logo showed black and white.
+GREY_PIXELS = """async ([style, entry]) => {
+  const st = await import('/js/store.js'); st.store.settings.values.display.cover_style = style; st.store.notify('settings');
+  const m = await import('/js/dither.js'); let c;
+  if (entry === 'list') c = await m.ditherCover(null, 132);
+  else if (entry === 'list-bad-url') c = await m.ditherCover('/nope-404.png', 132);
+  else { c = document.createElement('canvas'); c.width = c.height = 276; m.showCover(c, entry === 'now-bad-url' ? '/nope-404.png' : '', false, entry === 'now-phone' ? 'phone' : undefined); await new Promise(r => setTimeout(r, 700)); }
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let lit = 0, bad = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 0) { lit++; if (!(d[i] > d[i + 2] && d[i + 1] > d[i + 2])) bad++; }
+  return [lit, bad]; }"""
+
+
+@pytest.mark.parametrize("style", ["dither", "duotone", "color"])
+@pytest.mark.parametrize("entry", ["list", "list-bad-url", "now", "now-bad-url", "now-phone"])
+def test_placeholder_is_amber_in_every_style_and_entry_point(page, style, entry):
+    lit, bad = page.evaluate(GREY_PIXELS, [style, entry])
+    assert lit > 500
+    assert bad == 0                                   # every lit pixel amber (R > B and G > B), none grey or white
+
