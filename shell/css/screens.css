@@ -35,7 +35,7 @@
 .times{margin-top:6px;color:var(--d);font-size:var(--fs-m);display:flex;justify-content:space-between}
 .transport{display:flex;gap:8px;align-items:center;flex:none;margin:14px 0 8px}      /* anchored to the bottom edge of the view */
 .transport .sp{flex:1;min-width:0}
-.transport .tb{min-width:72px;padding:0}                                              /* prev / play / next: 72+ x 64 */
+.transport .tb{min-width:64px;padding:0}                                              /* prev / play / next: 64+ x 64 (the row also holds QUEUE, SLEEP and MUTE) */
 .transport .qbtn{min-width:100px;padding:0 6px}
 .transport .vidbtn{flex:none;min-width:64px;padding:0 10px;font-size:var(--fs-m);white-space:nowrap}
 .transport .mutebtn{min-width:80px;padding:0 6px}
