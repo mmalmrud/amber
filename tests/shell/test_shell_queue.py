@@ -107,7 +107,7 @@ def test_four_tabs_at_132_px_and_the_status_line_fits(page):
     page.click("[data-tab=sys]")
     page.wait_for_function("() => Math.abs(document.getElementById('tabhl').getBoundingClientRect().x - document.querySelector('[data-tab=sys]').getBoundingClientRect().x) < 2")
     hl = page.locator("#tabhl").bounding_box()
-    assert abs(hl["x"] - tabs[3]["x"]) < 2 and abs(hl["width"] - 128) < 2     # the sliding highlight sits on SYS
+    assert abs(hl["x"] - tabs[3]["x"]) < 2 and abs(hl["width"] - 132) < 2     # the sliding highlight sits on SYS
     assert page.errors == []
 
 
