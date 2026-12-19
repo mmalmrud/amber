@@ -100,7 +100,7 @@ function go(tab, sub = null) {
   render(true);
   if (changedTab && motion() === 'full' && document.body.dataset.power !== 'off') wipe();
 }
-// The tab highlight follows the active tab's real box: tab widths are flexible (a long Swedish name such as SPELAS NU widens its tab).
+// The tab highlight follows the active tab's real box. Tabs have one fixed width (--tab-w, wide enough for SPELAS NU), so they sit in the same place in every language.
 function placeHl() {
   const b = document.querySelector('.tab.active'), hl = $('tabhl');
   if (!b) return;
@@ -113,6 +113,9 @@ function wipe() {
 }
 if (params.get('mock')) window.__amber = ctx;                    // the tests drive commands (and their error paths) through it
 $('kbd').addEventListener('click', () => ctx.cmd('osk.toggle').catch(ctx.fail));
+// UX2-29: KBD (TGB) exists only while a text field is on screen (search, SAVE AS, NAS wizard, Wi-Fi password ...): the corner is the status area's otherwise.
+const kbdBtn = $('kbd'), syncKbd = () => { kbdBtn.hidden = !document.querySelector('#app input:not([type=hidden]), #app textarea'); };
+new MutationObserver(syncKbd).observe($('app'), { childList: true, subtree: true }); syncKbd();
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => go(b.dataset.tab, b.dataset.tab === route.tab ? null : null)));
 
 // Header status: while the volume changes (encoder, buttons, backend `volume` event) #st-vol shows VOL <dB> / MUTE in the top bar, in

@@ -1,6 +1,6 @@
 @font-face{font-family:VT323;src:url(../fonts/VT323-Regular.ttf) format("truetype");font-display:block}
 /* type scale: five sizes only (px at 960x544). s = small print, m = body, l = headings and buttons, xl = titles, hero = the NOW title and the + tile glyph */
-:root{--fs-s:22px;--fs-m:26px;--fs-l:32px;--fs-xl:44px;--fs-hero:72px;--a:#FFB000;--d:#B87800;--b:#805500;--hair:#3D2900;--glow-a:.45;--scan-a:.15;--mask:0;--dimmask:0}
+:root{--inset:24px;--hb-s:124px;--hb-l:200px;--tab-w:132px;--fs-s:22px;--fs-m:26px;--fs-l:32px;--fs-xl:44px;--fs-hero:72px;--a:#FFB000;--d:#B87800;--b:#805500;--hair:#3D2900;--glow-a:.45;--scan-a:.15;--mask:0;--dimmask:0}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#000;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:default}
 img,canvas{-webkit-user-drag:none;user-drag:none;-webkit-touch-callout:none}
@@ -23,9 +23,9 @@ button:active,.pressed{border-color:var(--a)!important;box-shadow:inset 0 0 0 1p
 
 /* tab bar */
 #tabs{position:absolute;left:0;right:0;top:0;height:72px;display:flex;gap:8px;padding:8px 12px;align-items:center;border-bottom:2px solid var(--hair)}
-.tab{position:relative;z-index:1;flex:none;min-width:128px;padding:0 12px;height:56px;font-size:var(--fs-l);background:transparent;border-color:var(--b);transition:color .2s}
+.tab{position:relative;z-index:1;flex:none;width:var(--tab-w);min-width:var(--tab-w);padding:0 4px;height:56px;font-size:var(--fs-l);background:transparent;border-color:var(--b);transition:color .2s}
 .tab.active{color:#000;text-shadow:none;border-color:var(--a)}
-#tabhl{position:absolute;left:12px;top:8px;width:128px;height:56px;background:var(--a);transition:transform .22s cubic-bezier(.3,.7,.2,1),width .22s;will-change:transform,width}
+#tabhl{position:absolute;left:12px;top:8px;width:var(--tab-w);height:56px;background:var(--a);transition:transform .22s cubic-bezier(.3,.7,.2,1),width .22s;will-change:transform,width}
 #status{margin-left:auto;min-width:0;overflow:hidden;display:flex;gap:12px;color:var(--d);font-size:var(--fs-m);white-space:nowrap}
 /* top bar: network, Bluetooth device (gives way with an ellipsis), play/pause; alerts and the note are never cut */
 #st-out{display:flex;gap:12px;min-width:0}
@@ -43,6 +43,7 @@ button:active,.pressed{border-color:var(--a)!important;box-shadow:inset 0 0 0 1p
 #st-mode[hidden]{display:none}
 #st-mode[data-mode=nav]{background:var(--a);color:#000;text-shadow:none}
 #kbd{flex:none;width:72px;height:56px;font-size:var(--fs-m);border-color:var(--b)}
+#kbd[hidden]{display:none}      /* only while a text field is on screen (main.js syncKbd) */
 #st-dsp{color:var(--a);animation:blink 1s steps(1) infinite}
 #st-clip{background:var(--a);color:#000;padding:0 6px;text-shadow:none}
 @keyframes blink{50%{opacity:.25}}

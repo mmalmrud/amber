@@ -5,6 +5,7 @@
 import { h } from './dom.js';
 
 const MIN_THUMB = 56;                                  // px: a finger-sized thumb however long the list is
+const STRIP = 44;                                      // px: the touch strip (a list gives up this width on the right while the strip shows)
 
 export function attachBars(root) {
   const lists = [...root.querySelectorAll('.scroll')];
@@ -15,11 +16,11 @@ export function attachBars(root) {
 export function attachBar(el) {
   const parent = el.parentNode;
   if (!parent || el._bar?.isConnected) return;
-  const blist = el.classList.contains('blist');
   const thumb = h('div', { class: 'sbthumb' }), bub = h('div', { class: 'sbbub' });
-  const bar = h('div', { class: 'sbar' + (blist ? '' : ' thin'), hidden: true }, h('div', { class: 'sbtrack' }), thumb, bub);
+  const bar = h('div', { class: 'sbar', hidden: true }, h('div', { class: 'sbtrack' }), thumb, bub);
+  const fade = h('div', { class: 'sfade', hidden: true });               // UX2-31: the last row fades out while more rows are below
   el._bar = bar; parent.classList.add('hasbar');
-  el.after(bar);
+  el.after(bar, fade);
 
   let drag = null;
   const ro = new ResizeObserver(() => sync()), mo = new MutationObserver(() => sync());
@@ -29,11 +30,14 @@ export function attachBar(el) {
     return { room, th, size, span: Math.max(1, th - size) };
   };
   function sync() {
-    if (!el.isConnected) { bar.remove(); ro.disconnect(); mo.disconnect(); return; }
+    if (!el.isConnected) { bar.remove(); fade.remove(); ro.disconnect(); mo.disconnect(); return; }
     bar.style.top = el.offsetTop + 'px'; bar.style.height = el.clientHeight + 'px';
-    bar.style.left = (el.offsetLeft + el.offsetWidth - bar.offsetWidth ) + 'px';
+    bar.style.left = (el.offsetLeft + el.offsetWidth - STRIP) + 'px';
     const g = geom();
     bar.hidden = g.room <= 1;
+    el.classList.toggle('sb-on', !bar.hidden);                   // the gutter exists only while the strip shows
+    fade.hidden = bar.hidden || el.scrollTop >= g.room - 2;
+    if (!fade.hidden) { fade.style.top = (el.offsetTop + el.clientHeight - 32) + 'px'; fade.style.left = el.offsetLeft + 'px'; fade.style.width = (el.offsetWidth - STRIP) + 'px'; }
     if (bar.hidden) return;
     thumb.style.height = g.size + 'px';
     thumb.style.transform = `translateY(${Math.round(g.span * el.scrollTop / g.room)}px)`;
@@ -58,7 +62,7 @@ export function attachBar(el) {
   const end = () => { if (!drag) return; drag = null; bar.classList.remove('drag'); };
   bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
   el.addEventListener('scroll', sync, { passive: true });
-  ro.observe(el); mo.observe(el, { childList: true });
+  ro.observe(el); mo.observe(el, { childList: true, subtree: true });
   sync();
   requestAnimationFrame(sync);                         // first layout: sizes are known only after the view is attached
 }
