@@ -232,7 +232,15 @@ def test_output_mode_switches_dsp_config(page, backend):
     row(page, "sub.crossover_hz").locator("button.arr").last.click()
     wait_for(lambda: saved(data)["sub"]["crossover_hz"] == 85, "crossover 85")
     page.wait_for_timeout(500)
-    act_until(lambda: page.get_by_text("OFF", exact=True).first.click(),          # bass management: high-pass mains OFF
+    bm = page.locator('[data-key="sub.bass_management"]')
+    def bass_off():                                              # an [X] row toggles: click only while it reads [X], then wait for [ ] so a retry never flips it back
+        if "[X]" in bm.inner_text():
+            bm.click()
+            try:
+                page.wait_for_function("document.querySelector('[data-key=\"sub.bass_management\"]').textContent.includes('[ ]')", timeout=2000)
+            except Exception:
+                pass
+    act_until(bass_off,                                          # bass management: high-pass mains OFF
               lambda: saved(data)["sub"]["bass_management"] is False, "bass management off")
     shot(page, "dsp-crossover")
     tab(page, "sys")

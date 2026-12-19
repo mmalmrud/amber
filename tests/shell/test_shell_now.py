@@ -96,6 +96,8 @@ def test_transport_fits_in_the_row_and_buttons_are_64(open_now):
         bb = b.bounding_box()
         assert bb["height"] >= 64 and bb["width"] >= 64 and 0 <= bb["x"] and bb["x"] + bb["width"] <= 960, b.inner_text()
     assert box(pg, ".volbox")["height"] >= 64
+    right = pg.evaluate("() => Math.max(...[...document.querySelectorAll('.transport .btn')].filter(e => e.getBoundingClientRect().width).map(e => e.getBoundingClientRect().right))")
+    assert right <= 944, right                                          # about 16 px spare: the Pi's Chromium renders slightly wider than the local one
 
 
 def test_volume_hold_repeats_and_accelerates(open_now):
