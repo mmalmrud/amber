@@ -2,6 +2,7 @@
 import { store } from './store.js';
 import { focus } from './focus.js';
 import { isOff } from './fx.js';
+import { listSteps, volumeSteps, makeTracker } from './accel.js';
 
 export function setupInput(ctx) {
   let swallow = false, grabbed = false, lastWake = -1e9;
@@ -37,10 +38,14 @@ export function setupInput(ctx) {
   // NAV (focus.nav()) = turn moves the cursor, push activates. On NOW itself a long-press (home would be a no-op there) enters NAV.
   const onNow = () => ctx.route.tab === 'now' && !ctx.route.sub;
   const volume = d => ctx.cmd('volume.step', { steps: Math.sign(d) * Math.abs(Math.round(d)) }).catch(e => ctx.fail?.(e));
-  const onDelta = d => {
+  const gap = makeTracker();
+  const stepDb = () => Number(store.get('audio.volume_step_db')) || 1;
+  // `fast`: a real encoder event (accelerated by turn speed); the keyboard fallback passes false and always moves one step.
+  const onDelta = (d, fast = false) => {
     if (!Math.round(d)) return;
-    if (focus.nav()) { for (let i = 0; i < Math.abs(d); i++) focus.delta(Math.sign(d)); }
-    else volume(d);
+    const dt = fast ? gap(d) : 0;
+    if (focus.nav()) focus.delta(Math.sign(d), fast && focus.accelOk() ? listSteps(d, dt, focus.count()) : Math.abs(Math.round(d)));
+    else volume(fast ? Math.sign(d) * volumeSteps(d, dt, stepDb()) : d);
   };
   const onPush = () => {
     if (focus.nav()) focus.push();
@@ -53,7 +58,7 @@ export function setupInput(ctx) {
   };
 
   store.onEvent((name, data) => {
-    if (name === 'encoder') onDelta(data.delta);
+    if (name === 'encoder') onDelta(data.delta, true);
     else if (name === 'encoder_push') onPush();
     else if (name === 'encoder_long') onLong();
     else if (name === 'home') ctx.home();

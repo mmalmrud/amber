@@ -30,10 +30,23 @@ def test_set_clamps_to_max_and_min(cfg):
 
 def test_steps_use_configured_size(cfg):
     m = model(cfg)
-    assert m.step(3) == -37.0
+    assert m.step(2) == -38.0
     cfg["audio"]["volume_step_db"] = 0.5
-    assert m.step(-4) == -39.0
-    assert m.step(1000) == -6.0
+    assert m.step(-4) == -40.0
+    for _ in range(100):                                          # repeated steps still reach the ceiling
+        m.step(4)
+    assert m.db == -6.0
+
+
+def test_one_step_call_never_raises_more_than_the_cap(cfg):
+    m = model(cfg)                                                # 1 dB steps, starts at -40
+    assert m.step(3) == -38.0                                     # capped at +2 dB
+    assert m.step(1000) == -36.0
+    assert m.step(-1000) == -80.0                                 # lowering is not capped here
+    cfg["audio"]["volume_step_db"] = 3.0
+    m.set_db(-50)
+    assert m.step(1) == -47.0                                     # a single configured step is always allowed
+    assert m.step(5) == -44.0                                     # but never more than one
 
 
 def test_headphones_have_own_volume_cap_and_start_level(cfg):
@@ -79,7 +92,7 @@ def test_headphone_rise_limit_applies_to_steps_and_not_to_lowering(cfg):
     cfg["audio"]["volume_step_db"] = 3.0
     m = model(cfg)
     m.on_headphones(True)
-    assert m.step(10) == -39.0                                    # 10 steps of 3 dB would be +30
+    assert m.step(10) == -42.0                                    # 10 steps of 3 dB would be +30: one configured step (3 dB) at most
     assert m.set_db(-80) == -80.0                                 # any drop is fine
     assert m.set_db(-60) == -74.0                                 # and from there +6 dB at most again
 
