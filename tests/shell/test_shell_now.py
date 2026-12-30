@@ -254,16 +254,20 @@ def test_focus_items_follow_the_visible_buttons(open_now):
 
 def test_one_mute_indicator_on_now(open_now):
     """UX2-21: on NOW muting shows the [X] MUTE button and MUTE in the level bar, not a third chip in the top bar."""
-    pg = open_now()
-    pg.click(".mutebtn")
-    pg.wait_for_function("window.amberMock.state.volume.muted === true")
-    pg.wait_for_timeout(300)
-    assert pg.locator(".mutebtn").inner_text() == "[X] MUTE" and pg.locator(".volbox span").inner_text() == "MUTE"
-    assert pg.locator("#st-mute").is_hidden()
-    pg.click("[data-tab=src]")                                             # elsewhere the chip is the only cue, so it shows
-    pg.wait_for_function("!document.getElementById('st-mute').hidden")
-    pg.click("[data-tab=now]")
-    pg.wait_for_function("document.getElementById('st-mute').hidden")
+    for lang, word in (("en", "MUTE"), ("sv", "TYST")):
+        pg = open_now()
+        if lang == "sv":
+            mock(pg, "m.settings.values.display.language = 'sv'; m.pushSettings();")
+            pg.wait_for_timeout(500)
+        pg.click(".mutebtn")
+        pg.wait_for_function("window.amberMock.state.volume.muted === true")
+        pg.wait_for_timeout(300)
+        assert pg.locator(".mutebtn").inner_text() == f"[X] {word}" and pg.locator(".volbox span").inner_text() == word
+        assert pg.locator("#st-mute").is_hidden()
+        pg.click("[data-tab=src]")                                         # elsewhere the chip is the only cue, so it shows
+        pg.wait_for_function("!document.getElementById('st-mute').hidden")
+        pg.click("[data-tab=now]")
+        pg.wait_for_function("document.getElementById('st-mute').hidden")
 
 
 def test_control_band_is_evenly_spaced_and_fits(open_now):
@@ -294,7 +298,7 @@ def test_metadata_line_is_not_clipped(open_now):
         pg.wait_for_timeout(600)
         alb = pg.locator(".album")
         assert alb.evaluate("e => getComputedStyle(e).textOverflow !== 'ellipsis' && getComputedStyle(e).overflow !== 'hidden' && !e.classList.contains('go') && !e.querySelector('span')")
-        assert alb.evaluate("e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1")      # everything is visible
+        assert alb.evaluate("e => { const a = e.getBoundingClientRect(), i = e.closest('.info').getBoundingClientRect(); return e.scrollWidth <= e.clientWidth + 1 && a.left >= i.left && a.right <= i.right + 1 && a.bottom <= i.bottom; }")      # everything is visible, inside the info column
         assert alb.bounding_box()["height"] >= 60                                # it wrapped to two lines
         assert "RECORDED 1959" in alb.inner_text()
         badge = pg.locator(".srcbadge")
@@ -302,3 +306,19 @@ def test_metadata_line_is_not_clipped(open_now):
         box_ = lambda sel: pg.locator(sel).bounding_box()
         assert box_(".album")["y"] + box_(".album")["height"] <= box_(".pg")["y"] and box_(".pg")["height"] == 48
         shot(pg, f"now-meta-{lang}")
+
+
+def test_very_long_album_stays_within_three_lines(open_now):
+    for lang in ("en", "sv"):
+        pg = open_now()
+        if lang == "sv":
+            mock(pg, "m.settings.values.display.language = 'sv'; m.pushSettings();")
+            pg.wait_for_timeout(500)
+        set_track(pg, "BLUE IN GREEN", "MILES DAVIS", "Kind of Blue · Columbia Records · New York · Recorded 1959 · Remastered 2009 · Legacy Edition · Mono Mix")
+        pg.wait_for_timeout(600)
+        a, g, t = box(pg, ".album"), box(pg, ".pg"), box(pg, ".transport")
+        lh = float(pg.locator(".album").evaluate("e => parseFloat(getComputedStyle(e).lineHeight)"))
+        assert a["height"] <= 3 * lh + 2, (a["height"], lh)                  # at most 3 lines, no scrolling
+        assert a["y"] + a["height"] <= g["y"] and g["y"] + g["height"] <= t["y"]
+        assert pg.locator(".album").evaluate("e => !e.classList.contains('go') && !e.querySelector('span')")
+        shot(pg, f"now-album-long-{lang}")
