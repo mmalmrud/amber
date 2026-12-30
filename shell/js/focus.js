@@ -63,15 +63,17 @@ export const focus = {
   // A new screen: the cursor goes back to its first item. NAV carries over (cursor visible), as does a tabs edit in progress (turn cycles the tabs).
   reset() { if (onTabs && nav) { idx = 0; return; } idx = 0; editing = false; onTabs = false; visible = nav; },
   cancelEdit() { editing = false; paint(); },
-  delta(d) {
+  count() { return items.length; },
+  accelOk() { return nav && visible && !editing && !onTabs; },    // a turn may move several rows (UX2-16)
+  delta(d, n = 1) {
     if (!nav) return;
     arm();
     if (!visible) { visible = true; paint(); return; }
-    if (editing) { cur()?.step?.(d); return; }
+    if (editing) { for (let i = 0; i < n; i++) cur()?.step?.(d); return; }
     const s = Math.sign(d);
     if (onTabs) { if (s > 0 && items.length) { onTabs = false; idx = 0; } }
     else if (idx === 0 && s < 0 && tabs) onTabs = true;
-    else idx = step(idx, s);
+    else for (let i = 0; i < n; i++) idx = step(idx, s);
     paint();
   },
   push() {
