@@ -19,7 +19,7 @@
 .mq.clip{text-overflow:ellipsis}
 @keyframes mq{0%,14%{transform:translateX(0)}50%,64%{transform:translateX(var(--dx))}100%{transform:translateX(0)}}
 .title{font-size:var(--fs-hero);line-height:1.05;margin-top:4px;min-height:76px}               /* readable from 2-3 m; only the title scrolls */
-.artist,.album,.errline{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.artist,.errline{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .artist{font-size:var(--fs-xl);line-height:48px;margin-top:2px}
 .album{font-size:var(--fs-l);line-height:34px;color:var(--d);margin-top:2px}
 .errline{font-size:var(--fs-l);line-height:30px;margin-top:4px;border:2px solid var(--a);padding:0 10px;align-self:flex-start;max-width:100%}      /* takes the album's place */
@@ -29,12 +29,11 @@
 .cursor{display:inline-block;width:.45em;height:.8em;background:var(--a);margin-left:3px;vertical-align:-.05em;animation:blink 1s steps(1) infinite}
 .cursor.off{display:none}
 .spacer{flex:1}
-.pg{height:32px;border:2px solid var(--b);position:relative;touch-action:none;cursor:pointer}
+.pg{height:48px;border:2px solid var(--b);position:relative;touch-action:none;cursor:pointer}
 .pg.ro{cursor:default}
 .pg i{position:absolute;inset:0;background:repeating-linear-gradient(90deg,var(--a) 0 8px,transparent 8px 10px);clip-path:inset(0 100% 0 0)}
 .times{margin-top:6px;color:var(--d);font-size:var(--fs-m);display:flex;justify-content:space-between}
 .transport{display:flex;gap:8px;align-items:center;flex:none;margin:14px 0 8px}      /* anchored to the bottom edge of the view */
-.transport .sp{flex:1;min-width:0}
 .transport .tb{min-width:64px;padding:0}                                              /* prev / play / next: 64+ x 64 (the row also holds QUEUE, SLEEP and MUTE) */
 .transport .qbtn{min-width:100px;padding:0 6px}
 .transport .vidbtn{flex:none;min-width:64px;padding:0 10px;font-size:var(--fs-m);white-space:nowrap}
@@ -530,3 +529,13 @@ html.short .netip .iprow{margin-top:4px}
 #content.nolink #view{top:28px;opacity:1;pointer-events:auto}
 #content.nolink #view:not(:has(.bhead)){opacity:.3;pointer-events:none}
 #content.nolink #view:has(.bhead) :is(.bhead>:not(.bk):not(.crumb),.bhead~*){opacity:.3;pointer-events:none}
+
+/* impl-nowpol: NOW UX2-21. One band (no .sp spacers, even 8 px gaps, the level bar takes what is left), a wrapping album line, a source badge */
+.transport .mutebtn{min-width:104px;width:104px;white-space:nowrap}
+.transport .qbtn{min-width:100px;flex:none}
+.transport .sleepbtn{flex:none}
+.volbox{flex:1 1 120px;width:auto}
+.album{white-space:normal;overflow:visible;overflow-wrap:anywhere;text-overflow:clip;line-height:34px}
+.album.sm{font-size:var(--fs-m);line-height:28px}
+.info .lbl .srcbadge{display:inline-block;border:2px solid var(--b);padding:0 8px;line-height:22px;margin-left:2px;color:var(--a)}
+.album.xs{font-size:var(--fs-s);line-height:26px}

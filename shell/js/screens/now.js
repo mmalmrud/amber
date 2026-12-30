@@ -29,10 +29,10 @@ export const TIMING = { spotifyFallbackMs: 1500, maxHoldMs: 20000, coverMaxMs: 1
 
 export function createNow(ctx) {
   const canvas = h('canvas', { width: 276, height: 276 });
-  const glyph = h('span', { class: 'glyph' }, '[>]'), srcLab = h('span'), nowTxt = document.createTextNode(' ' + t('NOW PLAYING') + ' · ');
+  const glyph = h('span', { class: 'glyph' }, '[>]'), srcLab = h('span', { class: 'srcbadge' }), nowTxt = document.createTextNode(' ' + t('NOW PLAYING') + ' · ');
   const titleTxt = h('span'), cursor = h('i', { class: 'cursor off' });
   const title = h('div', { class: 'title mq' }, titleTxt, cursor);
-  const artist = h('div', { class: 'artist' }), album = h('div', { class: 'album' });       // only the title scrolls; artist and album ellipsize
+  const artist = h('div', { class: 'artist' }), album = h('div', { class: 'album' });       // the title and the artist scroll; the album line wraps
   const fill = h('i'), pg = h('div', { class: 'pg' }, fill);
   const fail = e => (ctx.fail || (() => {}))(e);
   const tl = h('span'), td = h('span');
@@ -72,9 +72,7 @@ export function createNow(ctx) {
     // bottom control band, anchored to the bottom edge: prev/play/next | QUEUE (SHOW VIDEO) | MUTE, volume -/bar/+ (every button >= 64 px high and wide)
     h('div', { class: 'transport' },
       prevBtn, playBtn, nextBtn,
-      h('div', { class: 'sp' }),
       queueBtn, vidBtn, sleepBtn,      // impl-sleep
-      h('div', { class: 'sp' }),
       muteBtn,
       volDown, volBar, volUp));
 
@@ -123,7 +121,13 @@ export function createNow(ctx) {
     f => { const p = seekDrag; seekDrag = null; if (f != null && p != null) ctx.cmd('transport.seek', { position: Math.round(p) }).catch(fail); });
 
   // Long text scrolls with a pause at each end (shared marquee() in fx.js; ellipsis when dim or motion is reduced).
-  const wanderLines = () => requestAnimationFrame(() => { marquee(title, titleTxt); marquee(artist); marquee(album); });
+  // impl-nowpol: the album / label / year line wraps (never a marquee or an ellipsis); one that needs more than two lines drops to fs-m, then fs-s (3 lines for about 200 characters); nothing longer is cut or scrolled, it keeps wrapping
+  const fitAlbum = () => {
+    album.classList.remove('sm', 'xs');
+    if (!album.clientHeight) return;
+    for (const c of ['sm', 'xs']) { if (album.scrollHeight <= (c === 'sm' ? 72 : 78)) return; album.classList.add(c); album.classList.remove(c === 'sm' ? 'xs' : 'sm'); }
+  };
+  const wanderLines = () => requestAnimationFrame(() => { marquee(title, titleTxt); marquee(artist); fitAlbum(); });
 
   let key = null, typeTimer = 0, coverUrl = undefined, duration = 0, lastClock = '', pend = null;       // pend: a track change waiting for its sound / cover
   function typeTitle(text, animate) {
@@ -200,7 +204,7 @@ export function createNow(ctx) {
     if (k !== key && !holding) {                                              // (while holding, the old track stays on screen)
       if (pend) { clearTimeout(pend.t); clearTimeout(pend.slowT); pend = null; swapped = true; }
       key = k; typeTitle((n.title || t('NOTHING PLAYING')).toUpperCase(), animate);
-      marquee(artist, null, true); marquee(album, null, true);
+      marquee(artist, null, true);
       artist.textContent = (hint ? hintTxt : n.artist || '').toUpperCase();
       album.textContent = (n.album || '').toUpperCase();
       wanderLines();
