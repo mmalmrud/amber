@@ -46,9 +46,9 @@ function revSet(path, on) {
 const covers = new Map();                                   // "url|g" -> dithered canvas (so re-rendered lists do not reload)
 
 export function createBrowse(ctx) {
-  let stack = [], serial = 0, cur = null, focusItems = [], root = null, list = null, crumbEl = null, input = null, revBtn = null, headEls = [], headN = 0, sheet = null, obs = null, more = null;
+  let stack = [], serial = 0, cur = null, focusItems = [], root = null, list = null, crumbEl = null, input = null, revBtn = null, headEls = [], headN = 0, sheet = null, obs = null, more = null, returnTo = null;
   let searchTimer = 0, searchToken = 0;
-  const api = { build, update, sig, back, openRoot, openSearch, open, search, sheetOpen: () => !!sheet, get stack() { return stack; } };
+  const api = { build, update, sig, back, openRoot, openSearch, open, openFrom, search, sheetOpen: () => !!sheet, get stack() { return stack; } };
   ctx.browse = api;
 
   const frame = o => ({ id: String(++serial), items: [], sections: null, header: null, next: null, loading: false, error: null, signin: false,
@@ -62,6 +62,7 @@ export function createBrowse(ctx) {
   function show(f) { cur = f; ctx.go('browse', f.id); }
   function leave() { if (cur && list) { cur.scroll = list.scrollTop; cur.idx = focus.index(); } closeSheet(true); }
   function openRoot(source = 'spotify') {
+    if (returnTo) { stack = []; returnTo = null; }          // impl-jump: a page opened from NOW is not resumed from SRC
     const caps = CAPS[source];
     if (!caps?.ready) return setup(source);
     if (stack.length && (stack[0].source || srcOf(stack[0].path)) === source) return show(stack.at(-1));          // resume where we left
@@ -72,7 +73,7 @@ export function createBrowse(ctx) {
   // SRC header SEARCH: a fresh search frame (its BACK returns to SRC), whatever was browsed before
   function openSearch(source) {
     if (!CAPS[source]?.ready) return setup(source);
-    leave();
+    leave(); returnTo = null;
     stack = [frame({ kind: 'search', source, q: '', groups: null, recent: [], label: 'SEARCH' })];
     show(stack[0]);
   }
@@ -80,6 +81,13 @@ export function createBrowse(ctx) {
     leave();
     const f = frame({ kind: 'page', path: item.uri, label: item.name, rev: revGet(item.uri) });
     stack.push(f); show(f);
+  }
+  // impl-jump: NOW > GO TO ALBUM / ARTIST. A fresh stack holding just that page; BACK (and the encoder long-press) from it returns to `tab`, not to SRC.
+  function openFrom(item, tab) {
+    leave();
+    returnTo = tab || null;
+    stack = [frame({ kind: 'page', path: item.uri, label: item.name, rev: revGet(item.uri) })];
+    show(stack[0]);
   }
   function search(source = 'spotify') {
     leave();
@@ -93,6 +101,7 @@ export function createBrowse(ctx) {
     leave();
     if (stack.length > 1) { stack.pop(); return show(stack.at(-1)); }
     stack = [];
+    if (returnTo) { const r = returnTo; returnTo = null; return ctx.go(r); }          // impl-jump
     if (fromEncoder) ctx.home(); else ctx.go('src');
   }
   const crumbs = () => stack.map(f => tr(f.label || f.title || '')).filter(Boolean);

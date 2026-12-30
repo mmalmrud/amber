@@ -63,7 +63,7 @@ async def restart_soloist() -> bool:
 
 def empty_spotify_now() -> dict:
     return {"source": "spotify", "title": "", "artist": "", "album": "", "duration": 0, "position": 0,
-            "updated_at": 0, "playing": False, "cover_url": None, "uri": None, "album_uri": None,
+            "updated_at": 0, "playing": False, "cover_url": None, "uri": None, "album_uri": None, "artist_uri": None,
             "context_uri": None}
 
 
@@ -126,6 +126,12 @@ def parse_item(item: Any) -> dict:
         if isinstance(creators, list) else ""
     if artists:
         out["artist"] = artists
+    if isinstance(creators, list):       # impl-jump: the first credited artist, for NOW > GO TO ARTIST
+        for c in creators:
+            u = _uri(c.get("entity", c)) if isinstance(c, dict) else None
+            if u and u.startswith("spotify:artist:"):
+                out["artist_uri"] = u
+                break
     parent = _dec(item, "parent")
     album = _get(parent, "entity") or parent
     if _name(album):
@@ -199,7 +205,7 @@ class SoloistClient:
         p = parse_item(item)
         n = dict(self.now)
         if p.get("uri") and p["uri"] != n["uri"]:
-            n.update(title="", artist="", album="", album_uri=None, cover_url=None, duration=0)
+            n.update(title="", artist="", album="", album_uri=None, artist_uri=None, cover_url=None, duration=0)
         n.update(p)
         self.now = n
 

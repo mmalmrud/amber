@@ -327,6 +327,8 @@ export function createMock(store) {
   function loadTrack(i) {
     ti = (i + TRACKS.length) % TRACKS.length; const t = TRACKS[ti];
     Object.assign(st.now, { title: t.title, artist: t.artist, album: t.album, duration: t.duration, position: 0, cover_url: covers[ti] });
+    // impl-jump: the Spotify now fragment carries album_uri and artist_uri (backend/spotify.py); the mock tracks are Miles Davis / Kind of Blue (ar0, al0) and the long-named artist / album (ar7, al7)
+    Object.assign(st.now, { album_uri: 'spotify:album:al' + (ti === 1 ? 7 : 0), artist_uri: 'spotify:artist:ar' + (ti === 1 ? 7 : 0) });
   }
   function pos() { return st.now.position + (st.now.playing ? nowS() - st.now.updated_at : 0); }
   function sync(pushOnly) { if (!pushOnly) { st.now.position = Math.min(pos(), st.now.duration); } st.now.updated_at = nowS(); push(); }
@@ -426,7 +428,8 @@ export function createMock(store) {
   };
   const nasQ = (a, f) => { f(mq.nas); sync(true); pushQueue('nas'); };
   const nasIdx = (q, a) => { const s0 = q.cur == null ? 0 : q.cur + 1; const k = a.id != null ? q.list.findIndex(t => t.qid === a.id) : s0 + a.index; if (k < 0) throw new Error('that track is no longer in the queue'); return k; };
-  const nasShow = () => { const q = mq.nas, t = q.cur == null ? null : q.list[q.cur]; Object.assign(st.now, { source: 'nas', title: t ? t.name : '', artist: t ? t.subtitle.split(' · ')[0] : '', album: '', duration: t ? t.duration_ms / 1000 : 0, position: 0, playing: !!t, cover_url: t ? t.image : null }); };
+  const nasAlbumOf = uri => { const p = decodeURIComponent(String(uri).split(':').slice(3).join(':')).split('/'); return p.length === 3 ? p[1] : ''; };      // impl-jump: nas:file:<sid>:<artist>/<album>/<track>
+  const nasShow = () => { const q = mq.nas, t = q.cur == null ? null : q.list[q.cur]; Object.assign(st.now, { source: 'nas', title: t ? t.name : '', artist: t ? t.subtitle.split(' · ')[0] : '', album: t ? nasAlbumOf(t.uri) : '', duration: t ? t.duration_ms / 1000 : 0, position: 0, playing: !!t, cover_url: t ? t.image : null }); };
   function nasPlay(a, uri) {
     const tracks = nasTracksOf(uri).map(t => ({ ...t, qid: 'q' + (++mq.nas.n) })), q = mq.nas;
     if (!tracks.length) throw new Error('NOTHING TO PLAY HERE');
