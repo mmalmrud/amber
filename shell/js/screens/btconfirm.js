@@ -2,6 +2,7 @@
 // A full-screen prompt on top of every screen (and the tab bar) shows the six digits with CONFIRM / REJECT; the user checks that the phone shows the
 // same code. It clears itself when the backend drops the request (timeout, the phone cancels, answered elsewhere). No toast: the prompt is the message.
 import { h, mmss } from '../dom.js';
+import { confirmButtons } from '../confirm.js';
 import { focus } from '../focus.js';
 import { t } from '../i18n.js';
 
@@ -20,8 +21,7 @@ function close() {
 function open(c, ctx) {
   close(); actx = ctx;
   const answer = accept => { ctx.cmd('bt.pair_confirm', { accept }).catch(() => {}); close(); };       // a late tap (timed out / phone cancelled): the prompt is gone already, nothing to say (no toast)
-  const no = h('button', { class: 'btn big', 'data-act': 'reject', onclick: () => answer(false) }, t('REJECT'));
-  const ok = h('button', { class: 'btn big on', 'data-act': 'confirm', onclick: () => answer(true) }, t('CONFIRM'));
+  const bb = confirmButtons(t('REJECT'), t('CONFIRM'), () => answer(false), () => answer(true), 'reject', 'confirm'), no = bb.no, ok = bb.ok;   // the shared pair: safe left, action right
   countEl = h('div', { class: 'd btcount' });
   el = h('div', { class: 'confirm btconfirm', role: 'dialog' }, h('div', { class: 'box' },
     h('div', {}, t('PAIR WITH {name}?', { name: String(c.name || c.addr).toUpperCase() })),
@@ -31,7 +31,7 @@ function open(c, ctx) {
     h('div', { class: 'seg' }, no, ok)));
   document.getElementById('screen').append(el);
   key = c.passkey + '|' + c.addr;
-  focus.lock([{ el: no, kind: 'press', activate: () => answer(false) }, { el: ok, kind: 'press', activate: () => answer(true) }]);
+  focus.lock(bb.items);
   focus.setIndex(0); focus.show();                 // the cursor starts on REJECT: accepting takes a deliberate turn and push
   const paint = () => { if (countEl && last) countEl.textContent = t('REFUSED IN {time} IF NOT ANSWERED', { time: mmss(left(last)) }); };
   paint(); tick = setInterval(paint, 1000);

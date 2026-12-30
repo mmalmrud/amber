@@ -551,3 +551,5 @@ html.short .netip .iprow{margin-top:4px}
 .netscreen .netrow{height:58px;margin-top:4px}
 .netscreen .netrow:first-child{margin-top:0}
 .netscreen .netrow .rt{min-width:130px}
+/* impl-confirm */
+.confirm .seg .btn{min-width:0}

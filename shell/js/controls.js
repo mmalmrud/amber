@@ -29,7 +29,7 @@ export function editText(key) {
   const input = h('input', { class: 'sfield', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': labelFor(key, sc), value: String(store.get(key) ?? '') });
   if (sc.max_len) input.maxLength = sc.max_len;
   const msg = h('div', { class: 'note smsg' }, '');
-  const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'text-save' }, t('SAVE')), cancel = h('button', { class: 'btn big sbtn', 'data-act': 'text-cancel', onclick: closeTextSheet }, t('CANCEL'));
+  const ok = h('button', { class: 'btn big sbtn btok on', 'data-act': 'text-save' }, t('SAVE')), cancel = h('button', { class: 'btn big sbtn', 'data-act': 'text-cancel', onclick: closeTextSheet }, t('CANCEL'));
   const refresh = () => { const p = textProblem(sc, input.value); msg.textContent = p; msg.classList.toggle('bad', !!p); };
   const save = async () => {
     const p = textProblem(sc, input.value); if (p) { msg.textContent = p; msg.classList.add('bad'); return; }

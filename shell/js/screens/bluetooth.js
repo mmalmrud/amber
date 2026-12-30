@@ -2,6 +2,7 @@
 // A sub-screen of SRC (route 'bt'). The backend keeps the window and the devices (state.bluetooth); the countdown is computed here
 // from pairing.until (epoch s), so the screen needs no state message per second.
 import { store } from '../store.js';
+import { confirmButtons } from '../confirm.js';
 import { h, mmss } from '../dom.js';
 import { focus } from '../focus.js';
 import { settingRow } from '../controls.js';
@@ -90,11 +91,11 @@ export function createBluetooth(ctx) {
     const idx = focus.index(), its = [];
     const ok = async () => { closeSheet(); try { await ctx.cmd('bt.forget', { addr: d.addr }); } catch (e) { fail(e); } };
     const cancel = () => closeSheet();
-    const b1 = h('button', { class: 'btn big sbtn', onclick: cancel }, t('CANCEL')), b2 = h('button', { class: 'btn big sbtn btok', onclick: ok }, t('FORGET'));
-    its.push({ el: b1, kind: 'press', activate: cancel }, { el: b2, kind: 'press', activate: ok });
-    const scrim = h('div', { class: 'scrim', onclick: cancel });
     const name = String(d.name || d.addr).toUpperCase();
-    sheet = h('div', { class: 'sheetwrap' }, scrim, h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, t('FORGET {name}?', { name }))), h('div', { class: 'sgrid' }, b1, b2)));
+    const bb = confirmButtons(t('CANCEL'), t('FORGET'), cancel, ok, 'cancel', 'confirm', true);
+    its.push(...bb.items);
+    const scrim = h('div', { class: 'scrim', onclick: cancel });
+    sheet = h('div', { class: 'sheetwrap' }, scrim, h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, t('FORGET {name}?', { name }))), h('div', { class: 'sgrid' }, bb.no, bb.ok)));
     sheet.idx = idx;
     root.append(sheet);
     focus.set(its); focus.setIndex(0); focus.show();

@@ -1,5 +1,6 @@
 // DSP tab: preset, bypass, tone, EQ bands, headroom/clip; crossover/sub sub-screen; headphones screen.
 import { store } from '../store.js';
+import { confirmButtons } from '../confirm.js';
 import { focus } from '../focus.js';
 import { h, pct, blocks, labelFor, fmtDb } from '../dom.js';
 import { settingRow, segmented, bandSlider, setValue } from '../controls.js';
@@ -182,7 +183,7 @@ export function createDsp(ctx, route, ui) {
     let n = 1; while (all.includes('CUSTOM ' + n)) n++;
     const input = h('input', { class: 'sfield upper', type: 'text', maxlength: NAME_MAX, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-label': 'preset name', value: dispName(mine.includes(d.preset) ? d.preset : 'CUSTOM ' + n) });
     const msg = h('div', { class: 'note smsg' }, '');
-    const ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'confirm-save' }, t('SAVE')), cancel = h('button', { class: 'btn big sbtn', onclick: close }, t('CANCEL'));
+    const ok = h('button', { class: 'btn big sbtn btok on', 'data-act': 'confirm-save' }, t('SAVE')), cancel = h('button', { class: 'btn big sbtn', onclick: close }, t('CANCEL'));
     const problem = () => {
       const v = normName(input.value);
       if (!v) return t('TYPE A NAME');
@@ -214,9 +215,9 @@ export function createDsp(ctx, route, ui) {
   function deleteSheet(name) {
     if (sheet) return;
     const go = async () => { try { await ctx.cmd('dsp.preset_delete', { name }); close(); } catch (e) { close(); fail(ctx)(e); } };
-    const cancel = h('button', { class: 'btn big sbtn', onclick: close }, t('CANCEL')), ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'confirm-delete', onclick: go }, t('DELETE'));
-    const box = h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, t('DELETE {name}?', { name: dispName(name) }))), h('div', { class: 'sgrid' }, cancel, ok));
-    mount(box, 0, [{ el: cancel, kind: 'press', activate: close }, { el: ok, kind: 'press', activate: go }]);
+    const bb = confirmButtons(t('CANCEL'), t('DELETE'), close, go, 'cancel', 'confirm-delete', true);
+    const box = h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, t('DELETE {name}?', { name: dispName(name) }))), h('div', { class: 'sgrid' }, bb.no, bb.ok));
+    mount(box, 0, bb.items);
   }
   return api;
 }

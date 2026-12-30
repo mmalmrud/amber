@@ -3,7 +3,7 @@
 // The page polls every 2 s while it is open (leave() stops it) and writes into the existing elements, so the knob focus never moves.
 import { h } from '../dom.js';
 import { subhead } from './dsp.js';
-import { rebootConfirm, restartConfirm } from './update.js';
+import { confirmPage, rebootConfirm, restartConfirm } from './update.js';
 import { t } from '../i18n.js';
 
 export const isSystem = sub => sub === 'system' || sub === 'system:reboot' || sub === 'system:restart' || sub === 'poweroff';
@@ -54,10 +54,8 @@ export function createSystem(ctx, route) {
     if (route.sub === 'system:reboot') return rebootConfirm(ctx, items, 'system');
     if (route.sub === 'system:restart') return restartConfirm(ctx, items, 'system');
     if (route.sub === 'poweroff') {
-      const cancel = () => ctx.go('sys', 'system'), ok = () => { ctx.cmd('system.poweroff', { confirm: true }).catch(e => ctx.fail?.(e)); ctx.go('sys', 'system'); };
-      const b1 = h('button', { class: 'btn big', onclick: cancel }, t('CANCEL')), b2 = h('button', { class: 'btn big on', onclick: ok }, t('POWER OFF'));
-      items.push({ el: b1, kind: 'press', activate: cancel }, { el: b2, kind: 'press', activate: ok });
-      return h('div', { class: 'confirm' }, h('div', { class: 'box' }, h('div', {}, t('POWER DOWN?')), h('div', { class: 'd', style: 'font-size:var(--fs-m)' }, t('AUDIO STOPS AND THE STREAMER SHUTS DOWN')), h('div', { class: 'seg' }, b1, b2)));
+      return confirmPage(ctx, items, 'system', t('POWER DOWN?'), t('AUDIO STOPS AND THE STREAMER SHUTS DOWN'), t('POWER DOWN'),
+        () => ctx.cmd('system.poweroff', { confirm: true }).catch(e => ctx.fail?.(e)));
     }
     const head = subhead(ctx, items, t('SYSTEM INFO'));          // built first: BACK leads the encoder ring
     const off = () => ctx.go('sys', 'poweroff'), rst = () => ctx.go('sys', 'system:restart'), reb = () => ctx.go('sys', 'system:reboot');
