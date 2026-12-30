@@ -11,6 +11,7 @@ import { h } from '../dom.js';
 import { focus } from '../focus.js';
 import { subhead } from './dsp.js';
 import { t, tr, errText, N_ } from '../i18n.js';
+import { confirmButtons } from '../confirm.js';
 
 export const TYPES = [
   ['smb', 'SAMBA', N_('WINDOWS SHARES · SYNOLOGY · QNAP · ROUTERS · SMB')],
@@ -246,8 +247,8 @@ export function createNas(ctx, route) {
       try { await ctx.cmd('nas.remove', { id: s.id }); closeSheet(true); } catch (e) { closeSheet(); fail(ctx)(e); }
     };
     const cancel = () => closeSheet();
-    const b1 = h('button', { class: 'btn big sbtn', 'data-act': 'cancel-remove', onclick: cancel }, t('CANCEL')), b2 = h('button', { class: 'btn big sbtn btok', 'data-act': 'confirm-remove', onclick: go }, t('REMOVE'));
-    const its = [{ el: b1, kind: 'press', activate: cancel }, { el: b2, kind: 'press', activate: go }];
+    const bb = confirmButtons(t('CANCEL'), t('REMOVE'), cancel, go, 'cancel-remove', 'confirm-remove', true), b1 = bb.no, b2 = bb.ok;
+    const its = bb.items;
     const box = h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, t('REMOVE {name}?', { name: up(s.name) }))),
       h('div', { class: 'note smsg' }, t('THE MUSIC STAYS ON THE SERVER · ITS SAVED PASSWORD IS DELETED')), h('div', { class: 'sgrid' }, b1, b2));
     sheet = h('div', { class: 'sheetwrap' }, h('div', { class: 'scrim', onclick: cancel }), box);

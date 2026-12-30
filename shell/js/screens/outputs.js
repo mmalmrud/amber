@@ -9,6 +9,7 @@ import { focus } from '../focus.js';
 import { setValue } from '../controls.js';
 import { subhead } from './dsp.js';
 import { t, tr, errText } from '../i18n.js';
+import { confirmButtons } from '../confirm.js';
 
 export const FIXED = ['mains', 'sub', 'headphones', 'vu'];           // list order; vu has `ui: false` (shown, not editable)
 export const MAX_EXTRA = 4;
@@ -276,10 +277,10 @@ export function createOutputs(ctx, route) {
         sheet?.remove(); sheet = null; notice = null; ctx.refresh();
       } catch (e) { close(); fail(e); }
     };
-    const cancel = h('button', { class: 'btn big sbtn', 'data-act': 'cancel-remove', onclick: close }, t('CANCEL')), ok = h('button', { class: 'btn big sbtn btok', 'data-act': 'confirm-remove', onclick: go }, t('REMOVE'));
+    const bb = confirmButtons(t('CANCEL'), t('REMOVE'), close, go, 'cancel-remove', 'confirm-remove', true), cancel = bb.no, ok = bb.ok;
     const box = h('div', { class: 'sheet' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, turnOff ? title + '?' : t('REMOVE {name}?', { name: title }))),
       h('div', { class: 'note smsg' }, names.length > 1 ? t('REMOVES {names} · THE SPEAKERS ON THEM GO SILENT', { names: names.map(outName).join(' ' + t('AND') + ' ') }) : t('THE SPEAKERS ON THIS OUTPUT GO SILENT')), h('div', { class: 'sgrid' }, cancel, ok));
-    mount(box, 0, [{ el: cancel, kind: 'press', activate: close }, { el: ok, kind: 'press', activate: go }]);
+    mount(box, 0, bb.items);
   }
 
   // ---------------------------------------------------------------- add another output on a card
