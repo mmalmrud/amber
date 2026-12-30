@@ -111,6 +111,11 @@ export function createQueue(ctx) {
     for (const m of modes) items.push({ el: m, kind: 'press', activate: () => m.click() });
     if (clear) items.push({ el: clear, kind: 'press', activate: confirmClear });
     headN = items.length;
+    if (cur && albumOf(cur, q)) {          // impl-jump: the playing row opens its sheet (GO TO ALBUM); the cursor still starts on the first up-next row
+      const act = () => openSheet(cur, q);
+      now.setAttribute('role', 'button'); now.classList.add('jumpable'); now.addEventListener('click', act);
+      items.push({ el: now, kind: 'press', activate: act }); headN++;
+    }
     lab.classList.add('qsrc'); lab.querySelector('.bk').classList.add('qback'); lab.querySelector('.crumb').classList.add('qlab');
     head.replaceChildren(lab, ...(src === 'spotify' ? [h('div', { class: 'qshare d' }, t('SHARED WITH YOUR PHONE'))] : []), now);
 
@@ -161,11 +166,24 @@ export function createQueue(ctx) {
     if (caps.move && it.index > 0) a.push({ label: t('MOVE UP'), cmd: 'queue.move', args: { from: it.index, to: it.index - 1 } });
     if (caps.move && it.index < last) a.push({ label: t('MOVE DOWN'), cmd: 'queue.move', args: { from: it.index, to: it.index + 1 } });
     if (caps.remove) a.push({ label: t('REMOVE'), cmd: 'queue.remove', args: { id: it.id, index: it.index } });
+    const alb = albumOf(it, q); if (alb) a.push({ label: t('GO TO ALBUM'), jump: alb });          // impl-jump
     for (const x of a) x.title = it.name;
     return a;
   }
+  // impl-jump: GO TO ALBUM for a row whose album page is known: the playing row of Spotify (the now fragment's album_uri), and NAS rows (the server id in the
+  // nas:file uri and the "artist · album" subtitle). YouTube has no album page: not offered.
+  function albumOf(it, q) {
+    const src = source();
+    if (src === 'spotify') {
+      const n = store.state?.now;
+      return q.current && it.id === q.current.id && n?.source === 'spotify' && n.album_uri ? { uri: n.album_uri, name: n.album || '' } : null;
+    }
+    const m = src === 'nas' && /^nas:file:([^:]+):/.exec(it.uri || ''), p = String(it.subtitle || '').split(' · ');
+    return m && p.length === 2 && p[0] && p[1] ? { uri: `nas:album:${m[1]}:${encodeURIComponent(p[0])}:${encodeURIComponent(p[1])}`, name: p[1] } : null;
+  }
   async function run(act) {
     closeSheet();
+    if (act.jump) return ctx.browse.openFrom(act.jump, 'now');
     try {
       await ctx.cmd(act.cmd, { source: source(), ...act.args });
       if (act.go) ctx.go('now');

@@ -566,3 +566,13 @@ html.short .netip .iprow{margin-top:4px}
 .brow .rplay{flex:none;width:64px;min-width:64px;height:64px;padding:0;margin-right:0;display:flex;align-items:center;justify-content:center}
 .brow .rplay .tri{display:block;width:0;height:0;border-style:solid;border-width:11px 0 11px 18px;border-color:transparent transparent transparent currentColor;margin-left:4px}
 .brow .rplay:active .tri{border-left-color:#000}
+/* impl-jump: NOW UX2-22. The artist and album lines are buttons when they can open their page (Spotify, NAS): a 56 px box with a dim border, the
+   chevron at its right end; YouTube and the other sources keep plain lines. BACK from the page returns to NOW. */
+.artist.jump,.album.jump{position:relative;box-sizing:border-box;min-height:56px;border:2px solid var(--b);padding-right:44px;cursor:pointer}
+.artist.jump{line-height:52px;padding-left:10px;margin-top:4px}
+.album.jump{padding-left:10px;margin-top:4px;-webkit-box-pack:center;color:var(--d)}
+.artist.jump::after,.album.jump::after{content:">";position:absolute;right:14px;top:50%;margin-top:-.6em;line-height:1.2;font-size:var(--fs-l);color:var(--a)}
+.artist.jump:active,.album.jump:active{background:var(--a);color:#000}
+.artist.jump:active::after,.album.jump:active::after{color:#000}
+.artist.jump.focus::before,.album.jump.focus::before{display:none}
+.qcur.jumpable{cursor:pointer}

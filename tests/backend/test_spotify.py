@@ -59,6 +59,7 @@ async def test_track_changed_maps_fields():
     assert (n["source"], n["title"], n["artist"], n["album"]) == ("spotify", "So What", "Miles Davis, Bill Evans", "Kind of Blue")
     assert n["cover_url"] == "https://i/large" and n["duration"] == 545 and n["album_uri"] == "spotify:album:alb"
     assert n["uri"] == "spotify:track:abc" and n["position"] == 0 and n["updated_at"] == 1000.0
+    assert n["artist_uri"] == "spotify:artist:1"       # impl-jump: the first credited artist
     assert c.updates and c.updates[-1] == n
 
 
@@ -104,6 +105,7 @@ def _check_full(n, title):
     assert (n["title"], n["artist"], n["album"]) == (title, "Pink Floyd", "The Dark Side of the Moon")
     assert n["duration"] > 100 and n["cover_url"] == LARGE
     assert n["album_uri"] == "spotify:album:4LH4d3cOWNNsVw41Gqt2kv" and n["uri"].startswith("spotify:track:")
+    assert n["artist_uri"] == "spotify:artist:0k17h0D3J5VfsdmQ1iZtE9"       # impl-jump
 
 
 async def test_fixture_playback_state_fills_all_fields():

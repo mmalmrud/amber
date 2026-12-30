@@ -33,6 +33,9 @@ export function createNow(ctx) {
   const titleTxt = h('span'), cursor = h('i', { class: 'cursor off' });
   const title = h('div', { class: 'title mq' }, titleTxt, cursor);
   const artist = h('div', { class: 'artist' }), album = h('div', { class: 'album' });       // the title and the artist scroll; the album line wraps
+  // impl-jump: the artist and album lines open that page in the source's browse (BACK there returns to NOW); no target = a plain line
+  let jumpA = null, jumpB = null, lastFocus = [false, false, false, false];
+  for (const [box, kind] of [[artist, 'artist'], [album, 'album']]) box.addEventListener('click', () => { const j = kind === 'artist' ? jumpA : jumpB; if (j) ctx.browse.openFrom(j, 'now'); });
   const fill = h('i'), pg = h('div', { class: 'pg' }, fill);
   const fail = e => (ctx.fail || (() => {}))(e);
   const tl = h('span'), td = h('span');
@@ -57,7 +60,7 @@ export function createNow(ctx) {
   const errLine = h('div', { class: 'errline', hidden: true }); let cmdErr = '', errT = 0;
   function showErr(msg) { cmdErr = msg; clearTimeout(errT); errT = setTimeout(() => { cmdErr = ''; paintErr(); }, 5000); paintErr(); }
   let lastState = null;
-  function paintErr() { const msg = cmdErr || tr((lastState?.now?.source === 'usb' ? lastState?.usb?.error : '') || lastState?.youtube?.error || ''); errLine.textContent = msg; errLine.hidden = !msg; album.hidden = !!msg; if (!msg) wanderLines(); }
+  function paintErr() { const msg = cmdErr || tr((lastState?.now?.source === 'usb' ? lastState?.usb?.error : '') || lastState?.youtube?.error || ''); errLine.textContent = msg; errLine.hidden = !msg; album.hidden = !!msg; if (!msg) wanderLines(); syncFocus(...lastFocus); }
   // YouTube: HOME (encoder long-press) turned the video off but the sound goes on; this brings the video back
   const vidBtn = h('button', { class: 'btn big tb vidbtn', style: 'display:none', onclick: () => ctx.cmd('youtube.video').catch(e => showErr(errText(e))) }, t('SHOW VIDEO'));
   const prevBtn = h('button', { class: 'btn big tb', 'aria-label': 'previous', onclick: () => ctx.cmd('transport.prev').catch(fail) }, '<<');
@@ -176,7 +179,7 @@ export function createNow(ctx) {
     timer = setTimeout(() => { tick(); schedule(); }, power === 'on' && motion() === 'full' ? 200 : 1000);
   }
 
-  let lastPw = null, wasShown = false, asked = new Set(), QSRC = ['spotify', 'nas', 'youtube'], lastFocus = [false, false, false, false];
+  let lastPw = null, wasShown = false, asked = new Set(), QSRC = ['spotify', 'nas', 'youtube'];
   function update() {
     const s = store.state; if (!s) return;
     if (ctx.route?.sub === 'sleep') { sleepEl?.paint?.(); return; }       // impl-sleep: the picker is shown, not NOW
@@ -226,6 +229,7 @@ export function createNow(ctx) {
     el.classList.toggle('loading', loading); srcLab.textContent = (n.source || '--').toUpperCase() + (loading ? ' · ' + t('LOADING...') : '');
     playBtn.textContent = n.playing ? '||' : '>';
     vidBtn.style.display = n.source === 'youtube' && s.youtube?.video_hidden ? '' : 'none';
+    paintJump(n);
     lastFocus = [empty, n.source === 'usb', bt, n.source === 'youtube' && !!s.youtube?.video_hidden]; syncFocus(...lastFocus);
     lastState = s; paintErr();
     const v = s.volume;
@@ -237,13 +241,36 @@ export function createNow(ctx) {
     tick();
     schedule();
   }
+  // impl-jump: where the artist / album of what plays can be opened. Spotify: the uris of the now fragment. NAS: built from the library tags and the server id of
+  // the playing file (nas:file:<sid>:..., the queue's current item). YouTube has no channel pages and DLNA items no tag pages: no target, no affordance.
+  const nasT = (n, q) => {
+    const m = /^nas:file:([^:]+):/.exec(q?.current?.uri || '');
+    if (!m || !n.title) return {};
+    const e = encodeURIComponent;
+    return { artist: n.artist && { uri: `nas:artist:${m[1]}:${e(n.artist)}`, name: n.artist },
+      album: n.album && { uri: `nas:album:${m[1]}:${e(n.artist || '')}:${e(n.album)}`, name: n.album } };
+  };
+  function jumpTargets(n) {
+    if (n.source === 'spotify' && n.title) return { artist: n.artist_uri && { uri: n.artist_uri, name: String(n.artist || '').split(', ')[0] }, album: n.album_uri && { uri: n.album_uri, name: n.album } };
+    if (n.source === 'nas') return nasT(n, store.queues.nas);
+    return {};
+  }
+  function paintJump(n) {
+    const j = jumpTargets(n);
+    jumpA = j.artist || null; jumpB = j.album || null;
+    for (const [box, tgt, aria] of [[artist, jumpA, 'GO TO ARTIST'], [album, jumpB, 'GO TO ALBUM']]) {
+      box.classList.toggle('jump', !!tgt);
+      if (tgt) { box.setAttribute('role', 'button'); box.setAttribute('aria-label', t(aria)); } else { box.removeAttribute('role'); box.removeAttribute('aria-label'); }
+    }
+  }
   // encoder / push button focus: the buttons that are shown, in reading order (the array is the one the router handed to focus)
   let focusItems = null;
   function syncFocus(empty, usb, bt, vid) {
     if (!focusItems) return;
     // impl-sleep: sleepBtn is in all three lists (every source can have a sleep timer)
+    const jl = [jumpA && !artist.hidden ? artist : null, jumpB && !album.hidden ? album : null].filter(Boolean);
     const btns = empty ? [chooseBtn, sleepBtn, muteBtn, volDown, volUp] : usb ? [sleepBtn, muteBtn, volDown, volUp]
-      : [prevBtn, playBtn, nextBtn, ...(bt ? [] : [queueBtn]), ...(vid ? [vidBtn] : []), sleepBtn, muteBtn, volDown, volUp];
+      : [...jl, prevBtn, playBtn, nextBtn, ...(bt ? [] : [queueBtn]), ...(vid ? [vidBtn] : []), sleepBtn, muteBtn, volDown, volUp];
     if (focusItems.length === btns.length && focusItems.every((it, i) => it.el === btns[i])) return;
     focusItems.length = 0; focusItems.push(...btns.map(b => ({ el: b, kind: 'press', activate: () => b.click() })));
     if (el.isConnected) focus.set(focusItems);
