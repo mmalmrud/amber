@@ -79,12 +79,13 @@ def test_hero_text_sizes_and_fit(open_now):
     fs = lambda sel: float(pg.evaluate("s => parseFloat(getComputedStyle(document.querySelector(s)).fontSize)", sel))
     assert (fs(".now .title"), fs(".now .artist"), fs(".now .album"), fs(".volbox")) == (72, 44, 32, 44)
     set_track(pg, "A VERY LONG TITLE THAT SCROLLS ACROSS THE WHOLE INFO COLUMN FOR SURE", "AN EQUALLY LONG ARTIST NAME THAT MUST SCROLL ACROSS", "AN ALBUM NAME " * 5)
-    pg.wait_for_function("document.querySelectorAll('.now .mq.go').length === 3", timeout=8000)      # title, artist and album wander when they do not fit
-    for sel in (".artist", ".album"):
+    pg.wait_for_function("document.querySelectorAll('.now .mq.go').length === 2", timeout=8000)      # title and artist wander when they do not fit; the album line wraps (UX2-21)
+    for sel in (".artist",):
         assert pg.locator(sel).evaluate("e => e.classList.contains('go') && !!e.querySelector('span')")
+    assert pg.locator(".album").evaluate("e => !e.classList.contains('go') && !e.querySelector('span') && e.scrollWidth <= e.clientWidth + 1")
     # the info column keeps everything inside the screen and above the transport row
     info, tr, pgb, times = box(pg, ".info"), box(pg, ".transport"), box(pg, ".pg"), box(pg, ".times")
-    assert times["y"] + times["height"] <= tr["y"] and pgb["height"] == 32 + 0 and info["x"] + info["width"] <= 960
+    assert times["y"] + times["height"] <= tr["y"] and pgb["height"] == 48 and info["x"] + info["width"] <= 960
     shot(pg, "now-long-en")
 
 
@@ -249,3 +250,55 @@ def test_focus_items_follow_the_visible_buttons(open_now):
     assert names()[:3] == ["previous", "play/pause", "next"] and names()[3].startswith("QUEUE")
     set_track(pg, "", "", "", playing=False)
     assert "previous" not in names() and "CHOOSE A SOURCE" in names()
+
+
+def test_one_mute_indicator_on_now(open_now):
+    """UX2-21: on NOW muting shows the [X] MUTE button and MUTE in the level bar, not a third chip in the top bar."""
+    pg = open_now()
+    pg.click(".mutebtn")
+    pg.wait_for_function("window.amberMock.state.volume.muted === true")
+    pg.wait_for_timeout(300)
+    assert pg.locator(".mutebtn").inner_text() == "[X] MUTE" and pg.locator(".volbox span").inner_text() == "MUTE"
+    assert pg.locator("#st-mute").is_hidden()
+    pg.click("[data-tab=src]")                                             # elsewhere the chip is the only cue, so it shows
+    pg.wait_for_function("!document.getElementById('st-mute').hidden")
+    pg.click("[data-tab=now]")
+    pg.wait_for_function("document.getElementById('st-mute').hidden")
+
+
+def test_control_band_is_evenly_spaced_and_fits(open_now):
+    for lang in ("en", "sv"):
+        pg = open_now()
+        if lang == "sv":
+            mock(pg, "m.settings.values.display.language = 'sv'; m.pushSettings();")
+            pg.wait_for_timeout(500)
+        for muted in (False, True):
+            mock(pg, f"m.state.volume.muted = {str(muted).lower()}; m.push();")
+            pg.wait_for_timeout(300)
+            bs = sorted((b.bounding_box() for b in pg.locator(".transport .btn, .transport .volbox").all() if b.bounding_box()), key=lambda b: b["x"])
+            assert len(bs) == 9 and all(b["height"] >= 64 and b["width"] >= 64 for b in bs)
+            gaps = [round(b["x"] - (a["x"] + a["width"]), 1) for a, b in zip(bs, bs[1:])]
+            assert all(abs(g - 8) <= 1 for g in gaps), (lang, muted, gaps)        # one band: no wide gap anywhere
+            assert bs[0]["x"] >= 24 and bs[-1]["x"] + bs[-1]["width"] <= 944
+            assert pg.locator(".transport .mutebtn").evaluate("e => e.scrollWidth <= e.clientWidth")
+            shot(pg, f"now-band-{lang}-{'muted' if muted else 'on'}")
+
+
+def test_metadata_line_is_not_clipped(open_now):
+    for lang in ("en", "sv"):
+        pg = open_now()
+        if lang == "sv":
+            mock(pg, "m.settings.values.display.language = 'sv'; m.pushSettings();")
+            pg.wait_for_timeout(500)
+        set_track(pg, "BLUE IN GREEN", "MILES DAVIS", "Kind of Blue · Columbia Records · New York · Recorded 1959")
+        pg.wait_for_timeout(600)
+        alb = pg.locator(".album")
+        assert alb.evaluate("e => getComputedStyle(e).textOverflow !== 'ellipsis' && getComputedStyle(e).overflow !== 'hidden' && !e.classList.contains('go') && !e.querySelector('span')")
+        assert alb.evaluate("e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1")      # everything is visible
+        assert alb.bounding_box()["height"] >= 60                                # it wrapped to two lines
+        assert "RECORDED 1959" in alb.inner_text()
+        badge = pg.locator(".srcbadge")
+        assert badge.inner_text() == "SPOTIFY" and float(badge.evaluate("e => parseFloat(getComputedStyle(e).borderTopWidth)")) >= 2
+        box_ = lambda sel: pg.locator(sel).bounding_box()
+        assert box_(".album")["y"] + box_(".album")["height"] <= box_(".pg")["y"] and box_(".pg")["height"] == 48
+        shot(pg, f"now-meta-{lang}")

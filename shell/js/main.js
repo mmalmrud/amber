@@ -98,6 +98,7 @@ function go(tab, sub = null) {
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === hl));
   placeHl();
   render(true);
+  header();      // impl-nowpol: the top-bar MUTE chip depends on the tab
   if (changedTab && motion() === 'full' && document.body.dataset.power !== 'off') wipe();
 }
 // The tab highlight follows the active tab's real box. Tabs have one fixed width (--tab-w, wide enough for SPELAS NU), so they sit in the same place in every language.
@@ -168,7 +169,7 @@ function header() {
   const stHp = $('st-hp'); stHp.hidden = !s.output.headphones; if (s.output.headphones) setText(stHp, 'HP');     // impl-hp
   const dspDown = s.services?.camilladsp === false;                      // CamillaDSP is not reachable: the volume shown would be a guess
   $('st-dsp').hidden = !dspDown;
-  $('st-mute').hidden = !s.volume.muted || dspDown || !stVol.hidden;
+  $('st-mute').hidden = !s.volume.muted || dspDown || !stVol.hidden || route.tab === 'now';      // impl-nowpol: NOW has its own cue ([X] MUTE button + MUTE in the level bar); elsewhere the chip is the only one
   const showNoteNow = !noteEl.hidden;
   out.hidden = showNoteNow || !stVol.hidden || !!store.linkView();                          // without a link the status text is stale
   setText(stNet, netText(s.network));
