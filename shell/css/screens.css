@@ -561,3 +561,8 @@ html.short .netip .iprow{margin-top:4px}
 .srch .sl2::after,.hsearch .sl2::after{content:attr(data-s)}
 /* impl-follow: NOW album: at most 3 lines, then an ellipsis (a huge tag never reaches the seek bar) */
 .album{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;text-overflow:ellipsis}
+
+/* impl-rowplay: UX2-04. PLAY on collection rows: a 64 x 64 button with a CSS triangle (no glyph, so no font and no text width), replacing the '>' */
+.brow .rplay{flex:none;width:64px;min-width:64px;height:64px;padding:0;margin-right:0;display:flex;align-items:center;justify-content:center}
+.brow .rplay .tri{display:block;width:0;height:0;border-style:solid;border-width:11px 0 11px 18px;border-color:transparent transparent transparent currentColor;margin-left:4px}
+.brow .rplay:active .tri{border-left-color:#000}

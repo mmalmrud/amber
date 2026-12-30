@@ -262,6 +262,14 @@ export function createBrowse(ctx) {
     b.addEventListener('pointerdown', e => e.stopPropagation());
     return b;
   }
+  // impl-rowplay (UX2-04): a 64 x 64 PLAY triangle on collection rows (album, playlist, artist), in place of the dead '>' chevron. Same command as the sheet's PLAY NOW.
+  // The row still opens the detail. It is its own encoder stop, right after its row.
+  const playNow = (item, f, index) => { const a = actionsFor(item, f, index)[0]; if (a) runAction(a, item); };
+  function playBtn(item, f, index) {
+    const b = h('button', { class: 'btn rplay', 'data-act': 'play', 'aria-label': t('PLAY'), onclick: e => { e.stopPropagation(); playNow(item, f, index); } }, h('span', { class: 'tri' }));
+    b.addEventListener('pointerdown', e => e.stopPropagation());
+    return b;
+  }
   const directQueue = item => (item.type === 'track' || item.kind === 'video') && !!(CAPS[srcOf(item.uri)] || {}).queue;
   const loadingNote = () => h('div', { class: 'bnote d ldg' }, t('LOADING...'));
 
@@ -283,15 +291,18 @@ export function createBrowse(ctx) {
     const act = () => (item.browsable ? open(item) : item.unplayable ? null : item.type === 'track' && !item.kind ? tap() : openSheet(item, f, index));
     const push = () => (item.browsable ? open(item) : item.unplayable ? null : openSheet(item, f, index));
     const pl = plain(item);
+    const rp = item.browsable && item.playable && !item.unplayable && !item.label;              // impl-rowplay: collection rows get PLAY
     const el = h('div', { class: 'brow' + (item.browsable ? ' br-b' : ' br-t') + (item.unplayable ? ' dim' : '') + (pl ? ' plainrow' : ''), role: 'button', 'data-uri': item.uri },
       pl ? null : cover(item.image, 56),
       h('div', { class: 'tx' }, h('div', { class: 'nm' }, nm(item)), h('div', { class: 'sb d' }, [item.unplayable ? t('NOT PLAYABLE') : sub(item.subtitle, item).trim(), !item.browsable && item.duration_ms ? mmss(item.duration_ms / 1000) : ''].filter(Boolean).join(' · ') || ' ')),
-      item.browsable ? h('div', { class: 'rt d' }, '>') : null,
+      item.browsable && !rp ? h('div', { class: 'rt d' }, '>') : null,
+      rp ? playBtn(item, f, index) : null,
       item.playable && !item.unplayable && directQueue(item) ? plusBtn(item, f, index) : null,
       item.playable && !item.unplayable && !(item.label && item.browsable) ? moreBtn(item, f, index) : null);
     paintQTag(el, item.uri);
     bindPress(el, item, f, index, act);
     focusItems.push({ el, kind: 'press', activate: push, uri: item.uri });
+    if (rp) focusItems.push({ el: el.querySelector('.rplay'), kind: 'press', activate: () => playNow(item, f, index), uri: item.uri });
     return el;
   }
 
