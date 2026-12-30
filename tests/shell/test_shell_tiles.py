@@ -145,6 +145,8 @@ def test_push_on_the_add_tile_opens_the_picker(page):
 
 
 def test_reverse_flips_the_tiles(page):
+    page.evaluate("localStorage.setItem('amber.mock.favs', JSON.stringify(['chill', 'jazz', 'run', 'focus', 'road', 'long', 'kids', 'soul', 'rock', 'ambient'].map(x => 'spotify:playlist:' + x)))")
+    page.reload(); page.wait_for_selector(".now .title")
     open_tiles(page)
     before = names(page)
     page.click("[data-act=reverse]")
@@ -180,8 +182,11 @@ def test_picker_unchecks_a_favourite_and_works_with_the_encoder(page):
     open_tiles(page)
     open_picker(page)
     page.wait_for_function("window.amberMock.grabbed()")
-    press(page, "ArrowDown")
-    press(page, "Enter")                                            # the first row (Chill) is a favourite: push unchecks it
+    for _ in range(6):                                              # turn the encoder to the Chill row (where it starts depends on the header buttons shown)
+        if page.locator(".brow.pick.focus", has_text="Chill").count():
+            break
+        press(page, "ArrowDown")
+    press(page, "Enter")                                            # Chill is a favourite: push unchecks it
     page.wait_for_function("window.amberMock.dev.favCalls.length === 1")
     assert page.evaluate("window.amberMock.dev.favCalls[0].on") is False and "spotify:playlist:chill" not in favs(page)
     assert page.locator(".brow.pick").first.locator(".chk.on").count() == 0
