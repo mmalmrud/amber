@@ -6,7 +6,7 @@ import { spotifySettings } from './spotify_settings.js';
 import { youtubeSettings } from './youtube_settings.js';
 import { createNas, nasServers } from './nas.js';
 import { usbList, usbSettings, usbSummary, usbSig, usbInputs } from './usb.js';
-import { CAPS } from './browse.js';
+import { CAPS, searchBtn } from './browse.js';
 import { t, tr, N_ } from '../i18n.js';
 import { createStrip, stripSig } from './strip.js';
 
@@ -60,7 +60,7 @@ export function createSrc(ctx, route) {
       const cur = store.state?.now.source, hint = spotifyHint(store.state, false);
       const searchSrc = searchSource();
       const go = () => (searchSrc ? ctx.browse.openSearch(searchSrc) : nasScreen.add());
-      const sb = h('button', { class: 'btn big srch', onclick: go }, t('SEARCH'));
+      const sb = searchBtn(searchSrc, { class: 'btn big srch', onclick: go });
       items.push({ el: sb, kind: 'press', activate: go });
       // SEARCH and the F28 (ui-home) recents/favourites strip share one 64 px line: ui-home's strip mounts inside `.shead` after SEARCH, so the line plus five 72 px rows fit the view.
       return h('div', { class: 'src stack scroll' }, h('div', { class: 'shead' }, sb, createStrip(ctx, items)), SOURCES.map(([id, name, sub0]) => {

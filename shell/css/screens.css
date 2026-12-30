@@ -248,7 +248,7 @@
 .odev{border:2px solid var(--b);padding:4px 16px;min-height:68px}
 .odev .l1{display:flex;justify-content:space-between;gap:12px;font-size:var(--fs-m);line-height:34px}
 .odev .l1 .nm{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.odev .l1 .tag{flex:none;font-size:var(--fs-s);color:var(--d)}
+.odev .l1 .tag{flex:none;font-size:var(--fs-s)}
 .odev .l2{font-size:var(--fs-s);line-height:26px}
 .odev.missing{border-style:dashed;color:var(--d)}
 .odev .l2.bad{color:var(--a)}
@@ -553,3 +553,9 @@ html.short .netip .iprow{margin-top:4px}
 .netscreen .netrow .rt{min-width:130px}
 /* impl-confirm */
 .confirm .seg .btn{min-width:0}
+
+/* impl-follow: header SEARCH names its source: SEARCH on one line, the source name (CSS, from data-s) smaller under it, inside the 124 px header button */
+.src .shead .srch,.bhead .hsearch{width:var(--hb-s);min-width:var(--hb-s);height:64px;padding:0 6px;flex:none;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:var(--fs-m)}
+.srch .sl1,.hsearch .sl1{line-height:28px}
+.srch .sl2,.hsearch .sl2{line-height:22px;font-size:var(--fs-s)}
+.srch .sl2::after,.hsearch .sl2::after{content:attr(data-s)}

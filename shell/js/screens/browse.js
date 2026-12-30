@@ -18,6 +18,12 @@ export const CAPS = {
 };
 const HOME_ROWS = 5, LONG_MS = 500, DEBOUNCE_MS = 400, SEARCH_PAGE = 10, GROUPS = ['track', 'album', 'artist', 'playlist'];
 const srcOf = uri => String(uri || '').split(':', 1)[0];
+// The header SEARCH button names what it searches: SEARCH plus the source name (SPOTIFY, NAS ... proper nouns) on a second line. The name is drawn by CSS from data-s
+// (like the home strip tiles), so screens and tests that look for a source by its text do not find the button. Plain SEARCH when no source is known.
+export const searchBtn = (source, attrs) => {
+  const nm = CAPS[source]?.name;
+  return h('button', { ...attrs, 'aria-label': t('SEARCH') + (nm ? ' ' + nm : '') }, h('span', { class: 'sl1' }, t('SEARCH')), nm ? h('span', { class: 'sl2', 'data-s': nm }) : null);
+};
 const IN_CONTEXT = /^(spotify:(album|playlist):[A-Za-z0-9]+|nas:(album|dir|dlna):.+)$/;
 const DETAIL = /^(spotify:(album|playlist|artist):|nas:(album|artist|dir|dlna):)/;
 const SEE_ALL = { 'spotify:recent': N_('SEE ALL RECENT'), 'spotify:playlists': N_('SEE ALL PLAYLISTS'), 'spotify:saved_albums': N_('SEE ALL SAVED ALBUMS') };   // full strings: Swedish needs different words (VISA ALLA SENAST SPELADE)
@@ -119,7 +125,7 @@ export function createBrowse(ctx) {
     } else {
       revBtn = h('button', { class: 'btn big brev', 'data-act': 'reverse', onclick: () => toggleRev(cur), hidden: true }, t('REVERSE'));
       head = subhead(ctx, [], crumbs(), () => api.back(false), revBtn,
-        h('button', { class: 'btn big', 'data-act': 'search', onclick: () => { if (!cur?.error) api.search(srcOf(cur.path)); } }, t('SEARCH')));
+        searchBtn(srcOf(cur.path), { class: 'btn big hsearch', 'data-act': 'search', onclick: () => { if (!cur?.error) api.search(srcOf(cur.path)); } }));
       crumbEl = head.querySelector('.crumb');
       headEls = [head.querySelector('.bk'), revBtn, head.lastElementChild];
     }

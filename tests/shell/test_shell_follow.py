@@ -138,3 +138,46 @@ def test_long_bt_name_wraps_to_two_lines_without_clipping(browser, server, lang)
     assert h <= 72 + 1, "a silly name is capped at 2 lines (ellipsis), the row does not grow"
     assert pg.errors == []
     pg.close()
+
+
+# ---------------------------------------------------------------- 4: SEARCH names its source
+def search_parts(pg, sel):
+    return pg.evaluate("""s => { const b = document.querySelector(s), a = b.querySelector('.sl2'), l = b.querySelector('.sl1'), r = b.getBoundingClientRect();
+      const ar = a.getBoundingClientRect(), lr = l.getBoundingClientRect();
+      return { line1: l.textContent, line2: getComputedStyle(a, '::after').content.replace(/"/g, ''), label: b.getAttribute('aria-label'), text: b.textContent,
+               fits: ar.bottom <= r.bottom + 1 && lr.top >= r.top - 1 && ar.right <= r.right && ar.left >= r.left && b.scrollWidth <= b.clientWidth + 1, h: r.height, w: r.width } }""", sel)
+
+
+@pytest.mark.parametrize("lang", LANGS)
+@pytest.mark.parametrize("query,name", [("mock=1", "SPOTIFY"), ("mock=1&nas=1&source=nas", "NAS")])
+def test_src_search_button_names_its_source(browser, server, lang, query, name):
+    pg = open_app(browser, server, lang, query)
+    pg.click("[data-tab=src]")
+    pg.wait_for_selector(".srch")
+    m = search_parts(pg, ".shead .srch")
+    word = "SÖK" if lang == "sv" else "SEARCH"
+    assert (m["line1"], m["line2"], m["label"]) == (word, name, f"{word} {name}") and m["fits"] and m["h"] >= 56 and m["w"] <= 130, m
+    assert m["text"] == word, "the source name is drawn by CSS: text lookups for the source row do not hit the button"
+    strip, srch = pg.locator(".strip").bounding_box() if pg.locator(".strip").count() else None, pg.locator(".srch").bounding_box()
+    assert strip is None or strip["x"] >= srch["x"] + srch["width"]
+    pg.click(".shead .srch")
+    pg.wait_for_selector(".sfield")
+    assert pg.errors == []
+    pg.close()
+
+
+@pytest.mark.parametrize("lang", LANGS)
+@pytest.mark.parametrize("query,src,name", [("mock=1", "SPOTIFY", "SPOTIFY"), ("mock=1&nas=1", "NAS", "NAS")])
+def test_browse_header_search_names_its_source(browser, server, lang, query, src, name):
+    pg = open_app(browser, server, lang, query)
+    pg.click("[data-tab=src]")
+    pg.locator(".srow", has_text=src).locator(".row").click()
+    pg.wait_for_selector(".hsearch")
+    m = search_parts(pg, ".hsearch")
+    word = "SÖK" if lang == "sv" else "SEARCH"
+    assert (m["line1"], m["line2"]) == (word, name) and m["fits"] and m["w"] <= 130, m
+    crumb, btn = pg.locator(".bhead .crumb").bounding_box(), pg.locator(".hsearch").bounding_box()
+    assert crumb["x"] + crumb["width"] <= btn["x"] and btn["x"] + btn["width"] <= 960
+    pg.click(".hsearch")
+    pg.wait_for_selector(".sfield")
+    pg.close()
