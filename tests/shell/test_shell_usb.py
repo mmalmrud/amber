@@ -77,7 +77,7 @@ def test_src_row_lists_the_card_count(open_src):
 def test_no_card_greys_the_row_with_the_reason_and_taps_only_note(open_src):
     pg = open_src("usb=none")
     row = usb_row(pg).locator(".row")
-    assert "NO USB AUDIO INPUTS" in row.inner_text() and "d" in row.get_attribute("class").split()
+    assert "NO USB AUDIO INPUTS" in row.inner_text() and "d" not in row.get_attribute("class").split()   # UX2-17: a no-card USB row is still tappable (opens the list), so it is not marked disabled
     row.click()
     pg.wait_for_timeout(300)
     assert pg.locator("[data-input]").count() == 0 and calls(pg) == []

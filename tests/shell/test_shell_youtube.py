@@ -58,7 +58,7 @@ def test_src_row_opens_youtube_search_without_switching_source(page):
     search(page)
     assert page.evaluate("window.amberMock.state.now.source") == before
     assert page.locator(".stog.on").inner_text() == "YOUTUBE"
-    assert [b.inner_text() for b in page.locator(".stog").all()] == ["SPOTIFY", "NAS", "YOUTUBE"]
+    assert [b.inner_text() for b in page.locator(".stog").all()] == ["SPOTIFY", "+ NAS", "YOUTUBE"]   # unset NAS is an action: "+ NAS"
     assert page.locator(".sfield").bounding_box()["width"] > 150               # three switches still leave room to type
 
 

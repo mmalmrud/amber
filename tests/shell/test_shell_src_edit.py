@@ -140,7 +140,7 @@ def test_row_and_edit_are_separate_focus_items_in_order(page):
         seen.append(page.evaluate("""() => { const f = document.querySelector('.focus'); if (!f) return null;
             const r = f.closest('.srow'); return [r.innerText.split('\\n')[0].trim().replace('> ', ''), f.classList.contains('edit') ? 'EDIT' : 'ROW']; }"""))
         page.keyboard.press("ArrowRight")
-    assert seen == [["NAS LIBRARY", "ROW"], ["NAS LIBRARY", "EDIT"], ["SPOTIFY", "ROW"], ["SPOTIFY", "EDIT"],
+    assert seen == [["SET UP NAS", "ROW"], ["SET UP NAS", "EDIT"], ["SPOTIFY", "ROW"], ["SPOTIFY", "EDIT"],
                     ["BLUETOOTH", "ROW"], ["BLUETOOTH", "EDIT"], ["YOUTUBE", "ROW"], ["YOUTUBE", "EDIT"]]
     for _ in range(3):                                                      # the USB row and its EDIT sit after YOUTUBE: three back from there
         page.keyboard.press("ArrowLeft")
