@@ -2,6 +2,7 @@
 // each with its own status and install action (UPDATE AMBER / INSTALL OS UPDATES), both behind confirm pages ('update:now', 'update:os-install').
 // A needed reboot links to SYS > SYSTEM INFO, where REBOOT, RESTART PLAYER and POWER DOWN live (confirm helpers exported below).
 import { store } from '../store.js';
+import { confirmBox } from '../confirm.js';
 import { h } from '../dom.js';
 import { settingRow } from '../controls.js';
 import { subhead } from './dsp.js';
@@ -17,9 +18,9 @@ const pad = n => String(n).padStart(2, '0');
 export function confirmPage(ctx, items, back, title, text, label, run) {
   const cancel = () => ctx.go('sys', back);
   const ok = () => { run(); ctx.go('sys', back); };
-  const b1 = h('button', { class: 'btn big', 'data-act': 'cancel', onclick: cancel }, t('CANCEL')), b2 = h('button', { class: 'btn big on', 'data-act': 'confirm', onclick: ok }, label);
-  items.push({ el: b1, kind: 'press', activate: cancel }, { el: b2, kind: 'press', activate: ok });
-  return h('div', { class: 'confirm' }, h('div', { class: 'box' }, h('div', {}, title), h('div', { class: 'd', style: 'font-size:var(--fs-m)' }, text), h('div', { class: 'seg' }, b1, b2)));
+  const c = confirmBox({ title, text, label, onCancel: cancel, onOk: ok });
+  items.push(...c.items);
+  return c.el;
 }
 export const rebootConfirm = (ctx, items, back) => confirmPage(ctx, items, back, t('REBOOT?'), t('AUDIO STOPS AND THE STREAMER RESTARTS (ABOUT A MINUTE)'), t('REBOOT'),
   () => { store.setRestarting(true); ctx.cmd('system.reboot', {}).catch(e => { store.setRestarting(false); ctx.fail?.(e); }); });

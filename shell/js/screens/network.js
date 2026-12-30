@@ -5,6 +5,7 @@
 // polled every few seconds); the scan list is fetched here (net.scan) and only lives while the screen is open.
 import { store } from '../store.js';
 import { h } from '../dom.js';
+import { confirmButtons } from '../confirm.js';
 import { focus } from '../focus.js';
 import { subhead } from './dsp.js';
 import { t, tr, errText } from '../i18n.js';
@@ -183,10 +184,10 @@ export function createNetwork(ctx, route) {
   function confirmSheet(title, warn, okLabel, fn) {
     if (sheet) close();
     const go = () => { close(); fn(); };
-    const cancel = btn(t('CANCEL'), 'cancel', close), ok = btn(okLabel, 'confirm', go, 'btok');
+    const bb = confirmButtons(t('CANCEL'), okLabel, close, go, 'cancel', 'confirm', true);
     const box = h('div', { class: 'sheet netconfirm' }, h('div', { class: 'stitle' }, h('span', { class: 'nm' }, title)),
-      h('div', { class: 'note smsg' }, warn), h('div', { class: 'sgrid' }, cancel, ok));
-    mount(box, 0, [{ el: cancel, kind: 'press', activate: close }, { el: ok, kind: 'press', activate: go }]);
+      h('div', { class: 'note smsg' }, warn), h('div', { class: 'sgrid' }, bb.no, bb.ok));
+    mount(box, 0, bb.items);
   }
 
   function actionSheet(net) {

@@ -530,3 +530,6 @@ html.short .netip .iprow{margin-top:4px}
 #content.nolink #view{top:28px;opacity:1;pointer-events:auto}
 #content.nolink #view:not(:has(.bhead)){opacity:.3;pointer-events:none}
 #content.nolink #view:has(.bhead) :is(.bhead>:not(.bk):not(.crumb),.bhead~*){opacity:.3;pointer-events:none}
+
+/* impl-confirm */
+.confirm .seg .btn{min-width:0}
