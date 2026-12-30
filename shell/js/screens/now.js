@@ -121,12 +121,11 @@ export function createNow(ctx) {
     f => { const p = seekDrag; seekDrag = null; if (f != null && p != null) ctx.cmd('transport.seek', { position: Math.round(p) }).catch(fail); });
 
   // Long text scrolls with a pause at each end (shared marquee() in fx.js; ellipsis when dim or motion is reduced).
-  // impl-nowpol: the album / label / year line wraps (never a marquee or an ellipsis); one that needs more than two lines drops to fs-m, then fs-s (3 lines), and only past that falls back to a single scrolling line
+  // impl-nowpol: the album / label / year line wraps (never a marquee or an ellipsis); one that needs more than two lines drops to fs-m, then fs-s (3 lines for about 200 characters); nothing longer is cut or scrolled, it keeps wrapping
   const fitAlbum = () => {
-    album.classList.remove('sm', 'xs', 'one'); marquee(album, null, true);
+    album.classList.remove('sm', 'xs');
     if (!album.clientHeight) return;
     for (const c of ['sm', 'xs']) { if (album.scrollHeight <= (c === 'sm' ? 72 : 78)) return; album.classList.add(c); album.classList.remove(c === 'sm' ? 'xs' : 'sm'); }
-    if (album.scrollHeight > 78) { album.classList.remove('sm', 'xs'); album.classList.add('one'); marquee(album); }      // absurdly long: only then one scrolling line
   };
   const wanderLines = () => requestAnimationFrame(() => { marquee(title, titleTxt); marquee(artist); fitAlbum(); });
 

@@ -539,4 +539,3 @@ html.short .netip .iprow{margin-top:4px}
 .album.sm{font-size:var(--fs-m);line-height:28px}
 .info .lbl .srcbadge{display:inline-block;border:2px solid var(--b);padding:0 8px;line-height:22px;margin-left:2px;color:var(--a)}
 .album.xs{font-size:var(--fs-s);line-height:26px}
-.album.one{white-space:nowrap;overflow:hidden;line-height:34px;font-size:var(--fs-l)}
