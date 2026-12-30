@@ -189,8 +189,8 @@ def test_focused_list_row_wanders_and_others_keep_ellipsis(page):
 
 def test_now_lines_wander_when_long_and_stop_when_dim(page):
     page.evaluate("""() => { const m = window.amberMock; Object.assign(m.state.now, { title: 'A really quite long song title that will certainly not fit at seventy-two pixels', artist: 'An artist with an extraordinarily long name that needs a lot of room to show', album: 'An album title that is also far too long for one line of this display panel' }); m.push?.(); }""")
-    page.wait_for_function("document.querySelectorAll('.now .mq.go').length === 3", timeout=8000)
-    assert page.evaluate("document.getAnimations().filter(a => a.animationName === 'mq').length") == 3
+    page.wait_for_function("document.querySelectorAll('.now .mq.go').length === 2", timeout=8000)   # title and artist; the album line wraps (UX2-21)
+    assert page.evaluate("document.getAnimations().filter(a => a.animationName === 'mq').length") == 2
     page.evaluate("document.body.dataset.power = 'dim'")
     page.wait_for_timeout(300)
     assert page.evaluate("document.getAnimations().filter(a => a.animationName === 'mq').length") == 0

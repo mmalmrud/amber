@@ -72,9 +72,9 @@ def test_ux2_28_network_layout_signal_text_and_disconnect_apart(browser, server,
         assert "█" not in body and "░" not in body
         assert "%" in pg.inner_text(".netrow[data-ssid='Mock Home'] .sg")
         assert pg.inner_text(".netrow[data-ssid='Mock Home'] .nm").startswith("> ")
-        for sel in [".netbar .btn", ".netrow", ".netdanger .btn", ".nettabs .btn"]:
+        for sel, h in {".netbar .btn": 56, ".netrow": 58, ".netdanger .btn": 64, ".nettabs .btn": 64}.items():   # UX2-33 compacts bar and rows
             for b in pg.locator(sel).all():
-                assert abs(b.bounding_box()["height"] - 64) <= 1, sel
+                assert abs(b.bounding_box()["height"] - h) <= 1, sel
         # harmless actions in the bar; DISCONNECT apart (own block, below the bar), and it asks first
         bar = {e.get_attribute("data-act") for e in pg.locator(".netbar .btn").all()}
         assert {"wifi-toggle", "scan", "ipconfig"} <= bar and "wifi-disconnect" not in bar
