@@ -167,7 +167,11 @@ export function createBrowse(ctx) {
     if (f.rev && f.next != null && !f.loading && !f.error) load(f, true);
     renderBody(); if (list) focus.setIndex(headN);
   }
-  const reversible = f => f.kind === 'page' && !f.sections && !f.signin && f.items.length > 1;
+  // impl-nasroot: REVERSE only where order matters: a list of more than REV_MIN rows, never an album (its tracks are in disc order).
+  const REV_MIN = 8, ALBUM = /^(spotify:album:|nas:album:)/;
+  const reversible = f => f.kind === 'page' && !f.sections && !f.signin && f.items.length > REV_MIN && !(ALBUM.test(f.path || '') || f.header?.type === 'album');
+  // impl-nasroot: a category row (ARTISTS, ALBUMS, FOLDERS, a library root, a folder) with no picture of its own is a plain row: no repeated placeholder tile, no '...'
+  const plain = i => !!i.browsable && !i.image && (!!i.label || i.type === 'folder');
 
   function runSearch(q, now) {
     const f = cur; if (!f || f.kind !== 'search') return;
@@ -272,12 +276,13 @@ export function createBrowse(ctx) {
     const tap = () => { const a = actionsFor(item, f, index)[0]; if (a) runAction(a, item); };         // impl-sheet: a track row plays from here
     const act = () => (item.browsable ? open(item) : item.unplayable ? null : item.type === 'track' && !item.kind ? tap() : openSheet(item, f, index));
     const push = () => (item.browsable ? open(item) : item.unplayable ? null : openSheet(item, f, index));
-    const el = h('div', { class: 'brow' + (item.browsable ? ' br-b' : ' br-t') + (item.unplayable ? ' dim' : ''), role: 'button', 'data-uri': item.uri },
-      cover(item.image, 56),
+    const pl = plain(item);
+    const el = h('div', { class: 'brow' + (item.browsable ? ' br-b' : ' br-t') + (item.unplayable ? ' dim' : '') + (pl ? ' plainrow' : ''), role: 'button', 'data-uri': item.uri },
+      pl ? null : cover(item.image, 56),
       h('div', { class: 'tx' }, h('div', { class: 'nm' }, nm(item)), h('div', { class: 'sb d' }, [item.unplayable ? t('NOT PLAYABLE') : sub(item.subtitle, item).trim(), !item.browsable && item.duration_ms ? mmss(item.duration_ms / 1000) : ''].filter(Boolean).join(' · ') || ' ')),
       item.browsable ? h('div', { class: 'rt d' }, '>') : null,
       item.playable && !item.unplayable && directQueue(item) ? plusBtn(item, f, index) : null,
-      item.playable && !item.unplayable ? moreBtn(item, f, index) : null);
+      item.playable && !item.unplayable && !(item.label && item.browsable) ? moreBtn(item, f, index) : null);
     paintQTag(el, item.uri);
     bindPress(el, item, f, index, act);
     focusItems.push({ el, kind: 'press', activate: push, uri: item.uri });
