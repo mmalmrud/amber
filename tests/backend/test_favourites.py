@@ -166,7 +166,7 @@ async def test_home_playlists_section_is_the_favourites(tmp_path):
             return await super().browse(what, ident, offset, **kw)
     store = FavouritesStore(tmp_path / "f.json")
     p = SpotifyProvider(HomeWeb(), store)
-    sec = lambda page: next(s for s in page["sections"] if s["path"] == "spotify:playlists")
+    sec = lambda page: next(s for s in page["sections"] if s.get("path") == "spotify:playlists")
     empty = sec(await p.browse("spotify:home"))["items"]
     assert [i["name"] for i in empty] == ["ADD FAVOURITE PLAYLISTS"] and empty[0]["uri"] == "spotify:playlists"
     await p.set_favourite("spotify:playlist:p6", True, {"name": "Six"})

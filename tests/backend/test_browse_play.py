@@ -282,3 +282,17 @@ async def test_from_here_following_is_validated_and_capped(ctrl):
     assert r["queued"] == 50
     await drained(ctrl)
     assert [c[2] for c in ctrl.spotify_web.calls[1:]] == TRACKS[2:52]
+
+
+async def test_youtube_recent_searches_are_separate_capped_at_20_and_persist(ctrl):
+    cmd = lambda **a: ctrl.handle_cmd(None, "browse.recent_queries", a)   # noqa: E731
+    await cmd(add="spotify thing")
+    assert await cmd(source="youtube") == []                      # YouTube has its own list
+    for i in range(25):
+        r = await cmd(add=f"video{i}", source="youtube")
+    assert len(r) == 20 and r[0] == "video24" and r[-1] == "video5"
+    assert await cmd() == ["spotify thing"]
+    await ctrl.writer.flush(ctrl._persisted())
+    from amber.backend import state
+    assert state.load()["recent_searches_youtube"][0] == "video24" and state.load()["recent_queries"] == ["spotify thing"]
+    assert await cmd(clear=True, source="youtube") == [] and await cmd() == ["spotify thing"]

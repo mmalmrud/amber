@@ -605,10 +605,11 @@ async def test_spotify_provider_pages(fake, env, env_file):
         await sign_in(w, fake)
         hub = BrowseHub({"spotify": SpotifyProvider(w)})
         home = await hub.open("spotify:home")
-        assert home["items"] == [] and [s["title"] for s in home["sections"]] == ["RECENTLY PLAYED", "YOUR PLAYLISTS", "SAVED ALBUMS", "LIBRARY"]
-        assert [s.get("path") for s in home["sections"]] == ["spotify:recent", "spotify:playlists", "spotify:saved_albums", None]
-        lib = home["sections"][-1]["items"]
+        assert home["items"] == [] and [s["title"] for s in home["sections"]] == ["RECENTLY PLAYED", "LIBRARY", "YOUR PLAYLISTS", "SAVED ALBUMS"]
+        assert [s.get("path") for s in home["sections"]] == ["spotify:recent", None, "spotify:playlists", "spotify:saved_albums"]
+        lib = home["sections"][1]["items"]        # UX2-23: LIKED SONGS, ALBUMS, ARTISTS right under the recents
         assert [(i["uri"], i["browsable"], i["playable"]) for i in lib][0] == ("spotify:saved_tracks", True, False)
+        assert [i["uri"] for i in lib] == ["spotify:saved_tracks", "spotify:saved_albums", "spotify:artists"]
         pl = (await hub.open("spotify:playlists"))["items"][0]
         assert pl == {"id": "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M", "uri": "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M", "type": "playlist",
                       "name": "Evening Jazz", "subtitle": "Wizzler · 42 tracks", "image": "https://i.scdn.co/image/pl640",

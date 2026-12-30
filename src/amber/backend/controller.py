@@ -62,6 +62,7 @@ PLAY_ACTIONS = ("now", "next", "queue", "from_here")
 CONTEXT_PLAYED_CAP = 500        # contexts remembered in state.json (uri -> last played)
 QUEUE_CAP = 50                  # "add album/playlist to queue" adds at most this many tracks (one Soloist command each)
 RECENT_QUERIES = 8
+RECENT_SEARCHES_YT = 20                 # YouTube keeps its own, longer list of recent searches (UX2-23)
 SPOTIFY_TRACK = re.compile(r"^spotify:track:[A-Za-z0-9]{1,64}$")
 SPOTIFY_CONTEXT = re.compile(r"^spotify:(album|playlist):[A-Za-z0-9]{1,64}$")
 SPOTIFY_TRANSPORT = {"play": "play", "pause": "pause", "next": "skip_next", "prev": "skip_prev"}
@@ -202,6 +203,7 @@ class Controller:
         # A USB input is never resumed at boot (nothing is running, and the card may be gone): it comes back as the NAS source
         self.now = empty_now(saved["source"] if saved["source"] in SOURCES and saved["source"] != "usb" else "nas")
         self.recent_queries: list[str] = [q for q in (saved.get("recent_queries") or []) if isinstance(q, str)][:RECENT_QUERIES]
+        self.recent_yt: list[str] = [q for q in (saved.get("recent_searches_youtube") or []) if isinstance(q, str)][:RECENT_SEARCHES_YT]
         cp = saved.get("context_played")
         self.context_played: dict[str, float] = {u: float(t) for u, t in cp.items() if isinstance(u, str) and isinstance(t, (int, float))} if isinstance(cp, dict) else {}
         self.bluetooth: Any = None               # BluetoothService / MockBluetooth (set by build(), or None: Bluetooth off)
@@ -617,7 +619,7 @@ class Controller:
     def _persisted(self) -> dict:
         return {"speakers_db": self.volume.speakers_db, "headphones_db": self.volume.headphones_db,
                 "source": self.now["source"], "standby": self.idle.standby,
-                "recent_queries": self.recent_queries, "context_played": self.context_played}
+                "recent_queries": self.recent_queries, "recent_searches_youtube": self.recent_yt, "context_played": self.context_played}
 
     def save_state(self, now: bool = False) -> None:
         if now:
@@ -2040,18 +2042,26 @@ class Controller:
             raise CommandError(str(e)) from e
 
     def _recent_queries(self, a: dict) -> list[str]:
-        """browse.recent_queries {add?: q, clear?: true} -> the last 8 search queries, newest first (kept in state.json)."""
+        """browse.recent_queries {add?: q, clear?: true, source?: "youtube"} -> recent search queries, newest first (kept in state.json).
+        Spotify and NAS share the last 8; YouTube (source "youtube") has its own list of the last 20."""
+        yt = a.get("source") == "youtube"
+        cap = RECENT_SEARCHES_YT if yt else RECENT_QUERIES
+        cur = self.recent_yt if yt else self.recent_queries
         if a.get("clear"):
-            self.recent_queries = []
+            cur = []
         q = " ".join(str(a.get("add") or "").split())[:80]
         if q:
             low = q.lower()
             # typing "mil" then "miles" must not leave both: drop the entry this one extends, and exact repeats
-            self.recent_queries = [x for x in self.recent_queries if x.lower() != low and not low.startswith(x.lower())]
-            self.recent_queries = [q, *self.recent_queries][:RECENT_QUERIES]
+            cur = [x for x in cur if x.lower() != low and not low.startswith(x.lower())]
+            cur = [q, *cur][:cap]
+        if yt:
+            self.recent_yt = cur
+        else:
+            self.recent_queries = cur
         if q or a.get("clear"):
             self.save_state()
-        return list(self.recent_queries)
+        return list(cur)
 
     def _need_soloist(self) -> Any:
         sp = self.spotify
