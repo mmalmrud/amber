@@ -324,7 +324,7 @@ def test_details_toggle_frees_room_for_the_wifi_list(page):
     to_net(page)
     page.wait_for_selector(row("Mock Home"))
     top_closed = page.evaluate("() => document.querySelector('.netrow').getBoundingClientRect().top")
-    assert page.evaluate("() => document.querySelectorAll('.netrow')[1].getBoundingClientRect().bottom") <= 544          # two networks fully visible without scrolling (one before)
+    assert page.evaluate("() => document.querySelectorAll('.netrow')[3].getBoundingClientRect().bottom") <= 544          # four networks fully visible without scrolling (one before; UX2-33)
     page.click("[data-act=details]")
     page.wait_for_selector(".netgrid")
     assert "is-on" in page.get_attribute("[data-act=details]", "class").split() and "on" not in page.get_attribute("[data-act=details]", "class").split()
@@ -425,3 +425,53 @@ def test_connecting_in_swedish(browser, server):
         pg.wait_for_function("document.getElementById('st-net').textContent === 'WIFI ANSLUTER...'")
     finally:
         pg.close()
+
+
+@pytest.mark.parametrize("lang", ["en", "sv"])
+def test_scan_list_shows_four_rows_and_scrolls_to_the_last(browser, server, lang):          # UX2-33
+    pg = open_page(browser, server, "mock=1&nets=many")
+    if lang == "sv":
+        set_lang(pg, "sv")
+    to_net(pg)
+    pg.wait_for_selector(".netrow")
+    assert pg.locator(".netrow").count() >= 8
+    box = pg.evaluate("() => { const r = document.querySelector('.netlist').getBoundingClientRect(); return [r.top, r.bottom]; }")
+    rows = pg.evaluate("() => [...document.querySelectorAll('.netrow')].map(e => { const r = e.getBoundingClientRect(); return [r.top, r.bottom, r.height]; })")
+    full = [r for r in rows if r[0] >= box[0] - 0.5 and r[1] <= box[1] + 0.5]
+    assert len(full) >= 4, (box, rows[:6])
+    assert all(r[2] >= 56 for r in rows)
+    assert box[1] - box[0] >= 4 * 56
+    for sel in (".netbar .btn", ".nettabs .btn", ".netsum .line"):
+        for hgt in pg.eval_on_selector_all(sel, "els => els.map(e => e.getBoundingClientRect().height)"):
+            assert hgt >= 28 and (hgt >= 56 or "line" in sel), (sel, hgt)
+    pg.eval_on_selector(".netlist", "e => { e.scrollTop = e.scrollHeight; }")
+    last = pg.evaluate("() => { const l = document.querySelector('.netlist').getBoundingClientRect(); const rs = [...document.querySelectorAll('.netrow')]; const r = rs[rs.length - 1].getBoundingClientRect(); return r.top >= l.top - 0.5 && r.bottom <= l.bottom + 0.5; }")
+    assert last, "the last network is reachable by scrolling"
+    assert pg.errors == []
+    pg.close()
+
+
+def test_encoder_order_follows_the_visual_order_on_the_network_page(page):          # UX2-33: BACK, tabs, then the actions, then the list
+    to_net(page)
+    page.wait_for_selector(row("Mock Home"))
+    page.keyboard.press("Enter")
+    seen = []
+    for _ in range(7):
+        seen.append(page.evaluate("() => { const f = document.querySelector('.focus'); return f ? (f.dataset.act || f.dataset.tabNet || f.className.split(' ').includes('bk') && 'back' || f.dataset.ssid) : null; }"))
+        page.keyboard.press("ArrowRight")
+    assert seen[:3] == ["back", "wifi", "eth"], seen
+    assert seen[3:6] == ["wifi-toggle", "scan", "ipconfig"], seen
+
+
+def test_ethernet_tab_keeps_details_and_disconnect_confirm(browser, server):
+    pg = open_page(browser, server, "mock=1&net=eth")
+    to_net(pg)
+    pg.click("[data-tab-net=eth]")
+    pg.wait_for_selector("[data-act=eth-disconnect]")
+    pg.click("[data-act=details]")
+    pg.wait_for_selector(".netgrid")
+    pg.click("[data-act=eth-disconnect]")
+    assert "DISCONNECT ETHERNET?" in pg.inner_text(".netconfirm")
+    pg.click(".netconfirm [data-act=cancel]")
+    assert pg.errors == []
+    pg.close()

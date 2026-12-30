@@ -539,3 +539,15 @@ html.short .netip .iprow{margin-top:4px}
 .album.sm{font-size:var(--fs-m);line-height:28px}
 .info .lbl .srcbadge{display:inline-block;border:2px solid var(--b);padding:0 8px;line-height:22px;margin-left:2px;color:var(--a)}
 .album.xs{font-size:var(--fs-s);line-height:26px}
+/* impl-wifi: network page: tabs in the header row, 56 px summary and action rows, 58 px network rows 4 px apart: 4+ rows of the scan list visible at 960x544 */
+.netscreen .bhead.subhead{margin-bottom:6px}
+.netscreen .nettabs{flex:none;padding:0;margin-left:auto}
+.netscreen .nettabs .btn{height:64px;min-width:130px;padding:0 14px}
+.netscreen .netsum{padding:0 12px;border-bottom:0;height:32px}
+.netscreen .netbar{padding:0 12px 6px}
+.netscreen .netbar .btn{height:56px}
+.netscreen .netbar .btn[data-act=details]{flex:0 0 170px}
+.netscreen .netlist{padding:0 12px}
+.netscreen .netrow{height:58px;margin-top:4px}
+.netscreen .netrow:first-child{margin-top:0}
+.netscreen .netrow .rt{min-width:130px}
