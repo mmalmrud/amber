@@ -559,3 +559,5 @@ html.short .netip .iprow{margin-top:4px}
 .srch .sl1,.hsearch .sl1{line-height:28px}
 .srch .sl2,.hsearch .sl2{line-height:22px;font-size:var(--fs-s)}
 .srch .sl2::after,.hsearch .sl2::after{content:attr(data-s)}
+/* impl-follow: NOW album: at most 3 lines, then an ellipsis (a huge tag never reaches the seek bar) */
+.album{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;text-overflow:ellipsis}

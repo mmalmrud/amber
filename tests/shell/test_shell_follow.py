@@ -181,3 +181,20 @@ def test_browse_header_search_names_its_source(browser, server, lang, query, src
     pg.click(".hsearch")
     pg.wait_for_selector(".sfield")
     pg.close()
+
+
+# ---------------------------------------------------------------- 5: a huge album tag is capped at 3 lines with an ellipsis
+@pytest.mark.parametrize("lang", LANGS)
+@pytest.mark.parametrize("n", [210, 700])
+def test_huge_album_is_capped_at_three_lines_and_clears_the_seek_bar(browser, server, lang, n):
+    pg = open_app(browser, server, lang)
+    album = " ".join(f"Volume {i} Remastered Edition" for i in range(40))[:n]
+    pg.evaluate("a => { const m = window.amberMock; Object.assign(m.state.now, { title: 'BLUE IN GREEN', artist: 'MILES DAVIS', album: a, duration: 200, position: 30, playing: true }); m.push(); }", album)
+    pg.wait_for_timeout(700)
+    m = pg.evaluate("""() => { const a = document.querySelector('.album'), p = document.querySelector('.pg'), t = document.querySelector('.transport'), ar = a.getBoundingClientRect(), pr = p.getBoundingClientRect(), tr = t.getBoundingClientRect(), lh = parseFloat(getComputedStyle(a).lineHeight);
+      return { lines: Math.round(ar.height / lh), clamp: getComputedStyle(a).webkitLineClamp, ell: getComputedStyle(a).textOverflow, bottom: ar.bottom, pg: pr.top, tr: tr.top, over: a.scrollHeight > a.clientHeight + 1, go: a.classList.contains('go') } }""")
+    assert m["lines"] <= 3 and m["clamp"] == "3" and m["ell"] == "ellipsis" and not m["go"], m
+    assert m["bottom"] <= m["pg"] and m["pg"] < m["tr"], m
+    if n > 400:
+        assert m["over"], "the long tag is cut (ellipsis), not shown in full"
+    pg.close()
