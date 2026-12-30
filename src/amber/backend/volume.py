@@ -13,9 +13,6 @@ def _round(db: float) -> float:
     return round(float(db) * 4) / 4   # quarter-dB grid
 
 
-STEP_UP_MAX_DB = 2.0                                      # largest rise per volume.step call / encoder event (UX2-16)
-
-
 class VolumeModel:
     """`cfg()` returns the effective settings dict (read live so setting changes apply at once)."""
 
@@ -64,11 +61,7 @@ class VolumeModel:
         return value
 
     def step(self, steps: float) -> float:
-        step_db = self.cfg()["audio"]["volume_step_db"]
-        delta = steps * step_db
-        if delta > 0:                                     # safety: one call never raises the volume by more than STEP_UP_MAX_DB (or one configured step)
-            delta = min(delta, max(STEP_UP_MAX_DB, step_db))
-        return self.set_db(self.db + delta)
+        return self.set_db(self.db + steps * self.cfg()["audio"]["volume_step_db"])
 
     def set_muted(self, on: bool) -> None:
         self.muted = bool(on)
