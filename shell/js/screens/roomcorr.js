@@ -6,6 +6,7 @@ import { store } from '../store.js';
 import { h, blocks } from '../dom.js';
 import { settingRow, setValue } from '../controls.js';
 import { subhead } from './dsp.js';
+import { confirmButtons } from '../confirm.js';
 import { crumb } from './subhead.js';
 import { t, tr, errText, N_ } from '../i18n.js';
 
@@ -216,8 +217,8 @@ export function createRoom(ctx, route) {
   function cancelPage(items) {
     const keep = () => ctx.go('sys', 'room');
     const ok = () => { ctx.cmd('rc.cancel', {}).catch(err); ctx.go('sys', 'room'); };
-    const b1 = h('button', { class: 'btn big', 'data-act': 'keep', onclick: keep }, t('KEEP GOING')), b2 = h('button', { class: 'btn big on', 'data-act': 'confirm', onclick: ok }, t('CANCEL'));
-    items.push({ el: b1, kind: 'press', activate: keep }, { el: b2, kind: 'press', activate: ok });
+    const bb = confirmButtons(t('CANCEL'), t('DISCARD'), keep, ok), b1 = bb.no, b2 = bb.ok;       // CANCEL keeps going (safe, left, focused); DISCARD is the verb
+    items.push(...bb.items);
     return h('div', { class: 'confirm' }, h('div', { class: 'box' }, h('div', {}, t('CANCEL ROOM CORRECTION?')), h('div', { class: 'd', style: 'font-size:var(--fs-m)' }, t('THE MEASUREMENTS ARE DISCARDED · NOTHING IS CHANGED')), h('div', { class: 'seg' }, b1, b2)));
   }
 

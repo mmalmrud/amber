@@ -214,7 +214,7 @@ def test_cancel_confirm_from_the_action_row_and_from_the_encoder_long_press(brow
     pg.evaluate("window.amberMock.event('encoder_long', {})")
     pg.wait_for_selector(".confirm")
     assert "CANCEL ROOM CORRECTION?" in pg.inner_text(".confirm")
-    act(pg, "keep")
+    act(pg, "cancel")
     wait_step(pg, "setup")
     assert "cancel" not in calls(pg)
     pg.evaluate("window.amberMock.event('encoder_long', {})")

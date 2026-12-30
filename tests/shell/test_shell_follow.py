@@ -95,3 +95,24 @@ def test_nas_remove_sheet_uses_the_confirm_pair(browser, server, lang):
     assert (no, ok) == (("AVBRYT", "TA BORT") if lang == "sv" else ("CANCEL", "REMOVE"))
     assert pg.errors == []
     pg.close()
+
+
+# ---------------------------------------------------------------- 2: room correction cancel confirm
+@pytest.mark.parametrize("lang", LANGS)
+def test_room_cancel_confirm_follows_the_pattern(browser, server, lang):
+    pg = open_app(browser, server, lang)
+    pg.click("[data-tab=sys]")
+    pg.evaluate("[...document.querySelectorAll('.sysmenu .row')].find(r => /ROOM CORRECTION|RUMSKORR/.test(r.textContent)).click()")
+    pg.wait_for_selector(".rcscreen")
+    pg.click("[data-act=start]")
+    pg.wait_for_function("document.querySelector('.rcscreen')?.dataset.step === 'setup'")
+    pg.evaluate("window.amberMock.event('encoder_long', {})")
+    pg.wait_for_selector(".confirm")
+    no, ok = check_pair(pg, ".confirm", "cancel", "confirm", lang)
+    assert (no, ok) == (("AVBRYT", "FÖRKASTA") if lang == "sv" else ("CANCEL", "DISCARD"))
+    pg.evaluate("window.amberMock.event('encoder', {delta: -1})")
+    pg.click(".confirm [data-act=cancel]")                                   # CANCEL keeps going: no rc.cancel sent
+    pg.wait_for_function("document.querySelector('.rcscreen')?.dataset.step === 'setup'")
+    assert "cancel" not in pg.evaluate("window.amberMock.dev.rcCalls")
+    assert pg.errors == []
+    pg.close()
