@@ -377,7 +377,7 @@ export function createMock(store) {
   const mq = { spotify: freshSpotifyQueue(params.get('queue') === 'empty'), nas: { list: [], cur: null, random: false, repeat: 'off', n: 0 }, youtube: { list: [], cur: null } };
   function queuePayload(src) {
     if (src === 'nas') {
-      const q = mq.nas, rowOf = (t, i, o) => ({ ...t, id: t.qid, origin: 'queue', index: i, jumpable: true, browsable: false, playable: true, ...o });
+      const q = mq.nas, rowOf = (t, i, o) => ({ ...t, subtitle: t.subtitle.includes(' · ') || !nasAlbumOf(t.uri) ? t.subtitle : t.subtitle + ' · ' + nasAlbumOf(t.uri) /* impl-jump: the backend subtitle is artist · album */, id: t.qid, origin: 'queue', index: i, jumpable: true, browsable: false, playable: true, ...o });
       const cur = q.cur == null ? null : rowOf(q.list[q.cur], null);
       return { source: 'nas', current: cur, previous: q.cur == null ? [] : q.list.slice(0, q.cur).map((t, i, a) => rowOf(t, i - a.length)),
         upcoming: q.list.slice(q.cur == null ? 0 : q.cur + 1).map((t, i) => rowOf(t, i)), capabilities: CAPS.nas, modes: { random: q.random, repeat: q.repeat } };

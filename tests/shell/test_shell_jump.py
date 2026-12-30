@@ -216,3 +216,68 @@ def test_youtube_screenshot(open_now):
     mock(pg, "m.handlers['browse.play']({ uri: 'youtube:video:mockvid0001', action: 'now' });")
     pg.wait_for_function("document.querySelector('.now .srcbadge').textContent === 'YOUTUBE'")
     shot(pg, "after-now-youtube-en")
+
+
+# ---- GO TO ALBUM in the queue sheet
+def open_queue(pg):
+    pg.click(".qbtn")
+    pg.wait_for_selector(".qcur")
+    pg.wait_for_timeout(450)
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_queue_sheet_go_to_album_nas_row_and_playing_row(open_now, lang):
+    pg = open_now("nas=1", lang)
+    mock(pg, "m.handlers['browse.play']({ uri: 'nas:album:fileserver:Miles%20Davis:Kind%20of%20Blue', action: 'now' });")
+    pg.wait_for_function("document.querySelector('.now .album').classList.contains('jump')")
+    open_queue(pg)
+    label = "GÅ TILL ALBUM" if lang == "sv" else "GO TO ALBUM"
+    pg.locator(".qrow").first.click()                                        # an up-next row
+    pg.wait_for_selector(".sheet")
+    assert label in [b.inner_text() for b in pg.locator(".sheet .sbtn").all()]
+    shot(pg, f"after-queue-sheet-nas-{lang}")
+    pg.locator(".sheet .sbtn", has_text=label).click()
+    assert "KIND OF BLUE" in crumb(pg)
+    back(pg)
+    assert on_now(pg)                                                       # BACK returns to NOW, not to the queue
+    open_queue(pg)
+    pg.click(".qcur")                                                       # the playing row too
+    pg.wait_for_selector(".sheet")
+    pg.locator(".sheet .sbtn", has_text=label).click()
+    assert "KIND OF BLUE" in crumb(pg)
+
+
+def test_queue_sheet_go_to_album_spotify_playing_row_only_and_encoder(open_now):
+    pg = open_now("source=spotify")
+    open_queue(pg)
+    pg.click(".qcur")
+    pg.wait_for_selector(".sheet")
+    assert [b.inner_text() for b in pg.locator(".sheet .sbtn").all()] == ["GO TO ALBUM"]
+    pg.click(".sheet .sx")
+    pg.wait_for_timeout(200)
+    pg.locator(".qrow").first.click()                                        # an up-next Spotify row has no album uri: no GO TO ALBUM
+    pg.wait_for_selector(".sheet")
+    assert "GO TO ALBUM" not in [b.inner_text() for b in pg.locator(".sheet .sbtn").all()]
+    pg.click(".sheet .sx")
+    pg.wait_for_timeout(200)
+    encoder(pg, "encoder_push")                                              # a push enters NAV on the first up-next row; the playing row is the item before it
+    pg.wait_for_selector(".qrow.focus")
+    encoder(pg, "encoder", delta=-1)
+    pg.wait_for_selector(".qcur.focus")
+    encoder(pg, "encoder_push")
+    pg.wait_for_selector(".sheet")
+    encoder(pg, "encoder_push")                                              # the first sheet button: GO TO ALBUM
+    assert "KIND OF BLUE" in crumb(pg)
+
+
+def test_queue_sheet_youtube_has_no_go_to_album(open_now):
+    pg = open_now("source=youtube")
+    mock(pg, "m.handlers['browse.play']({ uri: 'youtube:video:mockvid0001', action: 'now' }); m.handlers['browse.play']({ uri: 'youtube:video:mockvid0002', action: 'queue' });")
+    pg.wait_for_function("document.querySelector('.now .srcbadge').textContent === 'YOUTUBE'")
+    open_queue(pg)
+    assert not pg.locator(".qcur.jumpable").count()
+    rows = pg.locator(".qrow")
+    if rows.count():
+        rows.first.click()
+        pg.wait_for_timeout(300)
+        assert "GO TO ALBUM" not in [b.inner_text() for b in pg.locator(".sheet .sbtn").all()]

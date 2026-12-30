@@ -34,7 +34,7 @@ export function createNow(ctx) {
   const title = h('div', { class: 'title mq' }, titleTxt, cursor);
   const artist = h('div', { class: 'artist' }), album = h('div', { class: 'album' });       // the title and the artist scroll; the album line wraps
   // impl-jump: the artist and album lines open that page in the source's browse (BACK there returns to NOW); no target = a plain line
-  let jumpA = null, jumpB = null;
+  let jumpA = null, jumpB = null, lastFocus = [false, false, false, false];
   for (const [box, kind] of [[artist, 'artist'], [album, 'album']]) box.addEventListener('click', () => { const j = kind === 'artist' ? jumpA : jumpB; if (j) ctx.browse.openFrom(j, 'now'); });
   const fill = h('i'), pg = h('div', { class: 'pg' }, fill);
   const fail = e => (ctx.fail || (() => {}))(e);
@@ -179,7 +179,7 @@ export function createNow(ctx) {
     timer = setTimeout(() => { tick(); schedule(); }, power === 'on' && motion() === 'full' ? 200 : 1000);
   }
 
-  let lastPw = null, wasShown = false, asked = new Set(), QSRC = ['spotify', 'nas', 'youtube'], lastFocus = [false, false, false, false];
+  let lastPw = null, wasShown = false, asked = new Set(), QSRC = ['spotify', 'nas', 'youtube'];
   function update() {
     const s = store.state; if (!s) return;
     if (ctx.route?.sub === 'sleep') { sleepEl?.paint?.(); return; }       // impl-sleep: the picker is shown, not NOW

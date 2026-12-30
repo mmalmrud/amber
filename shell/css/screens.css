@@ -571,3 +571,4 @@ html.short .netip .iprow{margin-top:4px}
 .artist.jump:active,.album.jump:active{background:var(--a);color:#000}
 .artist.jump:active::after,.album.jump:active::after{color:#000}
 .artist.jump.focus::before,.album.jump.focus::before{display:none}
+.qcur.jumpable{cursor:pointer}
