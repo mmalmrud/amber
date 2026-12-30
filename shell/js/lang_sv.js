@@ -502,6 +502,5 @@ export const SV = {
   // impl-jump
   'GO TO ARTIST': 'GÅ TILL ARTIST', 'GO TO ALBUM': 'GÅ TILL ALBUM',
   // impl-lib
-  'YOUR SAVED ALBUMS': 'DINA SPARADE ALBUM',
 };
 

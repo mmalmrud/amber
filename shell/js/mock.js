@@ -214,7 +214,6 @@ function browsePage(path, offset, mockState) {
   if (what === 'home') {
     const secs = [{ title: 'RECENTLY PLAYED', path: 'spotify:recent', items: [albumItem(0), playlistItem(PLAYLISTS[0], 0), albumItem(4), albumItem(1), artistItem(3), albumItem(2)] },
       { title: 'LIBRARY', items: [{ id: 'spotify:saved_tracks', uri: 'spotify:saved_tracks', type: 'folder', name: 'LIKED SONGS', label: true, subtitle: 'YOUR SAVED TRACKS', image: null, browsable: true, playable: false },
-        ...(unav.includes('saved_albums') ? [] : [{ id: 'spotify:saved_albums', uri: 'spotify:saved_albums', type: 'folder', name: 'ALBUMS', label: true, subtitle: 'YOUR SAVED ALBUMS', image: null, browsable: true, playable: false }]),
         { id: 'spotify:artists', uri: 'spotify:artists', type: 'folder', name: 'FOLLOWED ARTISTS', label: true, subtitle: 'ARTISTS YOU FOLLOW', image: null, browsable: true, playable: false }] },
       { title: 'YOUR PLAYLISTS', path: 'spotify:playlists', items: favItems(mockState.favs).length ? favItems(mockState.favs) : [{ id: 'spotify:playlists', uri: 'spotify:playlists', type: 'folder', name: 'ADD FAVOURITE PLAYLISTS', label: true, subtitle: 'CHOOSE WHICH PLAYLISTS SHOW HERE', image: null, browsable: true, playable: false }] },
       ...(unav.includes('saved_albums') ? [] : [{ title: 'SAVED ALBUMS', path: 'spotify:saved_albums', items: ALBUMS.map((_, i) => albumItem(i)) }])];

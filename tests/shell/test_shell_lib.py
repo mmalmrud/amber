@@ -1,4 +1,4 @@
-"""UX2-23: Spotify library rows (LIKED SONGS, ALBUMS, ARTISTS) under the recents, and YouTube's persisted RECENT SEARCHES list; EN and SV."""
+"""UX2-23: Spotify library rows (LIKED SONGS, FOLLOWED ARTISTS; saved albums stay a section with SEE ALL) under the recents, and YouTube's persisted RECENT SEARCHES list; EN and SV."""
 import pytest
 
 pw = pytest.importorskip("playwright.sync_api")
@@ -33,43 +33,49 @@ def test_spotify_library_rows_sit_under_recents_and_open_lists(page):
     open_spotify(page)
     names = page.locator(".blist .bsec, .blist .brow .nm").all_inner_texts()
     shot(page, "spotify-root")
-    liked, albums, artists = L(page, "LIKED SONGS", "GILLADE LÅTAR"), L(page, "ALBUMS", "ALBUM"), L(page, "FOLLOWED ARTISTS", "FÖLJDA ARTISTER")
-    for n in (liked, albums, artists):
+    page.locator(".bsec", has_text=L(page, "LIBRARY", "BIBLIOTEK")).scroll_into_view_if_needed()
+    page.locator(".blist").evaluate("e => { const s = [...e.querySelectorAll('.bsec')].find(x => /LIBRARY|BIBLIOTEK/.test(x.textContent)); e.scrollTop = s.offsetTop - 8; }")
+    page.wait_for_timeout(300)
+    shot(page, "spotify-library")
+    page.locator(".blist").evaluate("e => e.scrollTop = 0")
+    liked, artists = L(page, "LIKED SONGS", "GILLADE LÅTAR"), L(page, "FOLLOWED ARTISTS", "FÖLJDA ARTISTER")
+    for n in (liked, artists):
         assert any(x.strip() == n for x in names), (n, names)
     recent = L(page, "RECENTLY PLAYED", "SENAST SPELADE")
     lib = L(page, "LIBRARY", "BIBLIOTEK")
     flat = [x.strip() for x in names]
     assert flat.index(recent) < flat.index(lib) < flat.index(L(page, "YOUR PLAYLISTS", "DINA SPELLISTOR"))
-    page.locator(".brow", has_text=albums).first.click()
+    page.locator(".brow", has_text=L(page, "SEE ALL SAVED ALBUMS", "VISA ALLA SPARADE ALBUM")).first.click()
     page.wait_for_selector(".brow")
     page.wait_for_timeout(300)
-    assert page.locator(".brow.br-b:has(.rplay)").count() >= 2         # album rows keep their PLAY
+    assert page.locator(".brow.br-b:has(.rplay)").count() >= 2         # album rows inside keep the UX2-04 PLAY
     page.locator(".brow.br-b .rplay").first.click()
     page.wait_for_timeout(300)
-    assert page.evaluate("window.amberMock.dev.plays").__len__() >= 1
+    assert len(page.evaluate("window.amberMock.dev.plays")) >= 1
     shot(page, "spotify-albums")
 
 
 def test_spotify_library_rows_reachable_by_encoder(page):
     open_spotify(page)
-    albums = L(page, "ALBUMS", "ALBUM")
+    liked = L(page, "LIKED SONGS", "GILLADE LÅTAR")
     for _ in range(30):
         page.keyboard.press("ArrowDown")
-        if page.locator(".brow.focus", has_text=albums).count() and page.locator(".brow.focus .nm").first.inner_text().strip() == albums:
+        if page.locator(".brow.focus .nm").count() and page.locator(".brow.focus .nm").first.inner_text().strip() == liked:
             break
-    assert page.locator(".brow.focus .nm").first.inner_text().strip() == albums
+    assert page.locator(".brow.focus .nm").first.inner_text().strip() == liked
+    assert page.locator(".brow.focus .rplay").count() == 0            # a folder root: chevron, no PLAY
     page.keyboard.press("Enter")
+    page.wait_for_selector(".brow")
     page.wait_for_timeout(400)
-    assert page.inner_text(".crumb").endswith(albums)
+    assert page.inner_text(".crumb").endswith(liked)
 
 
-def test_albums_row_hidden_when_unavailable(browser, server):
-    pg = make_page(browser, server, "en")
-    pg.evaluate("amberMock.dev.unavailable = ['saved_albums']")
-    open_spotify(pg)
-    names = [x.strip() for x in pg.locator(".blist .brow .nm").all_inner_texts()]
-    assert "ALBUMS" not in names and "LIKED SONGS" in names
-    pg.close()
+def test_artists_list_rows_have_play(page):
+    open_spotify(page)
+    page.locator(".brow", has_text=L(page, "FOLLOWED ARTISTS", "FÖLJDA ARTISTER")).first.click()
+    page.wait_for_selector(".brow.br-b")
+    page.wait_for_timeout(300)
+    assert page.locator(".brow.br-b:has(.rplay)").count() >= 1
 
 
 def open_youtube(pg):

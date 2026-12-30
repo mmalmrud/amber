@@ -156,11 +156,9 @@ class SpotifyProvider:
                     if s.get("path") == "spotify:playlists":
                         s["items"] = fav or [make_folder("spotify:playlists", "ADD FAVOURITE PLAYLISTS", "CHOOSE WHICH PLAYLISTS SHOW HERE")]
             lib = [make_folder("spotify:saved_tracks", "LIKED SONGS", "YOUR SAVED TRACKS")]
-            if "saved_albums" not in (unavailable or []):
-                lib.append(make_folder("spotify:saved_albums", "ALBUMS", "YOUR SAVED ALBUMS"))
             if "followed_artists" not in (unavailable or []):
                 lib.append(make_folder("spotify:artists", "FOLLOWED ARTISTS", "ARTISTS YOU FOLLOW"))
-            # UX2-23: the library shortcuts sit right under RECENTLY PLAYED (first when there are no recents)
+            # UX2-23: the library shortcuts sit right under RECENTLY PLAYED (first when there are no recents); saved albums keep their SAVED ALBUMS section + SEE ALL
             secs.insert(1 if secs and secs[0]["path"] == "spotify:recent" else 0, {"title": "LIBRARY", "items": lib})
             return make_page(self.TITLES["home"], [], None, sections=secs, unavailable=unavailable)
         nxt = r.get("next_offset")
