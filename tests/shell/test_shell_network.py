@@ -449,3 +449,29 @@ def test_scan_list_shows_four_rows_and_scrolls_to_the_last(browser, server, lang
     assert last, "the last network is reachable by scrolling"
     assert pg.errors == []
     pg.close()
+
+
+def test_encoder_order_follows_the_visual_order_on_the_network_page(page):          # UX2-33: BACK, tabs, then the actions, then the list
+    to_net(page)
+    page.wait_for_selector(row("Mock Home"))
+    page.keyboard.press("Enter")
+    seen = []
+    for _ in range(7):
+        seen.append(page.evaluate("() => { const f = document.querySelector('.focus'); return f ? (f.dataset.act || f.dataset.tabNet || f.className.split(' ').includes('bk') && 'back' || f.dataset.ssid) : null; }"))
+        page.keyboard.press("ArrowRight")
+    assert seen[:3] == ["back", "wifi", "eth"], seen
+    assert seen[3:6] == ["wifi-toggle", "scan", "ipconfig"], seen
+
+
+def test_ethernet_tab_keeps_details_and_disconnect_confirm(browser, server):
+    pg = open_page(browser, server, "mock=1&net=eth")
+    to_net(pg)
+    pg.click("[data-tab-net=eth]")
+    pg.wait_for_selector("[data-act=eth-disconnect]")
+    pg.click("[data-act=details]")
+    pg.wait_for_selector(".netgrid")
+    pg.click("[data-act=eth-disconnect]")
+    assert "DISCONNECT ETHERNET?" in pg.inner_text(".netconfirm")
+    pg.click(".netconfirm [data-act=cancel]")
+    assert pg.errors == []
+    pg.close()

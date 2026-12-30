@@ -109,12 +109,14 @@ export function createNetwork(ctx, route) {
     if (!n.available) return h('div', {}, subhead(ctx, items, t('NETWORK'), api.back), h('div', { class: 'center netoff' }, h('div', {}, t('NETWORK MANAGER NOT AVAILABLE')), h('div', { class: 'd' }, t('WI-FI AND ETHERNET CANNOT BE MANAGED FROM HERE'))));
     if (!scanned && tab === 'wifi') { scanned = true; if (n.wifi.enabled) setTimeout(scan, 0); }
 
+    const tabItems = [];
     const tabs = h('div', { class: 'seg nettabs' }, ['wifi', 'eth'].map(tb => {
       const b = h('button', { class: 'btn' + (tab === tb ? ' on' : ''), 'data-tab-net': tb, onclick: () => setTab(tb) }, tb === 'wifi' ? t('WI-FI') : t('ETHERNET'));
-      items.push({ el: b, kind: 'press', activate: () => setTab(tb) });
+      tabItems.push({ el: b, kind: 'press', activate: () => setTab(tb) });
       return b;
     }));
     const head = subhead(ctx, items, t('NETWORK'), api.back, tabs);                  // impl-wifi: the Wi-Fi / Ethernet tabs sit in the header row, the page body keeps the room
+    items.push(...tabItems);                                                           // encoder order = visual order: BACK, WI-FI, ETHERNET, ...
     const bar = h('div', { class: 'netbar' }), danger = h('div', { class: 'netdanger' });       // harmless actions in the bar, DISCONNECT apart below (it asks first)
     const addBtn = (label, act, fn, on = false, into = bar) => {
       const b = h('button', { class: 'btn big' + (on ? ' st is-on' : '') + (into === danger ? ' bad' : ''), 'data-act': act, onclick: fn }, label);
