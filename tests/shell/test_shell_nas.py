@@ -252,7 +252,7 @@ def test_track_sheet_offers_play_from_here_and_queue_actions_edit_the_mpd_queue(
     assert rows.count() == 2 and nas.locator(".qlab").inner_text() == "NOW > NAS QUEUE"
     rows.first.click()
     labels = nas.locator(".sheet .sbtn").all_inner_texts()
-    assert labels == ["JUMP HERE", "MOVE DOWN", "REMOVE"]
+    assert labels == ["JUMP HERE", "MOVE DOWN", "REMOVE", "GO TO ALBUM"]   # GO TO ALBUM: UX2-22
     nas.get_by_text("MOVE DOWN").click()
     nas.wait_for_function("document.querySelector('.brow .nm').textContent === 'Flamenco Sketches'")
     nas.locator(".brow").first.click()
