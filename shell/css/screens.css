@@ -530,3 +530,16 @@ html.short .netip .iprow{margin-top:4px}
 #content.nolink #view{top:28px;opacity:1;pointer-events:auto}
 #content.nolink #view:not(:has(.bhead)){opacity:.3;pointer-events:none}
 #content.nolink #view:has(.bhead) :is(.bhead>:not(.bk):not(.crumb),.bhead~*){opacity:.3;pointer-events:none}
+
+/* impl-wifi: network page: tabs in the header row, 56 px summary and action rows, 58 px network rows 4 px apart: 4+ rows of the scan list visible at 960x544 */
+.netscreen .bhead.subhead{margin-bottom:6px}
+.netscreen .nettabs{flex:none;padding:0;margin-left:auto}
+.netscreen .nettabs .btn{height:64px;min-width:130px;padding:0 14px}
+.netscreen .netsum{padding:0 12px;border-bottom:0;height:32px}
+.netscreen .netbar{padding:0 12px 6px}
+.netscreen .netbar .btn{height:56px}
+.netscreen .netbar .btn[data-act=details]{flex:0 0 170px}
+.netscreen .netlist{padding:0 12px}
+.netscreen .netrow{height:58px;margin-top:4px}
+.netscreen .netrow:first-child{margin-top:0}
+.netscreen .netrow .rt{min-width:130px}

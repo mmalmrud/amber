@@ -396,6 +396,7 @@ export function createMock(store) {
   const dev = { usbCalls: [], seekCalls: [], volCalls: [], favs: favLoad(), favCalls: [], netCalls: [], unavailable: [], plays: [], searches: [], recent: [], fail: null, timeout: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [], rcCalls: [], wakes: 0, sleepCalls: [] };
   let btTimer = 0;
   const NETS = { 'Mock Home': [82, 'WPA2', 'mockpassword'], 'Neighbour': [45, 'WPA2', 'neighbourpw'], 'Cafe Guest': [30, '', ''], 'Far Away': [12, 'WPA1 WPA2', 'farawaypw'] };
+  if (params.get('nets') === 'many') Object.assign(NETS, { 'Upstairs AP': [74, 'WPA2', 'upstairspw'], 'Guest House': [66, 'WPA2', 'guestpw'], 'Telia-4F2A': [58, 'WPA2', 'teliapw'], 'Library': [38, '', ''], 'Garage': [24, 'WPA3', 'garagepw'], 'Hotspot': [18, 'WPA2', 'hotspotpw'] });   // impl-wifi: ?nets=many for a long scan list
   const netIp = { wifi: { method: 'dhcp', ip: '192.168.1.50', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] }, ethernet: { method: 'dhcp', ip: '192.168.1.60', prefix: 24, gateway: '192.168.1.1', dns: ['192.168.1.1'] } };
   const nm = { connecting: null, error: null, avail: true, wifiOn: true, ssid: 'Mock Home', eth: false, known: ['Mock Home'] };
   const netMode = params.get('net');
