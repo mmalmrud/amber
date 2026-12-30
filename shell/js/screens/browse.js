@@ -212,14 +212,14 @@ export function createBrowse(ctx) {
   // Last 8 queries: the backend keeps them (state.json); localStorage is the fallback.
   async function loadRecent() {
     const f = cur; f.recentLoaded = true;
-    try { f.recent = await ctx.cmd('browse.recent_queries'); }
+    try { f.recent = await ctx.cmd('browse.recent_queries', f.source === 'youtube' ? { source: 'youtube' } : {}); }
     catch { try { f.recent = JSON.parse(localStorage.getItem('amber.recentQueries') || '[]'); } catch { f.recent = []; } }
     if (f === cur) renderBody();
   }
   function remember(q) {
     q = (q || '').trim(); if (!q) return;
     const f = cur;                                                  // the frame may have changed when the answer arrives
-    ctx.cmd('browse.recent_queries', { add: q }).then(r => { if (f) f.recent = r; }).catch(() => {
+    ctx.cmd('browse.recent_queries', f?.source === 'youtube' ? { add: q, source: 'youtube' } : { add: q }).then(r => { if (f) f.recent = r; }).catch(() => {
       try { const l = [q, ...JSON.parse(localStorage.getItem('amber.recentQueries') || '[]').filter(x => x !== q)].slice(0, 8); localStorage.setItem('amber.recentQueries', JSON.stringify(l)); } catch { /* private mode */ }
     });
   }
@@ -473,6 +473,15 @@ export function createBrowse(ctx) {
       if (f.recent?.length) {
         kids.push(section(t('RECENT SEARCHES'), true));
         const chips = [];
+        if (f.source === 'youtube') {                               // impl-lib (UX2-23): YouTube lists its last 20 searches as rows, one tap reruns it
+          for (const q of f.recent) {
+            const go = () => { f.q = q; input.value = q; clearTimeout(searchTimer); runSearch(q, true); remember(q); };
+            const row = pressRow('recentq', q.toUpperCase(), go, '>');
+            row.dataset.q = q;
+            kids.push(row);
+          }
+          return;
+        }
         for (const q of f.recent) {                                 // recent searches as chips: one tap runs it
           const go = () => { f.q = q; input.value = q; clearTimeout(searchTimer); runSearch(q, true); };
           const el = h('button', { class: 'btn schip', 'data-q': q, onclick: go }, q.toUpperCase());

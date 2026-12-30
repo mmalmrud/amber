@@ -213,10 +213,10 @@ function browsePage(path, offset, mockState) {
   const unav = mockState.unavailable;
   if (what === 'home') {
     const secs = [{ title: 'RECENTLY PLAYED', path: 'spotify:recent', items: [albumItem(0), playlistItem(PLAYLISTS[0], 0), albumItem(4), albumItem(1), artistItem(3), albumItem(2)] },
-      { title: 'YOUR PLAYLISTS', path: 'spotify:playlists', items: favItems(mockState.favs).length ? favItems(mockState.favs) : [{ id: 'spotify:playlists', uri: 'spotify:playlists', type: 'folder', name: 'ADD FAVOURITE PLAYLISTS', label: true, subtitle: 'CHOOSE WHICH PLAYLISTS SHOW HERE', image: null, browsable: true, playable: false }] },
-      ...(unav.includes('saved_albums') ? [] : [{ title: 'SAVED ALBUMS', path: 'spotify:saved_albums', items: ALBUMS.map((_, i) => albumItem(i)) }]),
       { title: 'LIBRARY', items: [{ id: 'spotify:saved_tracks', uri: 'spotify:saved_tracks', type: 'folder', name: 'LIKED SONGS', label: true, subtitle: 'YOUR SAVED TRACKS', image: null, browsable: true, playable: false },
-        { id: 'spotify:artists', uri: 'spotify:artists', type: 'folder', name: 'FOLLOWED ARTISTS', label: true, subtitle: 'ARTISTS YOU FOLLOW', image: null, browsable: true, playable: false }] }];
+        { id: 'spotify:artists', uri: 'spotify:artists', type: 'folder', name: 'FOLLOWED ARTISTS', label: true, subtitle: 'ARTISTS YOU FOLLOW', image: null, browsable: true, playable: false }] },
+      { title: 'YOUR PLAYLISTS', path: 'spotify:playlists', items: favItems(mockState.favs).length ? favItems(mockState.favs) : [{ id: 'spotify:playlists', uri: 'spotify:playlists', type: 'folder', name: 'ADD FAVOURITE PLAYLISTS', label: true, subtitle: 'CHOOSE WHICH PLAYLISTS SHOW HERE', image: null, browsable: true, playable: false }] },
+      ...(unav.includes('saved_albums') ? [] : [{ title: 'SAVED ALBUMS', path: 'spotify:saved_albums', items: ALBUMS.map((_, i) => albumItem(i)) }])];
     return { title: 'SPOTIFY', items: [], next_offset: null, sections: secs, unavailable: unav };
   }
   if (what === 'playlists') return { title: 'PLAYLISTS', items: favItems(mockState.favs), next_offset: null, view: 'tiles', add_path: 'spotify:playlists_all', unavailable: unav };
@@ -395,7 +395,7 @@ export function createMock(store) {
     return { source: 'spotify', current: cur, previous: [], upcoming: up, capabilities: CAPS.spotify, context: { uri: q.contextUri, name: q.contextName } };
   }
   const pushQueue = src => store.setQueue(queuePayload(src));
-  const dev = { usbCalls: [], seekCalls: [], volCalls: [], favs: favLoad(), favCalls: [], netCalls: [], unavailable: [], plays: [], searches: [], recent: [], fail: null, timeout: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [], rcCalls: [], wakes: 0, sleepCalls: [] };
+  const dev = { usbCalls: [], seekCalls: [], volCalls: [], favs: favLoad(), favCalls: [], netCalls: [], unavailable: [], plays: [], searches: [], recent: [], recentYt: [], fail: null, timeout: null, delay: 0, queueCalls: [], nasCalls: [], btCalls: [], dspCalls: [], sets: [], outputCalls: [], updateCalls: [], systemCalls: [], rcCalls: [], wakes: 0, sleepCalls: [] };
   let btTimer = 0;
   const NETS = { 'Mock Home': [82, 'WPA2', 'mockpassword'], 'Neighbour': [45, 'WPA2', 'neighbourpw'], 'Cafe Guest': [30, '', ''], 'Far Away': [12, 'WPA1 WPA2', 'farawaypw'] };
   if (params.get('nets') === 'many') Object.assign(NETS, { 'Upstairs AP': [74, 'WPA2', 'upstairspw'], 'Guest House': [66, 'WPA2', 'guestpw'], 'Telia-4F2A': [58, 'WPA2', 'teliapw'], 'Library': [38, '', ''], 'Garage': [24, 'WPA3', 'garagepw'], 'Hotspot': [18, 'WPA2', 'hotspotpw'] });   // impl-wifi: ?nets=many for a long scan list
@@ -576,10 +576,10 @@ export function createMock(store) {
       return { favourite: on, count: dev.favs.length };
     },
     'browse.recent_queries': a => {
-      const q = (a.add || '').trim();
-      if (a.clear) dev.recent = [];
-      if (q) dev.recent = [q, ...dev.recent.filter(x => x.toLowerCase() !== q.toLowerCase() && !q.toLowerCase().startsWith(x.toLowerCase()))].slice(0, 8);
-      return [...dev.recent];
+      const q = (a.add || '').trim(), k = a.source === 'youtube' ? 'recentYt' : 'recent', cap = k === 'recentYt' ? 20 : 8;     // impl-lib: YouTube keeps its own 20
+      if (a.clear) dev[k] = [];
+      if (q) dev[k] = [q, ...dev[k].filter(x => x.toLowerCase() !== q.toLowerCase() && !q.toLowerCase().startsWith(x.toLowerCase()))].slice(0, cap);
+      return [...dev[k]];
     },
     'youtube.stop': () => { Object.assign(mq.youtube, { list: [], cur: null }); Object.assign(st.now, { title: '', artist: '', playing: false }); sync(true); pushQueue('youtube'); },
     'youtube.video': () => { st.youtube.video_hidden = false; push(); },
