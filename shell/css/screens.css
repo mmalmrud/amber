@@ -221,11 +221,11 @@
 .bhead .btsettings{width:var(--hb-l);min-width:var(--hb-l);padding:0 8px;white-space:nowrap}
 .bhead .btsetpair{margin-right:32px}      /* clear of the scroll strip on the settings screen */
 .btstatus{height:56px;line-height:56px;padding:0 16px 0 var(--inset);font-size:var(--fs-l);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:2px solid var(--b)}
-.btrow{display:flex;gap:24px;align-items:center;height:80px;padding:8px 16px 8px var(--inset);border-bottom:1px solid var(--b)}
-.btmain{flex:1;min-width:0;height:64px;display:flex;align-items:center;gap:14px;padding:0 16px;font-size:var(--fs-l);text-align:left}
+.btrow{display:flex;gap:24px;align-items:center;min-height:80px;padding:8px 16px 8px var(--inset);border-bottom:1px solid var(--b)}
+.btmain{flex:1;min-width:0;min-height:64px;display:flex;align-items:center;gap:14px;padding:0 16px;font-size:var(--fs-l);text-align:left}
 .btmain .mk{flex:none}
-.btmain .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.btmain .rt{flex:none;font-size:var(--fs-s)}
+.btmain .nm{flex:1;min-width:0;line-height:36px;max-height:72px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}   /* impl-follow: a long name wraps to 2 lines, then an ellipsis */
+.btmain .rt{flex:none;max-width:200px;text-align:right;line-height:26px;font-size:var(--fs-s)}   /* impl-follow: the hint wraps instead of squeezing the name */
 .btrow.conn .btmain{border-color:var(--a);background:var(--a);color:#000;text-shadow:none}                /* the connected phone: amber fill, black name */
 .btrow.conn .btmain .rt{color:#000}
 .btrow.conn .btmain.focus{box-shadow:inset 0 0 0 3px #000}

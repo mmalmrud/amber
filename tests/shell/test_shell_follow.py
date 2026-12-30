@@ -116,3 +116,25 @@ def test_room_cancel_confirm_follows_the_pattern(browser, server, lang):
     assert "cancel" not in pg.evaluate("window.amberMock.dev.rcCalls")
     assert pg.errors == []
     pg.close()
+
+
+# ---------------------------------------------------------------- 3: long Bluetooth device names
+@pytest.mark.parametrize("lang", LANGS)
+def test_long_bt_name_wraps_to_two_lines_without_clipping(browser, server, lang):
+    pg = open_app(browser, server, lang, "mock=1&source=bluetooth")
+    pg.evaluate("window.amberMock.state.bluetooth.devices[0].name = 'Mikaels Mycket Långa iPhone 15 Pro Max (Kontoret)'; window.amberMock.push()")
+    pg.click("[data-tab=src]")
+    pg.get_by_text("BLUETOOTH").first.click()
+    pg.wait_for_selector(".btscreen")
+    m = pg.evaluate("""() => [...document.querySelectorAll('.btrow')].map(r => { const n = r.querySelector('.nm'), b = r.querySelector('.btmain'), f = r.querySelector('.btforget'), rt = r.querySelector('.rt');
+      const nb = n.getBoundingClientRect(), bb = b.getBoundingClientRect(), fb = f.getBoundingClientRect(), rb = rt.getBoundingClientRect();
+      return { lines: Math.round(nb.height / parseFloat(getComputedStyle(n).lineHeight)), fits: n.scrollHeight <= n.clientHeight + 1 && n.scrollWidth <= n.clientWidth + 1,
+               inside: nb.top >= bb.top && nb.bottom <= bb.bottom && rb.right <= bb.right + 1 && bb.right <= fb.left, rowH: r.getBoundingClientRect().height } })""")
+    assert m[0]["lines"] == 2 and m[0]["fits"] and m[0]["inside"], m[0]          # the whole name shows, wrapped, nothing cut
+    assert m[1]["fits"] and m[1]["inside"], m[1]
+    pg.evaluate("window.amberMock.state.bluetooth.devices[0].name = 'X' + ' VERY LONG NAME'.repeat(12); window.amberMock.push()")
+    pg.wait_for_timeout(200)
+    h = pg.evaluate("document.querySelector('.btrow .nm').getBoundingClientRect().height")
+    assert h <= 72 + 1, "a silly name is capped at 2 lines (ellipsis), the row does not grow"
+    assert pg.errors == []
+    pg.close()
