@@ -271,13 +271,20 @@ def test_encoder_rotates_highlight_pushes_and_long_press_goes_back(page):
     enter_spotify(page)
     page.wait_for_function("window.amberMock.grabbed()")
     page.keyboard.press("ArrowDown")                                       # the first press enters NAV and shows the cursor
+    page.wait_for_function("document.querySelector('.brow.focus')?.dataset.uri === 'spotify:album:al0'")
+    page.keyboard.press("ArrowDown")                                       # UX2-04: a collection row's PLAY is its own stop right after it
+    page.wait_for_function("document.querySelector('.rplay.focus')?.closest('.brow').dataset.uri === 'spotify:album:al0'")
     page.keyboard.press("ArrowDown")
     page.wait_for_function("document.querySelector('.brow.focus')?.dataset.uri === 'spotify:playlist:chill'")
     for _ in range(6):
         page.keyboard.press("ArrowDown")
-    assert page.evaluate("(() => { const f = document.querySelector('.brow.focus'), l = document.querySelector('.blist').getBoundingClientRect(), r = f.getBoundingClientRect(); return r.top >= l.top && r.bottom <= l.bottom; })()")
-    for _ in range(7):                                                     # back to the first row (one more would reach the tabs)
+    assert page.evaluate("(() => { const f = document.querySelector('.brow.focus, .rplay.focus'), l = document.querySelector('.blist').getBoundingClientRect(), r = f.getBoundingClientRect(); return r.top >= l.top && r.bottom <= l.bottom; })()")
+    for _ in range(40):                                                    # back to the first row (one more would reach the tabs)
+        if page.evaluate("document.querySelector('.brow.focus')?.dataset.uri === 'spotify:album:al0'"):
+            break
         page.keyboard.press("ArrowUp")
+        page.wait_for_timeout(30)
+    page.wait_for_function("document.querySelector('.brow.focus')?.dataset.uri === 'spotify:album:al0'")
     page.keyboard.press("Enter")                                           # push on a browsable row drills in
     page.wait_for_selector(".bdetail")
     page.wait_for_function("window.amberMock.grabbed() && document.querySelectorAll('.brow.br-t').length > 3")
