@@ -32,3 +32,4 @@ body:not([data-power=on]) .mq.go,html[data-motion=reduced] .mq.go,html[data-moti
 #wake .wk-extL{transform:scaleX(0);transform-origin:right center}
 #wake .wk-extR{transform:scaleX(0);transform-origin:left center}
 #wake .wk-streak{transform-origin:left center}
+#wake.pre svg{visibility:hidden}

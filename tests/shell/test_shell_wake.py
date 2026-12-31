@@ -46,7 +46,7 @@ def wake_anims(pg):
 
 
 def seek(pg, ms):
-    pg.wait_for_function("document.body.dataset.wake === 'play' && document.querySelector('#wake .wk-train')")
+    pg.wait_for_function("document.querySelectorAll('#wake .wk-train').length && document.getAnimations().some(a => a.effect.target.closest('#wake'))")
     pg.evaluate("ms => document.getAnimations().filter(a => a.effect.target.closest('#wake')).forEach(a => { a.pause(); a.currentTime = ms; })", ms)
 
 
@@ -62,7 +62,7 @@ def test_boot_plays_then_shows_the_ui(browser, server):
     pg = open_page(browser, server)
     pg.wait_for_selector(".now .title", state="attached")
     assert pg.evaluate(ANY_WAKE) == "play" and pg.is_visible("#wake")
-    assert wake_anims(pg) == 6
+    pg.wait_for_function("document.getAnimations().filter(a => a.effect.target.closest('#wake')).length === 6")
     pg.wait_for_function("document.body.dataset.wake === ''", timeout=7000)
     pg.wait_for_selector("#wake", state="hidden")          # after its 200 ms fade
     assert wake_anims(pg) == 0
@@ -96,7 +96,8 @@ def test_standby_wake_plays_but_dim_and_blank_wake_do_not(browser, server):
     assert pg.evaluate(ANY_WAKE) == ""            # going into standby is not a wake
     standby(pg, False)
     pg.wait_for_function("document.body.dataset.wake === 'play'")
-    assert pg.is_visible("#wake") and wake_anims(pg) == 6
+    assert pg.is_visible("#wake") and wake_anims(pg) == 0         # settling: the output may still be waking, the clock has not started
+    pg.wait_for_function("document.getAnimations().filter(a => a.effect.target.closest('#wake')).length === 6")
     pg.wait_for_function("document.body.dataset.wake === ''", timeout=7000)
 
 
@@ -138,7 +139,7 @@ def test_logo_held_until_the_shell_is_ready(browser, server):
     pg = browser.new_context(viewport={"width": 960, "height": 544}).new_page()
     pg.set_default_timeout(9000)
     pg.route_web_socket("**/ws", lambda ws: None)           # backend never answers: no state, never ready
-    pg.goto(f"{server}/index.html?wake=1")
+    pg.goto(f"{server}/index.html?wake=1&wakereveal=300")
     seek(pg, 4900)
     skip_to_end(pg)
     pg.wait_for_function("document.body.dataset.wake === 'hold'")
@@ -156,12 +157,25 @@ def test_reduced_motion_still_logo(browser, server):
     pg.wait_for_function("document.body.dataset.wake === ''", timeout=4000)
 
 
-def test_display_motion_setting_reduced_makes_it_still(browser, server):
-    pg = open_page(browser, server, "mock=1&wake=1&motion=reduced")
-    pg.wait_for_selector(".now .title", state="attached")
-    pg.evaluate("() => { const m = window.amberMock; m.settings.values.display.motion = 'reduced'; m.pushSettings(); }")
-    pg.wait_for_timeout(200)
-    assert pg.evaluate(ANY_WAKE) == "play" and wake_anims(pg) == 0
+def test_display_motion_reduced_still_plays_in_full_but_off_is_a_still_logo(browser, server):
+    # user decision 2026-12-31: display.motion 'reduced' (trims UI movement) does not shorten the wake animation; only 'off' and the browser
+    # preference give the still logo
+    pg, held = real_boot(browser, server, hold_ready=False, query="wake=1", init="window.__m = 'reduced'")
+    pg.wait_for_function("window.__amberReady === true")
+    pg.evaluate("() => import('/js/store.js').then(m => { const v = m.store.settings.values; v.display.motion = 'reduced'; m.store.setSettings({ schema: m.store.settings.schema, values: v }); })")
+    pg.wait_for_function("document.querySelectorAll('#wake .wk-train').length && document.getAnimations().filter(a => a.effect.target.closest('#wake')).length === 6")
+    assert wake_clock(pg) is not None
+    pg2, held2 = real_boot(browser, server, hold_ready=True, query="wake=1")
+    pg2.wait_for_function("window.__amberReady === true")
+    pg2.evaluate("() => import('/js/store.js').then(m => { const v = m.store.settings.values; v.display.motion = 'off'; m.store.setSettings({ schema: m.store.settings.schema, values: v }); })")
+    for _ in range(50):
+        if held2:
+            break
+        pg2.wait_for_timeout(100)
+    held2[0]()
+    pg2.wait_for_timeout(500)
+    assert pg2.evaluate(ANY_WAKE) == "play" and wake_anims(pg2) == 0       # the still logo
+    pg2.wait_for_function("document.body.dataset.wake === ''", timeout=4000)
 
 
 def box(pg, sel):
@@ -203,7 +217,7 @@ def test_hold_is_capped_and_a_touch_ends_it(browser, server):
         pg = browser.new_context(viewport={"width": 960, "height": 544}).new_page()
         pg.set_default_timeout(9000)
         pg.route_web_socket("**/ws", lambda ws: None)            # backend down: never ready
-        pg.goto(f"{server}/index.html?wake=1&wakehold=1500")
+        pg.goto(f"{server}/index.html?wake=1&wakehold=1500&wakereveal=300")
         seek(pg, 4900)
         skip_to_end(pg)
         pg.wait_for_function("document.body.dataset.wake === 'hold'")
@@ -213,3 +227,63 @@ def test_hold_is_capped_and_a_touch_ends_it(browser, server):
             pg.mouse.click(60, 20)
             assert pg.evaluate(ANY_WAKE) == ""
         pg.wait_for_selector("#wake", state="hidden")
+
+
+# ---- boot timing on the real kiosk: the window is invisible (sway opacity 0) until `shell.ready` is answered ----
+def real_boot(browser, server, hold_ready, query="wake=1", init=None):
+    """A fake backend: state + settings on connect, every command answered except `shell.ready`, which is answered when the test calls reply()."""
+    import json
+    from amber import settings
+    snap = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "pi_boot_snapshot.json").read_text())
+    snap["display"] = {"power": "on"}
+    payload = {"schema": settings.load_schema(), "values": settings.load_defaults()}
+    held = []
+
+    def on_ws(ws):
+        ws.send(json.dumps({"type": "state", "data": snap}))
+        ws.send(json.dumps({"type": "settings", "data": payload}))
+
+        def msg(m):
+            d = json.loads(m)
+            r = {"type": "reply", "id": d["id"], "ok": True, "result": None}
+            if d.get("cmd") == "shell.ready" and hold_ready:
+                held.append(lambda: ws.send(json.dumps(r)))
+            else:
+                ws.send(json.dumps(r))
+        ws.on_message(msg)
+    pg = browser.new_context(viewport={"width": 960, "height": 544}).new_page()
+    pg.set_default_timeout(9000)
+    if init:
+        pg.add_init_script(init)
+    pg.route_web_socket("**/ws", on_ws)
+    pg.goto(f"{server}/index.html?{query}")
+    return pg, held
+
+
+def wake_clock(pg):
+    return pg.evaluate("(() => { const a = document.getAnimations().filter(a => a.effect.target.closest('#wake') && a.effect.getTiming().duration === 5000); return a.length ? a[0].currentTime : null; })()")
+
+
+def test_boot_clock_starts_only_after_shell_ready_is_answered(browser, server):
+    """Regression: the run used to start at module load, the window was still invisible, and the user saw the last 0.5 s of it."""
+    pg, held = real_boot(browser, server, hold_ready=True)
+    pg.wait_for_function("window.__amberReady === true")
+    pg.wait_for_function("document.body.dataset.wake === 'play'")
+    pg.wait_for_timeout(1500)                       # the window would be invisible all this time
+    assert held and wake_clock(pg) is None          # nothing has started: no clock, the overlay is black with the logo hidden
+    assert pg.evaluate("document.querySelector('#wake').classList.contains('pre')")
+    held[0]()                                       # sway revealed the window
+    pg.wait_for_function("document.getAnimations().some(a => a.effect.target.closest('#wake'))")
+    assert wake_clock(pg) < 1000                    # it starts from the beginning, in full
+    pg.wait_for_function("document.body.dataset.wake === ''", timeout=8000)
+
+
+def test_clock_waits_for_a_visible_document(browser, server):
+    hidden = "Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__vis || 'visible' }); window.__vis = 'hidden';"
+    pg, held = real_boot(browser, server, hold_ready=False, init=hidden)
+    pg.wait_for_function("window.__amberReady === true")
+    pg.wait_for_timeout(1200)
+    assert wake_clock(pg) is None                   # revealed but the page is hidden: no clock
+    pg.evaluate("window.__vis = 'visible'; document.dispatchEvent(new Event('visibilitychange'))")
+    pg.wait_for_function("document.getAnimations().some(a => a.effect.target.closest('#wake'))")
+    assert wake_clock(pg) < 1000
