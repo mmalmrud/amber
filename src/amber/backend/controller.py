@@ -201,7 +201,7 @@ class Controller:
         if self.idle.standby:
             self.idle.power = "off"
         # A USB input is never resumed at boot (nothing is running, and the card may be gone): it comes back as the NAS source
-        self.now = empty_now(saved["source"] if saved["source"] in SOURCES and saved["source"] != "usb" else "nas")
+        self.now = empty_now(None if saved["standby"] else saved["source"] if saved["source"] in SOURCES and saved["source"] != "usb" else "nas")      # UX2-38: standby = no source
         self.recent_queries: list[str] = [q for q in (saved.get("recent_queries") or []) if isinstance(q, str)][:RECENT_QUERIES]
         self.recent_yt: list[str] = [q for q in (saved.get("recent_searches_youtube") or []) if isinstance(q, str)][:RECENT_SEARCHES_YT]
         cp = saved.get("context_played")
@@ -985,6 +985,10 @@ class Controller:
             # usb: a live input (playing = the card is running), never a paused track; it is left as it is
         except Exception:
             log.exception("standby: could not stop and clear %s", src)
+        # UX2-38: waking from standby shows no source selected (SRC highlights none, NOW reads `--`); the next play / select picks one. Not
+        # done at wake: a source the user picks during the wake animation must stay.
+        if src != "usb":                           # a live USB input keeps running through standby (it is not stopped): it stays the source
+            self.now = empty_now(None)
 
     def _display_wanted(self) -> bool:
         """True = outputs powered. The HDMI signal only goes off when the screen is off and display.blank_mode is `off`."""
@@ -1114,7 +1118,7 @@ class Controller:
 
     async def _on_mpd(self, frag: dict) -> None:
         was, self._mpd_playing = self._mpd_playing, bool(frag.get("playing"))
-        if self.now["source"] in ("bluetooth", "usb") and frag.get("playing") and not was and self.clock() >= self._mpd_quiet_until:
+        if self.now["source"] in ("bluetooth", "usb", None) and frag.get("playing") and not was and self.clock() >= self._mpd_quiet_until:
             await self._select_source("nas")         # MPD was started (not just seen playing): last started wins, the phone is paused
         if self.now["source"] != "nas":
             return

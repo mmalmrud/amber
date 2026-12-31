@@ -24,7 +24,7 @@ class MpdError(Exception):
     """An MPD command failed or MPD is not reachable (the message is safe to show)."""
 
 
-def empty_now(source: str = "nas") -> dict:
+def empty_now(source: str | None = "nas") -> dict:
     return {"source": source, "title": "", "artist": "", "album": "", "duration": 0, "position": 0,
             "updated_at": 0, "playing": False, "cover_url": None}
 
