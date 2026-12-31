@@ -190,3 +190,49 @@ def test_sources_without_a_position_signal_update_at_once(open_now, source):
     pg.evaluate("(src) => { const m = window.amberMock; Object.assign(m.state.now, { title: 'SECOND ' + src, position: 0, playing: true }); m.push(); }", source)
     pg.wait_for_function("(t) => document.querySelector('.now .title').innerText.trim() === t", arg="SECOND " + source.upper(), timeout=1200)   # well before any hold (spotify/nas wait >= 1.5 s)
     assert not pg.evaluate("() => document.querySelector('.now').classList.contains('loading')")
+
+
+# impl-seek (UX2-40): the position counts from the backend's anchor (position at updated_at), also when that anchor is older than a minute
+# and an unrelated state push (volume, wifi, ...) arrives: it must not restart the count from the anchor.
+def times(pg):
+    return pg.locator(".now .times span").all_inner_texts()
+
+
+def mmss_to_s(s):
+    m, sec = s.split(":")
+    return int(m) * 60 + int(sec)
+
+
+def test_old_anchor_keeps_counting_across_unrelated_pushes(open_now):
+    pg = open_now("source=spotify")
+    pg.evaluate("() => { const m = window.amberMock; Object.assign(m.state.now, { duration: 300, position: 5, playing: true, updated_at: Date.now() / 1000 - 100 }); m.push(); }")
+    pg.wait_for_timeout(500)
+    first = mmss_to_s(times(pg)[0])
+    assert 104 <= first <= 108, first                          # (also true for the old code only if the anchor age is counted)
+    for _ in range(3):                                          # unrelated pushes, same anchor
+        pg.wait_for_timeout(700)
+        pg.evaluate("() => { window.amberMock.push(); }")
+    pg.wait_for_timeout(300)
+    assert mmss_to_s(times(pg)[0]) >= first + 2
+
+
+def test_skewed_clock_falls_back_to_the_push_time(open_now):
+    pg = open_now("source=spotify")
+    pg.evaluate("() => { const m = window.amberMock; Object.assign(m.state.now, { duration: 300, position: 20, playing: true, updated_at: Date.now() / 1000 - 5000 }); m.push(); }")
+    pg.wait_for_timeout(1200)
+    p = mmss_to_s(times(pg)[0])
+    assert 20 <= p <= 23, p                                     # a backend clock far from ours: count from when the push arrived
+
+
+def test_unknown_duration_old_anchor_keeps_counting(open_now):      # pushed straight into the store: the mock would auto-advance a track of duration 0
+    pg = open_now("source=spotify")
+    push = "async (fresh) => { const { store } = await import('/js/store.js'); const s = structuredClone(store.state); if (fresh) Object.assign(s.now, { duration: 0, position: 5, playing: true, updated_at: Date.now() / 1000 - 100 }); else Object.assign(s.now, window.__seek); window.__seek = { duration: 0, position: 5, playing: true, updated_at: s.now.updated_at }; store.setState(s); }"
+    pg.evaluate(push, True)
+    pg.wait_for_timeout(500)
+    first = mmss_to_s(times(pg)[0])
+    assert 104 <= first <= 108, first
+    for _ in range(2):
+        pg.wait_for_timeout(700)
+        pg.evaluate(push, False)
+    pg.wait_for_timeout(300)
+    assert mmss_to_s(times(pg)[0]) >= first + 1
