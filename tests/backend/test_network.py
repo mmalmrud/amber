@@ -529,3 +529,29 @@ async def test_nm_connecting_state_counts_as_connecting():
     svc = NetworkService(Busy())
     await svc.poll()
     assert svc.snapshot()["wifi"]["connecting"] is True
+
+
+async def test_connect_retries_once_when_the_first_wait_runs_out():
+    # 2026-12-31: association worked but DHCP stalled for the whole -w 30; the second activation got its lease at once
+    n = []
+
+    def up(args):
+        n.append(args)
+        return (4, "Error: Timeout expired (30 seconds)\n") if len(n) == 1 else (0, "Connection successfully activated\n")
+    b, run = backend(**{"-w 30 connection up": up})
+    await b.connect("Mock Home")
+    assert len(n) == 2
+
+
+async def test_connect_wrong_password_is_not_retried():
+    b, run = backend(**{"-w 30 connection up": (4, "Error: Connection activation failed: (7) Secrets were required\n")})
+    with pytest.raises(NetworkError, match="WRONG PASSWORD"):
+        await b.connect("Mock Home")
+    assert len([c for c in run.calls if c[:3] == ("-w", "30", "connection")]) == 1
+
+
+async def test_connect_gives_up_after_two_timeouts():
+    b, run = backend(**{"-w 30 connection up": (4, "Error: Timeout expired (30 seconds)\n")})
+    with pytest.raises(NetworkError, match="TIMED OUT"):
+        await b.connect("Mock Home")
+    assert len([c for c in run.calls if c[:3] == ("-w", "30", "connection")]) == 2

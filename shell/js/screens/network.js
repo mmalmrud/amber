@@ -11,7 +11,7 @@ import { subhead } from './dsp.js';
 import { t, tr, errText } from '../i18n.js';
 
 const up = s => String(s ?? '').toUpperCase();
-const SLOW = 45000;                                              // net.connect / net.ipconfig wait for NetworkManager (up to 30 s); the link default is 8 s
+const SLOW = 95000;                                              // net.connect waits for NetworkManager: 30 s, and once more when that runs out (backend CONNECT_TRIES); the link default is 8 s
 const pct = sig => (sig != null && sig > 0 ? sig + '%' : '');       // signal strength as plain text, never block characters
 const RISK = () => t('THE PANEL AND REMOTE ACCESS MAY LOSE THE NETWORK');
 

@@ -31,7 +31,8 @@ log = logging.getLogger("amber.network")
 POLL_S = 12.0
 RUN_TIMEOUT_S = 10.0
 SCAN_TIMEOUT_S = 6.0          # a rescan that takes longer falls back to the list NetworkManager already has
-CONNECT_WAIT_S = 30           # nmcli -w
+CONNECT_WAIT_S = 30           # nmcli -w (per attempt)
+CONNECT_TRIES = 2             # attempts when the wait runs out; the shell waits CONNECT_TRIES * (CONNECT_WAIT_S + 10) s
 WIFI_TYPES = ("802-11-wireless", "wifi")
 
 
@@ -254,6 +255,18 @@ class NmcliBackend:
         return d
 
     async def connect(self, ssid: str, psk: Optional[str] = None) -> None:
+        """Wi-Fi connect. A wait that runs out is tried once more: on a weak link the first activation can associate and then sit in
+        "getting IP configuration" for the whole wait (the link flapped while DHCP was asking; seen 2026-12-31), and a fresh activation
+        gets its lease at once. A wrong password or a missing network is not retried."""
+        for attempt in range(CONNECT_TRIES):
+            try:
+                await self._connect_once(ssid, psk)
+                return
+            except NetworkError as e:
+                if str(e) != "TIMED OUT" or attempt == CONNECT_TRIES - 1:
+                    raise
+
+    async def _connect_once(self, ssid: str, psk: Optional[str] = None) -> None:
         before = await self.profiles()
         uuid = next((u for n, u in before if n == ssid), None)
         t = CONNECT_WAIT_S + 10
