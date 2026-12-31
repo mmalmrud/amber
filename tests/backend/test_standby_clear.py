@@ -85,7 +85,8 @@ async def test_usb_input_is_stopped_and_unselected_on_standby(ctrl):
     ctrl._usb_stop = usb_stop
     ctrl.now = {**empty_now("usb"), "title": "USB · CARD", "device": "CARD"}
     await ctrl.dispatch_idle(ctrl.idle.enter_standby())
-    assert stops == [False] and ctrl.now["source"] is None and ctrl.snapshot()["standby"]
+    assert stops == [None]                     # default duck: _usb_stop ramps itself
+    assert ctrl.now["source"] is None and ctrl.snapshot()["standby"]
 
 
 async def test_boot_in_saved_standby_hides_soloists_paused_echo(ctrl):

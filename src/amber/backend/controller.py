@@ -984,7 +984,7 @@ class Controller:
                 await self._bluetooth_transport("pause")      # AVRCP has no stop; the phone's own queue is the phone's
                 self.now = {**empty_now("bluetooth"), "device": self.now.get("device")}      # NOW cleared; a later AVRCP report may refill it
             elif src == "usb":
-                await self._usb_stop(duck=False)          # standby starts without playback: the idle input is stopped and un-selected like the others
+                await self._usb_stop()                    # default duck: the stop is behind its own mute ramp (standby's main mute comes later, in apply_levels)
         except Exception:
             log.exception("standby: could not stop and clear %s", src)
         # UX2-38: waking from standby shows no source selected (SRC highlights none, NOW reads `--`); the next play / select picks one. Every
