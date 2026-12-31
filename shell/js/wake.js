@@ -5,7 +5,7 @@
 import { LOGO_LETTERS } from './dither.js';
 import { store } from './store.js';
 
-const DUR = 5000, STILL_MS = 1200, HOLD_MS = 10000, SETTLE_MS = 800, REVEAL_MAX_MS = 21000, E = 'cubic-bezier(.16,.8,.24,1)';
+const DUR = 5000, STILL_MS = 1200, HOLD_MS = 10000, SETTLE_MS = 3500, REVEAL_MAX_MS = 21000, E = 'cubic-bezier(.16,.8,.24,1)';
 // Still logo only for the browser's prefers-reduced-motion or display.motion 'off': the user's decision (2026-12-31) is that display.motion
 // 'reduced' (which trims UI movement) still gets the full wake animation, a once-per-wake function.
 const reducedPref = matchMedia('(prefers-reduced-motion: reduce)');
