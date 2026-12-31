@@ -62,7 +62,7 @@ def test_boot_plays_then_shows_the_ui(browser, server):
     pg = open_page(browser, server)
     pg.wait_for_selector(".now .title", state="attached")
     assert pg.evaluate(ANY_WAKE) == "play" and pg.is_visible("#wake")
-    assert wake_anims(pg) == 6
+    pg.wait_for_function("document.getAnimations().filter(a => a.effect.target.closest('#wake')).length === 6")
     pg.wait_for_function("document.body.dataset.wake === ''", timeout=7000)
     pg.wait_for_selector("#wake", state="hidden")          # after its 200 ms fade
     assert wake_anims(pg) == 0
@@ -157,12 +157,25 @@ def test_reduced_motion_still_logo(browser, server):
     pg.wait_for_function("document.body.dataset.wake === ''", timeout=4000)
 
 
-def test_display_motion_setting_reduced_makes_it_still(browser, server):
-    pg = open_page(browser, server, "mock=1&wake=1&motion=reduced")
-    pg.wait_for_selector(".now .title", state="attached")
-    pg.evaluate("() => { const m = window.amberMock; m.settings.values.display.motion = 'reduced'; m.pushSettings(); }")
-    pg.wait_for_timeout(200)
-    assert pg.evaluate(ANY_WAKE) == "play" and wake_anims(pg) == 0
+def test_display_motion_reduced_still_plays_in_full_but_off_is_a_still_logo(browser, server):
+    # user decision 2026-12-31: display.motion 'reduced' (trims UI movement) does not shorten the wake animation; only 'off' and the browser
+    # preference give the still logo
+    pg, held = real_boot(browser, server, hold_ready=False, query="wake=1", init="window.__m = 'reduced'")
+    pg.wait_for_function("window.__amberReady === true")
+    pg.evaluate("() => import('/js/store.js').then(m => { const v = m.store.settings.values; v.display.motion = 'reduced'; m.store.setSettings({ schema: m.store.settings.schema, values: v }); })")
+    pg.wait_for_function("document.querySelectorAll('#wake .wk-train').length && document.getAnimations().filter(a => a.effect.target.closest('#wake')).length === 6")
+    assert wake_clock(pg) is not None
+    pg2, held2 = real_boot(browser, server, hold_ready=True, query="wake=1")
+    pg2.wait_for_function("window.__amberReady === true")
+    pg2.evaluate("() => import('/js/store.js').then(m => { const v = m.store.settings.values; v.display.motion = 'off'; m.store.setSettings({ schema: m.store.settings.schema, values: v }); })")
+    for _ in range(50):
+        if held2:
+            break
+        pg2.wait_for_timeout(100)
+    held2[0]()
+    pg2.wait_for_timeout(500)
+    assert pg2.evaluate(ANY_WAKE) == "play" and wake_anims(pg2) == 0       # the still logo
+    pg2.wait_for_function("document.body.dataset.wake === ''", timeout=4000)
 
 
 def box(pg, sel):

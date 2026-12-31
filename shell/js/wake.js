@@ -3,9 +3,13 @@
 // ~5 s, covers the backend connecting; if the shell is not ready when it ends the final logo is held until it is. Touch / encoder / key skips it
 // and that input does not reach the UI. Reduced motion: the final logo, still, for a moment. Drawn from .claude/screens/wake/f-delivery.dc.html.
 import { LOGO_LETTERS } from './dither.js';
-import { motion } from './fx.js';
+import { store } from './store.js';
 
 const DUR = 5000, STILL_MS = 1200, HOLD_MS = 10000, SETTLE_MS = 800, REVEAL_MAX_MS = 21000, E = 'cubic-bezier(.16,.8,.24,1)';
+// Still logo only for the browser's prefers-reduced-motion or display.motion 'off': the user's decision (2026-12-31) is that display.motion
+// 'reduced' (which trims UI movement) still gets the full wake animation, a once-per-wake function.
+const reducedPref = matchMedia('(prefers-reduced-motion: reduce)');
+const stillOnly = () => reducedPref.matches || store.get('display.motion') === 'off';
 const $ = id => document.getElementById(id);
 
 function svg() {
@@ -55,7 +59,7 @@ export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS
     active = waiting = started = false; token++; clearTimeout(still); clearTimeout(holdT); clearTimeout(begun);
     document.body.dataset.wake = '';
     const stop = () => { if (!active) { el.hidden = true; anims.forEach(a => a.cancel()); anims = []; } };
-    if (fade && motion() === 'full') { const f = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-out' }); f.onfinish = f.oncancel = stop; } else stop();
+    if (fade && !stillOnly()) { const f = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-out' }); f.onfinish = f.oncancel = stop; } else stop();
   }
   // Not ready yet: the final logo stays, but at most holdMs (backend down: the shell's own NO LINK page must show).
   function hold() { waiting = true; document.body.dataset.wake = 'hold'; clearTimeout(holdT); holdT = setTimeout(() => finish(true), holdMs); }
@@ -80,7 +84,7 @@ export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS
   }
   function begin() {
     started = true; el.classList.remove('pre');
-    if (motion() === 'full') { anims = timeline(el); Promise.all(anims.map(a => a.finished)).then(() => active && end(), () => {}); }
+    if (!stillOnly()) { anims = timeline(el); Promise.all(anims.map(a => a.finished)).then(() => active && end(), () => {}); }
     else still = setTimeout(end, STILL_MS);
   }
   // Touch / key / wheel while it runs: show the UI (the final logo until the shell is ready) and keep that input away from the UI.
@@ -114,6 +118,6 @@ export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS
     // `shell.ready` was answered: the window is visible now. A boot run waiting for it starts its clock.
     revealed() { if (active && !started) go(); },
     // Settings arrived late at boot: reduced motion turns a running animation into the still logo.
-    settings() { if (active && anims.length && motion() !== 'full') { anims.forEach(a => a.cancel()); anims = []; still = setTimeout(end, STILL_MS); } },
+    settings() { if (active && anims.length && stillOnly()) { anims.forEach(a => a.cancel()); anims = []; still = setTimeout(end, STILL_MS); } },
   };
 }
