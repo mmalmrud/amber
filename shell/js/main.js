@@ -59,7 +59,7 @@ focus.setTabs({ get el() { return document.querySelector('.tab.active'); }, kind
 // NAV never times out while a sheet / confirm page is open or a wizard asks for it (view.navSticky()).
 focus.setSticky(() => !!document.querySelector('.sheetwrap, .confirm, .btconfirm') || !!views[route.tab]?.navSticky?.());
 // impl-wake: boot + wake-from-standby animation. Off in mock mode unless ?wake=1, and with ?wake=0 (tests that drive the UI at once).
-const wake = createWake({ enabled: params.get('wake') ? params.get('wake') !== '0' : !params.get('mock') || params.get('mock') === '0', onSkip: () => ctx.cmd('display.wake').catch(() => {}) });
+const wake = createWake({ enabled: params.get('wake') ? params.get('wake') !== '0' : !params.get('mock') || params.get('mock') === '0', onSkip: () => ctx.cmd('display.wake').catch(() => {}), holdMs: +params.get('wakehold') || undefined });
 ctx.wake = wake;
 const input = setupInput(ctx);
 ctx.syncInput = () => input.sync();            // screens that fill their list after load tell the input layer to (un)grab the encoder

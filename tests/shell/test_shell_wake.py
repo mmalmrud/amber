@@ -196,3 +196,20 @@ def test_cab_is_tile_height_and_attached_while_arriving(browser, server):
     cab, tile = box(pg, "#wake .wk-cab path"), box(pg, "#wake .wk-train > rect")
     assert abs((cab[1] + cab[3]) - (tile[1] + tile[3])) < 6            # same bottom line as the tiles
     assert cab[0] + cab[2] <= tile[0] + 40                              # the cab is left of (ahead of) the tiles
+
+
+def test_hold_is_capped_and_a_touch_ends_it(browser, server):
+    for end in ("cap", "touch"):
+        pg = browser.new_context(viewport={"width": 960, "height": 544}).new_page()
+        pg.set_default_timeout(9000)
+        pg.route_web_socket("**/ws", lambda ws: None)            # backend down: never ready
+        pg.goto(f"{server}/index.html?wake=1&wakehold=1500")
+        seek(pg, 4900)
+        skip_to_end(pg)
+        pg.wait_for_function("document.body.dataset.wake === 'hold'")
+        if end == "cap":
+            pg.wait_for_function("document.body.dataset.wake === ''", timeout=4000)    # dropped after the cap (1.5 s here, 10 s default)
+        else:
+            pg.mouse.click(60, 20)
+            assert pg.evaluate(ANY_WAKE) == ""
+        pg.wait_for_selector("#wake", state="hidden")

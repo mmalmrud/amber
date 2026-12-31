@@ -5,7 +5,7 @@
 import { LOGO_LETTERS } from './dither.js';
 import { motion } from './fx.js';
 
-const DUR = 5000, STILL_MS = 1200, E = 'cubic-bezier(.16,.8,.24,1)';
+const DUR = 5000, STILL_MS = 1200, HOLD_MS = 10000, E = 'cubic-bezier(.16,.8,.24,1)';
 const $ = id => document.getElementById(id);
 
 function svg() {
@@ -41,19 +41,21 @@ function timeline(el) {
 }
 
 // opts: onSkip() (the skipping input counts as activity), enabled (false: never shown).
-export function createWake({ onSkip = () => {}, enabled = true } = {}) {
+export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS } = {}) {
   const el = $('wake');
-  let active = false, anims = [], still = 0, ready = false, waiting = false, swallow = false, prevStandby = null;
+  let active = false, anims = [], still = 0, holdT = 0, ready = false, waiting = false, swallow = false, prevStandby = null;
   if (!el || !enabled) return { play() {}, ready() {}, onState() {}, skip: () => false, settings() {}, active: () => false };
   el.innerHTML = svg();
 
   function finish(fade) {
-    active = waiting = false; clearTimeout(still);
+    active = waiting = false; clearTimeout(still); clearTimeout(holdT);
     document.body.dataset.wake = '';
     const stop = () => { if (!active) { el.hidden = true; anims.forEach(a => a.cancel()); anims = []; } };
     if (fade && motion() === 'full') { const f = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-out' }); f.onfinish = f.oncancel = stop; } else stop();
   }
-  function end() { if (ready) finish(true); else { waiting = true; document.body.dataset.wake = 'hold'; } }      // not ready yet: the final logo stays
+  // Not ready yet: the final logo stays, but at most holdMs (backend down: the shell's own NO LINK page must show).
+  function hold() { waiting = true; document.body.dataset.wake = 'hold'; clearTimeout(holdT); holdT = setTimeout(() => finish(true), holdMs); }
+  function end() { if (ready) finish(true); else hold(); }
   function play() {
     if (active) return;
     active = true; waiting = false; el.hidden = false; document.body.dataset.wake = 'play';
@@ -64,8 +66,9 @@ export function createWake({ onSkip = () => {}, enabled = true } = {}) {
   // Touch / key / wheel while it runs: show the UI (the final logo until the shell is ready) and keep that input away from the UI.
   function skip() {
     if (!active) return false;
+    if (waiting) { finish(false); onSkip(); return true; }               // during the hold a touch goes on to the UI (that touch itself is swallowed)
     anims.forEach(a => a.cancel()); anims = []; clearTimeout(still);
-    if (ready) finish(false); else { waiting = true; document.body.dataset.wake = 'hold'; }
+    if (ready) finish(false); else hold();
     onSkip();
     return true;
   }
