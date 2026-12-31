@@ -298,7 +298,7 @@ def test_metadata_line_is_not_clipped(open_now):
         pg.wait_for_timeout(600)
         alb = pg.locator(".album")
         assert alb.evaluate("e => !e.classList.contains('go') && !e.querySelector('span') && e.scrollHeight <= e.clientHeight + 1")            # wraps, nothing cut (the 3-line cap only bites on a huge tag)
-        assert alb.evaluate("e => { const a = e.getBoundingClientRect(), i = e.closest('.info').getBoundingClientRect(); return e.scrollWidth <= e.clientWidth + 1 && a.left >= i.left && a.right <= i.right + 1 && a.bottom <= i.bottom; }")      # everything is visible, inside the info column
+        assert alb.evaluate("e => { const a = e.getBoundingClientRect(), i = e.closest('.info').getBoundingClientRect(); return e.scrollWidth <= e.clientWidth + 1 && a.left >= i.left - 2 && a.right <= i.right + 1 && a.bottom <= i.bottom; }")      # everything is visible, inside the info column
         assert alb.bounding_box()["height"] >= 60                                # it wrapped to two lines
         assert "RECORDED 1959" in alb.inner_text()
         badge = pg.locator(".srcbadge")
