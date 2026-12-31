@@ -576,3 +576,8 @@ html.short .netip .iprow{margin-top:4px}
 .artist.jump:active::after,.album.jump:active::after{color:#000}
 .artist.jump.focus::before,.album.jump.focus::before{display:none}
 .qcur.jumpable{cursor:pointer}
+
+/* impl-radiobox: UX2-37. The choices of an APPLY sub-menu sit on one row with no bounding box (the .row border and its 24 px left / 0 right padding put the
+   buttons off-centre inside it); the buttons keep their own borders and the .on fill, 64 px tall, 8 px apart, inset like RETURN / APPLY below. */
+.applymenu .row.sr{border:0;padding:0;height:64px;overflow:visible}
+.applymenu .row.sr .seg{height:100%}
