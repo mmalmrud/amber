@@ -146,13 +146,24 @@ export function createNow(ctx) {
     return HOLD_SOURCES.includes(n.source) && key !== null && n.playing && n.title && titleTxt.textContent && (n.position || 0) < 3 && key.split('\u0001')[3] === n.source;
   }
 
+  // The backend sends an anchor (position at updated_at); the count runs from it. How old the anchor already is when it arrives is worked out
+  // once per anchor (a later push carrying the same anchor must not restart the count from it): from the wall clock when the backend's clock
+  // agrees with ours (it is the same machine on the panel), else the anchor counts as measured when its push arrived.
+  let anchorKey = '', anchorAt = 0;
+  function anchorMono(n) {
+    const k = n.position + '|' + n.updated_at;
+    if (k !== anchorKey) {
+      anchorKey = k;
+      const ua = n.updated_at > 1e11 ? n.updated_at / 1000 : n.updated_at;       // epoch s (or ms)
+      const age = Date.now() / 1000 - ua;
+      anchorAt = ua > 1e9 && age > -5 && age <= (n.duration || 0) + 60 ? performance.now() - Math.max(0, age) * 1000 : store.stateAt;
+    }
+    return anchorAt;
+  }
   function position() {
     const n = store.state?.now; if (!n) return 0;
     let p = n.position || 0;
-    if (n.playing) {
-      const ua = n.updated_at > 1e11 ? n.updated_at / 1000 : n.updated_at;       // epoch s (or ms)
-      p += Math.abs(Date.now() / 1000 - ua) < 60 && ua > 1e9 ? Date.now() / 1000 - ua : (performance.now() - store.stateAt) / 1000;
-    }
+    if (n.playing) p += (performance.now() - anchorMono(n)) / 1000;
     return duration ? Math.min(p, duration) : p;
   }
   function tick() {
