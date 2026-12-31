@@ -1,0 +1,198 @@
+"""UX2-35 wake animation (shell/js/wake.js): plays at boot and on wake from standby (not from dim / blank), touch / encoder skip it and
+are swallowed, reduced motion shows the still logo, the final frame is the logo (same geometry as dither.js)."""
+import functools
+import http.server
+import threading
+from pathlib import Path
+
+import pytest
+
+pw = pytest.importorskip("playwright.sync_api")
+from browser_helper import launch_chromium  # noqa: E402
+
+SHELL = Path(__file__).resolve().parents[2] / "shell"
+ANY_WAKE = "document.body.dataset.wake || ''"
+
+
+@pytest.fixture(scope="module")
+def server():
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(SHELL))
+    handler.log_message = lambda *a, **k: None
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with pw.sync_playwright() as p:
+        b = launch_chromium(p)
+        yield b
+        b.close()
+
+
+def open_page(browser, server, query="mock=1&wake=1", wait="load", **ctx):
+    pg = browser.new_context(viewport={"width": 960, "height": 544}, **ctx).new_page()
+    pg.errors = []
+    pg.on("pageerror", lambda e: pg.errors.append(str(e)))
+    pg.set_default_timeout(8000)
+    pg.goto(f"{server}/index.html?{query}", wait_until=wait)
+    return pg
+
+
+def wake_anims(pg):
+    return pg.evaluate("document.getAnimations().filter(a => a.effect.target.closest('#wake')).length")
+
+
+def seek(pg, ms):
+    pg.wait_for_function("document.body.dataset.wake === 'play' && document.querySelector('#wake .wk-train')")
+    pg.evaluate("ms => document.getAnimations().filter(a => a.effect.target.closest('#wake')).forEach(a => { a.pause(); a.currentTime = ms; })", ms)
+
+
+def skip_to_end(pg):
+    pg.evaluate("document.getAnimations().filter(a => a.effect.target.closest('#wake') && a.effect.getTiming().duration === 5000).forEach(a => { a.finish(); })")
+
+
+def standby(pg, on):
+    pg.evaluate("on => { const m = window.amberMock; m.state.standby = on; m.state.display.power = on ? 'off' : 'on'; m.push(); }", on)
+
+
+def test_boot_plays_then_shows_the_ui(browser, server):
+    pg = open_page(browser, server)
+    pg.wait_for_selector(".now .title", state="attached")
+    assert pg.evaluate(ANY_WAKE) == "play" and pg.is_visible("#wake")
+    assert wake_anims(pg) == 6
+    pg.wait_for_function("document.body.dataset.wake === ''", timeout=7000)
+    pg.wait_for_selector("#wake", state="hidden")          # after its 200 ms fade
+    assert wake_anims(pg) == 0
+    assert pg.errors == []
+
+
+def test_boot_total_time_within_five_seconds(browser, server):
+    pg = open_page(browser, server)
+    t0 = pg.evaluate("performance.now()")
+    pg.wait_for_function("document.body.dataset.wake === ''", timeout=7000)
+    assert pg.evaluate("performance.now()") - t0 < 5600
+
+
+def test_off_without_the_param_in_mock_and_with_wake_0(browser, server):
+    for q in ("mock=1", "mock=1&wake=0"):
+        pg = open_page(browser, server, q)
+        pg.wait_for_selector(".now .title")
+        assert pg.evaluate(ANY_WAKE) == "" and pg.is_hidden("#wake")
+
+
+def test_standby_wake_plays_but_dim_and_blank_wake_do_not(browser, server):
+    pg = open_page(browser, server)
+    pg.wait_for_function("document.body.dataset.wake === ''", timeout=7000)
+    # dim and off (blank) and back on: no animation
+    for p in ("dim", "off", "on"):
+        pg.evaluate("p => { const m = window.amberMock; m.state.display.power = p; m.push(); }", p)
+        pg.wait_for_timeout(150)
+        assert pg.evaluate(ANY_WAKE) == "", p
+    standby(pg, True)
+    pg.wait_for_timeout(150)
+    assert pg.evaluate(ANY_WAKE) == ""            # going into standby is not a wake
+    standby(pg, False)
+    pg.wait_for_function("document.body.dataset.wake === 'play'")
+    assert pg.is_visible("#wake") and wake_anims(pg) == 6
+    pg.wait_for_function("document.body.dataset.wake === ''", timeout=7000)
+
+
+def test_boot_into_standby_shows_no_animation_until_wake(browser, server):
+    pg = open_page(browser, server, "mock=1&wake=1")
+    pg.wait_for_selector(".now .title", state="attached")
+    pg.evaluate("() => { const m = window.amberMock; m.state.standby = true; m.state.display.power = 'off'; m.push(); }")
+    pg.wait_for_function("document.body.dataset.wake === ''", timeout=7000)
+    standby(pg, False)
+    pg.wait_for_function("document.body.dataset.wake === 'play'")
+
+
+def test_touch_skips_and_is_swallowed(browser, server):
+    pg = open_page(browser, server)
+    pg.wait_for_selector(".now .title", state="attached")
+    pg.evaluate("window.__hits = 0; document.addEventListener('click', () => window.__hits++, true)")
+    seek(pg, 1000)
+    pg.mouse.click(60, 20)                         # where the SYS / SRC tab would be
+    assert pg.evaluate(ANY_WAKE) == "" and pg.is_hidden("#wake")
+    assert pg.evaluate("window.__hits") == 0       # neither the click nor its tab press reached the UI
+    assert pg.evaluate("document.querySelector('.tab.active').dataset.tab") == "now"
+    pg.click('[data-tab=src]')                     # the next touch works normally
+    pg.wait_for_function("document.querySelector('.tab.active').dataset.tab === 'src'")
+
+
+def test_encoder_skips_and_does_not_change_volume(browser, server):
+    pg = open_page(browser, server)
+    pg.wait_for_selector(".now .title", state="attached")
+    before = pg.evaluate("window.amberMock.state.volume.db")
+    seek(pg, 1000)
+    pg.evaluate("window.amberMock.event('encoder', { delta: 3 })")
+    assert pg.evaluate(ANY_WAKE) == ""
+    assert pg.evaluate("window.amberMock.state.volume.db") == before and pg.evaluate("window.amberMock.dev.volCalls.length") == 0
+    pg.evaluate("window.amberMock.event('encoder', { delta: 1 })")
+    pg.wait_for_function("window.amberMock.dev.volCalls.length > 0")
+
+
+def test_logo_held_until_the_shell_is_ready(browser, server):
+    pg = browser.new_context(viewport={"width": 960, "height": 544}).new_page()
+    pg.set_default_timeout(9000)
+    pg.route_web_socket("**/ws", lambda ws: None)           # backend never answers: no state, never ready
+    pg.goto(f"{server}/index.html?wake=1")
+    seek(pg, 4900)
+    skip_to_end(pg)
+    pg.wait_for_function("document.body.dataset.wake === 'hold'")
+    pg.wait_for_timeout(500)
+    assert pg.is_visible("#wake") and pg.evaluate(ANY_WAKE) == "hold"
+
+
+def test_reduced_motion_still_logo(browser, server):
+    pg = open_page(browser, server, wait="commit", reduced_motion="reduce")
+    pg.wait_for_function("document.body.dataset.wake === 'play'")
+    assert pg.is_visible("#wake")
+    assert wake_anims(pg) == 0
+    for sel, want in ((".wk-cab", "matrix(1, 0, 0, 1, -320, 0)"), (".wk-extL", "matrix(0, 0, 0, 1, 0, 0)")):
+        assert pg.evaluate("s => getComputedStyle(document.querySelector('#wake ' + s)).transform", sel) == want
+    pg.wait_for_function("document.body.dataset.wake === ''", timeout=4000)
+
+
+def test_display_motion_setting_reduced_makes_it_still(browser, server):
+    pg = open_page(browser, server, "mock=1&wake=1&motion=reduced")
+    pg.wait_for_selector(".now .title", state="attached")
+    pg.evaluate("() => { const m = window.amberMock; m.settings.values.display.motion = 'reduced'; m.pushSettings(); }")
+    pg.wait_for_timeout(200)
+    assert pg.evaluate(ANY_WAKE) == "play" and wake_anims(pg) == 0
+
+
+def box(pg, sel):
+    return pg.evaluate("s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }", sel)
+
+
+def test_final_frame_matches_the_logo_geometry(browser, server):
+    pg = open_page(browser, server)
+    seek(pg, 4999)                                 # frozen at the end (still inside the run)
+    pg.evaluate("document.getAnimations().forEach(a => a.pause())")
+    pg.wait_for_timeout(100)
+    rects = pg.evaluate("[...document.querySelectorAll('#wake .wk-train > rect')].map(r => { const b = r.getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; })")
+    assert len(rects) == 5
+    # viewBox -102 2 480 272 shown at 2x: x = (16 + 50 i + 102) * 2 = 236 + 100 i, y = (116 - 2) * 2 = 228, 44 units = 88 px
+    for i, (x, y, w, h) in enumerate(rects):
+        assert abs(x - (236 + 100 * i)) <= 1 and abs(y - 228) <= 1 and abs(w - 88) <= 1 and abs(h - 88) <= 1, (i, x, y, w, h)
+    # rails are logo width (the extensions have collapsed) and the cab and streaks are gone
+    ext = pg.evaluate("['.wk-extL', '.wk-extR'].map(s => document.querySelector('#wake ' + s).getBoundingClientRect().width)")
+    assert max(ext) < 3
+    assert pg.evaluate("getComputedStyle(document.querySelector('#wake .wk-streak')).opacity") == "0"
+    cab = box(pg, "#wake .wk-cab")
+    assert cab[0] + cab[2] < 0 or cab[0] > 960
+    # same tile geometry as the NOW placeholder in dither.js
+    src = (SHELL / "js" / "dither.js").read_text()
+    assert "const x = 16 + i * 50" in src and "fillRect(x, 116, 44, 44)" in src
+
+
+def test_cab_is_tile_height_and_attached_while_arriving(browser, server):
+    pg = open_page(browser, server)
+    seek(pg, 1000)
+    pg.wait_for_timeout(50)
+    cab, tile = box(pg, "#wake .wk-cab path"), box(pg, "#wake .wk-train > rect")
+    assert abs((cab[1] + cab[3]) - (tile[1] + tile[3])) < 6            # same bottom line as the tiles
+    assert cab[0] + cab[2] <= tile[0] + 40                              # the cab is left of (ahead of) the tiles

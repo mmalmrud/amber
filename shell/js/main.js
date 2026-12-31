@@ -16,6 +16,7 @@ import { createBluetooth } from './screens/bluetooth.js';
 import { btConfirm } from './screens/btconfirm.js';
 import { attachBars } from './scrollbar.js';
 import { t, tr, onLang, errText } from './i18n.js';
+import { createWake } from './wake.js';
 
 // A long touch must never open Chromium's context menu (kiosk panel): block it everywhere, before any other handler.
 window.addEventListener('contextmenu', e => e.preventDefault(), true);
@@ -57,6 +58,9 @@ focus.setTabs({ get el() { return document.querySelector('.tab.active'); }, kind
   step: d => { const i = TABS.indexOf(TAB_OF[route.tab] || route.tab); go(TABS[(i + Math.sign(d) + TABS.length) % TABS.length]); } });
 // NAV never times out while a sheet / confirm page is open or a wizard asks for it (view.navSticky()).
 focus.setSticky(() => !!document.querySelector('.sheetwrap, .confirm, .btconfirm') || !!views[route.tab]?.navSticky?.());
+// impl-wake: boot + wake-from-standby animation. Off in mock mode unless ?wake=1, and with ?wake=0 (tests that drive the UI at once).
+const wake = createWake({ enabled: params.get('wake') ? params.get('wake') !== '0' : !params.get('mock') || params.get('mock') === '0', onSkip: () => ctx.cmd('display.wake').catch(() => {}) });
+ctx.wake = wake;
 const input = setupInput(ctx);
 ctx.syncInput = () => input.sync();            // screens that fill their list after load tell the input layer to (un)grab the encoder
 link.onopen = () => input.resend();
@@ -192,8 +196,8 @@ function engineWarning(s) {
 onLang(() => { btConfirm.relang(); placeHl(); if (stMode.dataset.mode) setText(stMode, t(stMode.dataset.mode === 'nav' ? 'NAV' : 'VOL')); if (!store.state) return; header(); engineWarning(store.state); if (!stVol.hidden) setText(stVol, volText()); render(true); });
 let started = false;
 store.sub(kind => {
-  if (kind === 'settings') applySettings();
-  if (kind === 'state') applyPower();
+  if (kind === 'settings') { applySettings(); wake.settings(); }
+  if (kind === 'state') { applyPower(); if (store.state) wake.onState(store.state); }
   header();
   const s = store.state; if (!s) return;
   if (kind === 'state') {
@@ -205,7 +209,7 @@ store.sub(kind => {
     if (route.tab === 'dsp' && route.sub === 'headphones' && !s.output.headphones) go('dsp');
     if (route.sub === 'crossover' && s.output.mode === 'sub_off') go('dsp');
   }
-  if (!started) { started = true; go(route.tab); signalReady(); } else render();
+  if (!started) { started = true; go(route.tab); signalReady(); wake.ready(); } else render();
 });
 // First render done: tell the boot watchdog (index.html) and, once the frame is painted, the backend (which makes the sway window
 // visible: it starts at opacity 0 so Chromium's blank first frame is never shown). Falls back to a timer when no frame callback comes.
@@ -234,4 +238,5 @@ addEventListener('resize', fit); fit();
 addEventListener('focusin', () => setTimeout(keepFocusVisible, 0));       // the keyboard may still be sliding in: also on every resize
 window.visualViewport?.addEventListener('resize', keepFocusVisible);
 applySettings();
+wake.play();                       // impl-wake: first load
 link.start();

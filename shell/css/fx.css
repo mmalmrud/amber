@@ -21,3 +21,14 @@ html[data-glow=off] #app,body:not([data-power=on]) #app{text-shadow:none}
 .mq.go{text-overflow:clip}
 body:not([data-power=on]) .mq.go,html[data-motion=reduced] .mq.go,html[data-motion=off] .mq.go{text-overflow:ellipsis}
 .title.mq:not(.go){text-overflow:ellipsis}
+
+/* impl-wake: wake animation overlay (shell/js/wake.js). Static state = the final logo; the movement is Web Animations. */
+#wake{position:absolute;inset:0;background:#000}
+#wake[hidden]{display:none}
+#wake svg{display:block;position:absolute;inset:0;filter:drop-shadow(0 0 3px rgba(255,176,0,.5))}
+#wake .wk-cab{transform:translateX(-320px)}
+#wake .wk-streak{opacity:0}
+#wake .wk-extL,#wake .wk-extR,#wake .wk-streak{transform-box:fill-box}
+#wake .wk-extL{transform:scaleX(0);transform-origin:right center}
+#wake .wk-extR{transform:scaleX(0);transform-origin:left center}
+#wake .wk-streak{transform-origin:left center}

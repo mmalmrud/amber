@@ -219,7 +219,7 @@ def test_boot_snapshot_renders_every_tab(browser, site, name):
     errors = []
     pg.on("pageerror", lambda e: errors.append(str(e)))
     serve_ws(pg, snap)
-    pg.goto(f"{site.url}/index.html")
+    pg.goto(f"{site.url}/index.html?wake=0")
     pg.wait_for_function("window.__amberReady === true")
     expect = "WIFI 51%" if name == "pi-real" else "OFFLINE"
     pg.wait_for_function("e => document.getElementById('st-net').textContent === e", arg=expect)

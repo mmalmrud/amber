@@ -91,7 +91,7 @@ def page(backend):
         pg.errors = []
         pg.on("console", lambda m: pg.errors.append(m.text) if m.type == "error" else None)
         pg.on("pageerror", lambda e: pg.errors.append(str(e)))
-        pg.goto(base + "/")                                   # the real backend, not ?mock=1
+        pg.goto(base + "/?wake=0")                                   # the real backend, not ?mock=1
         pg.wait_for_selector(".now .title")
         yield pg
         browser.close()

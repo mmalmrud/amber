@@ -156,7 +156,7 @@ def test_a_socket_closed_by_the_server_shows_restarting_and_recovers(browser, se
     pg = browser.new_context(viewport={"width": 960, "height": 544}).new_page()
     pg.set_default_timeout(15000)
     pg.route_web_socket("**/ws", on_ws)
-    pg.goto(f"{server}/index.html")
+    pg.goto(f"{server}/index.html?wake=0")
     pg.wait_for_function("window.__amberReady === true")
     pg.wait_for_function("document.getElementById('nolink').dataset.v === ''")      # the reconnect (500 ms backoff) brought the state back
     assert len(opened) >= 2

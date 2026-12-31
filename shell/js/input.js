@@ -58,6 +58,7 @@ export function setupInput(ctx) {
   };
 
   store.onEvent((name, data) => {
+    if (/^encoder|^home$/.test(name) && ctx.wake?.skip()) return;       // impl-wake: the encoder skips the wake animation and does nothing else
     if (name === 'encoder') onDelta(data.delta, true);
     else if (name === 'encoder_push') onPush();
     else if (name === 'encoder_long') onLong();
