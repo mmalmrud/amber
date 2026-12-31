@@ -581,3 +581,8 @@ html.short .netip .iprow{margin-top:4px}
    buttons off-centre inside it); the buttons keep their own borders and the .on fill, 64 px tall, 8 px apart, inset like RETURN / APPLY below. */
 .applymenu .row.sr{border:0;padding:0;height:64px;overflow:visible}
 .applymenu .row.sr .seg{height:100%}
+
+/* impl-nowbox: UX2-39. The artist and album jump buttons (UX2-22) lose their bounding box: the border stays as a transparent 2 px so the 56 px hit area and the
+   layout are unchanged, the text sits on the column of the title, the ">" chevron is the affordance. The focus state (base.css .focus) still draws the box,
+   and the pressed state keeps its amber fill. */
+.artist.jump,.album.jump{border-color:transparent;margin-left:-2px;padding-left:4px}
