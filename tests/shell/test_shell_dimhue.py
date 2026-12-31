@@ -81,7 +81,13 @@ def test_dimmed_tabs_have_no_olive_pixels(page, tabname):
     assert not bad, bad.most_common(6)
 
 
-def test_undimmed_cover_is_unchanged(page):
-    """The hue shift is for the dimmed state only: the bright cover still uses the 41 deg amber ramp."""
+def test_filter_applies_to_dimmed_cover_only(page):
+    """The hue shift is for the dimmed state only: undimmed the cover canvas has no filter and keeps the 41 deg ramp."""
+    sel = "document.querySelector('.cover canvas')"
+    assert page.evaluate(f"getComputedStyle({sel}).filter") == "none"
     img = Image.open(BytesIO(page.screenshot(clip={"x": 24, "y": 90, "width": 280, "height": 280}))).convert("RGB")
     assert any(35 <= hue(p) <= 45 for p in img.getdata() if max(p) > 150)
+    dim(page, "0.65")
+    assert "dimhue" in page.evaluate(f"getComputedStyle({sel}).filter")
+    page.evaluate("document.body.dataset.power = 'on'")
+    assert page.evaluate(f"getComputedStyle({sel}).filter") == "none"
