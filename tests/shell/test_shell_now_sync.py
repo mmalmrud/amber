@@ -208,7 +208,7 @@ def test_old_anchor_keeps_counting_across_unrelated_pushes(open_now):
     pg.evaluate("() => { const m = window.amberMock; Object.assign(m.state.now, { duration: 300, position: 5, playing: true, updated_at: Date.now() / 1000 - 100 }); m.push(); }")
     pg.wait_for_timeout(500)
     first = mmss_to_s(times(pg)[0])
-    assert 104 <= first <= 108, first
+    assert 104 <= first <= 108, first                          # (also true for the old code only if the anchor age is counted)
     for _ in range(3):                                          # unrelated pushes, same anchor
         pg.wait_for_timeout(700)
         pg.evaluate("() => { window.amberMock.push(); }")
@@ -222,3 +222,16 @@ def test_skewed_clock_falls_back_to_the_push_time(open_now):
     pg.wait_for_timeout(1200)
     p = mmss_to_s(times(pg)[0])
     assert 20 <= p <= 23, p                                     # a backend clock far from ours: count from when the push arrived
+
+
+def test_unknown_duration_old_anchor_keeps_counting(open_now):
+    pg = open_now("source=spotify")
+    pg.evaluate("() => { const m = window.amberMock; Object.assign(m.state.now, { duration: 0, position: 5, playing: true, updated_at: Date.now() / 1000 - 100 }); m.push(); }")
+    pg.wait_for_timeout(500)
+    first = mmss_to_s(times(pg)[0])
+    assert 104 <= first <= 108, first
+    for _ in range(2):
+        pg.wait_for_timeout(700)
+        pg.evaluate("() => { window.amberMock.push(); }")
+    pg.wait_for_timeout(300)
+    assert mmss_to_s(times(pg)[0]) >= first + 1

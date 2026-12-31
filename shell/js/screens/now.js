@@ -156,7 +156,7 @@ export function createNow(ctx) {
       anchorKey = k;
       const ua = n.updated_at > 1e11 ? n.updated_at / 1000 : n.updated_at;       // epoch s (or ms)
       const age = Date.now() / 1000 - ua;
-      anchorAt = ua > 1e9 && age > -5 && age <= (n.duration || 0) + 60 ? performance.now() - Math.max(0, age) * 1000 : store.stateAt;
+      anchorAt = ua > 1e9 && age > -5 && age <= (n.duration ? n.duration + 60 : 21600) ? performance.now() - Math.max(0, age) * 1000 : store.stateAt;
     }
     return anchorAt;
   }
