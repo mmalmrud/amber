@@ -201,7 +201,8 @@ class Controller:
         if self.idle.standby:
             self.idle.power = "off"
         # A USB input is never resumed at boot (nothing is running, and the card may be gone): it comes back as the NAS source
-        self.now = empty_now(None if saved["standby"] else saved["source"] if saved["source"] in SOURCES and saved["source"] != "usb" else "nas")      # UX2-38: standby = no source
+        # UX2-38: no source (None) is kept: in saved standby, and when the saved source is null (standby happened, then a reboot after waking)
+        self.now = empty_now(None if saved["standby"] or saved["source"] is None else saved["source"] if saved["source"] in SOURCES and saved["source"] != "usb" else "nas")
         self.recent_queries: list[str] = [q for q in (saved.get("recent_queries") or []) if isinstance(q, str)][:RECENT_QUERIES]
         self.recent_yt: list[str] = [q for q in (saved.get("recent_searches_youtube") or []) if isinstance(q, str)][:RECENT_SEARCHES_YT]
         cp = saved.get("context_played")
@@ -982,13 +983,14 @@ class Controller:
             elif src == "bluetooth":
                 await self._bluetooth_transport("pause")      # AVRCP has no stop; the phone's own queue is the phone's
                 self.now = {**empty_now("bluetooth"), "device": self.now.get("device")}      # NOW cleared; a later AVRCP report may refill it
-            # usb: a live input (playing = the card is running), never a paused track; it is left as it is
+            elif src == "usb":
+                await self._usb_stop(duck=False)          # standby starts without playback: the idle input is stopped and un-selected like the others
         except Exception:
             log.exception("standby: could not stop and clear %s", src)
-        # UX2-38: waking from standby shows no source selected (SRC highlights none, NOW reads `--`); the next play / select picks one. Not
-        # done at wake: a source the user picks during the wake animation must stay.
-        if src != "usb":                           # a live USB input keeps running through standby (it is not stopped): it stays the source
-            self.now = empty_now(None)
+        # UX2-38: waking from standby shows no source selected (SRC highlights none, NOW reads `--`); the next play / select picks one. Every
+        # branch above first cleaned up its own source (stop / clear, `empty_now(src)`); this last line then un-selects it. Not done at
+        # wake: a source the user picks during the wake animation must stay.
+        self.now = empty_now(None)
 
     def _display_wanted(self) -> bool:
         """True = outputs powered. The HDMI signal only goes off when the screen is off and display.blank_mode is `off`."""
