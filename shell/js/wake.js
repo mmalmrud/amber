@@ -5,7 +5,7 @@
 import { LOGO_LETTERS } from './dither.js';
 import { motion } from './fx.js';
 
-const DUR = 5000, STILL_MS = 1200, HOLD_MS = 10000, E = 'cubic-bezier(.16,.8,.24,1)';
+const DUR = 5000, STILL_MS = 1200, HOLD_MS = 10000, SETTLE_MS = 800, REVEAL_MAX_MS = 21000, E = 'cubic-bezier(.16,.8,.24,1)';
 const $ = id => document.getElementById(id);
 
 function svg() {
@@ -27,6 +27,10 @@ function svg() {
     + `<rect class="wk-head" x="-62" y="150" width="5" height="3" rx="1" fill="#FFB000"/><path d="M10 152H16" stroke="#B87800" stroke-width="1.5"/></g></g></svg>`;
 }
 
+// WHICH state changes play the animation (the one place to change it): wake from soft standby only. Screen off (blank) and dim do not.
+// prev / now are state snapshots ({ standby, display: { power } }).
+export const playsOn = (prev, now) => !!prev.standby && !now.standby;
+
 const kf = (frames, easing) => frames.map(([offset, v, e]) => ({ offset, ...v, easing: e || easing }));
 function timeline(el) {
   const q = s => el.querySelector(s), o = { duration: DUR, fill: 'both' };
@@ -41,14 +45,14 @@ function timeline(el) {
 }
 
 // opts: onSkip() (the skipping input counts as activity), enabled (false: never shown).
-export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS } = {}) {
+export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS, revealMs = REVEAL_MAX_MS } = {}) {
   const el = $('wake');
-  let active = false, anims = [], still = 0, holdT = 0, ready = false, waiting = false, swallow = false, prevStandby = null;
-  if (!el || !enabled) return { play() {}, ready() {}, onState() {}, skip: () => false, settings() {}, active: () => false };
+  let token = 0, active = false, started = false, begun = 0, anims = [], still = 0, holdT = 0, ready = false, waiting = false, swallow = false, prev = null;
+  if (!el || !enabled) return { play() {}, ready() {}, revealed() {}, onState() {}, skip: () => false, settings() {}, active: () => false };
   el.innerHTML = svg();
 
   function finish(fade) {
-    active = waiting = false; clearTimeout(still); clearTimeout(holdT);
+    active = waiting = started = false; token++; clearTimeout(still); clearTimeout(holdT); clearTimeout(begun);
     document.body.dataset.wake = '';
     const stop = () => { if (!active) { el.hidden = true; anims.forEach(a => a.cancel()); anims = []; } };
     if (fade && motion() === 'full') { const f = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-out' }); f.onfinish = f.oncancel = stop; } else stop();
@@ -56,10 +60,26 @@ export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS
   // Not ready yet: the final logo stays, but at most holdMs (backend down: the shell's own NO LINK page must show).
   function hold() { waiting = true; document.body.dataset.wake = 'hold'; clearTimeout(holdT); holdT = setTimeout(() => finish(true), holdMs); }
   function end() { if (ready) finish(true); else hold(); }
-  function play() {
+  // The run is timed from the moment the picture can really be seen: the shell window is opacity 0 until `shell.ready` came back (boot), the
+  // HDMI output may still be waking (standby), and a hidden page paints no frames. So play() only shows the black overlay (the logo's
+  // parts hidden) and begin() starts the clock after `delay` ms, once the document is visible and the overlay has painted (two frames).
+  function play({ wait = false, delay = 0 } = {}) {
     if (active) return;
-    active = true; waiting = false; el.hidden = false; document.body.dataset.wake = 'play';
+    active = true; started = false; waiting = false; el.hidden = false; el.classList.add('pre'); document.body.dataset.wake = 'play';
     anims.forEach(a => a.cancel()); anims = [];
+    clearTimeout(begun);
+    begun = setTimeout(go, wait ? revealMs : delay);        // wait: begin() is called by revealed(); the timer is only the safety net
+  }
+  function go() {
+    clearTimeout(begun);
+    if (!active || started) return;
+    const me = ++token, ok = () => me === token && active && !started;
+    const paint = () => requestAnimationFrame(() => requestAnimationFrame(() => ok() && begin()));
+    const visible = () => { if (!ok()) return; if (document.visibilityState === 'visible') paint(); else document.addEventListener('visibilitychange', visible, { once: true }); };
+    visible();
+  }
+  function begin() {
+    started = true; el.classList.remove('pre');
     if (motion() === 'full') { anims = timeline(el); Promise.all(anims.map(a => a.finished)).then(() => active && end(), () => {}); }
     else still = setTimeout(end, STILL_MS);
   }
@@ -67,7 +87,7 @@ export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS
   function skip() {
     if (!active) return false;
     if (waiting) { finish(false); onSkip(); return true; }               // during the hold a touch goes on to the UI (that touch itself is swallowed)
-    anims.forEach(a => a.cancel()); anims = []; clearTimeout(still);
+    anims.forEach(a => a.cancel()); anims = []; clearTimeout(still); started = true; el.classList.remove('pre');      // a skip before the start shows the final logo too
     if (ready) finish(false); else hold();
     onSkip();
     return true;
@@ -87,11 +107,12 @@ export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS
     ready() { ready = true; if (waiting) finish(true); },
     // Every state push: wake from standby plays it; a first state that is already standby / off cancels the boot run (the screen is dark).
     onState(s) {
-      const sb = !!s.standby;
-      if (prevStandby === null) { if (sb || s.display?.power === 'off') { ready = true; finish(false); } }
-      else if (prevStandby && !sb) play();
-      prevStandby = sb;
+      if (prev === null) { if (s.standby || s.display?.power === 'off') { ready = true; finish(false); } }
+      else if (playsOn(prev, s)) play({ delay: SETTLE_MS });
+      prev = { standby: !!s.standby, display: { power: s.display?.power } };
     },
+    // `shell.ready` was answered: the window is visible now. A boot run waiting for it starts its clock.
+    revealed() { if (active && !started) go(); },
     // Settings arrived late at boot: reduced motion turns a running animation into the still logo.
     settings() { if (active && anims.length && motion() !== 'full') { anims.forEach(a => a.cancel()); anims = []; still = setTimeout(end, STILL_MS); } },
   };
