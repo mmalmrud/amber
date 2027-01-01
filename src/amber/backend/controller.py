@@ -200,9 +200,8 @@ class Controller:
         self.idle.standby = bool(saved["standby"])
         if self.idle.standby:
             self.idle.power = "off"
-        # A USB input is never resumed at boot (nothing is running, and the card may be gone): it comes back as the NAS source
-        # UX2-38: no source (None) is kept: in saved standby, and when the saved source is null (standby happened, then a reboot after waking)
-        self.now = empty_now(None if saved["standby"] or saved["source"] is None else saved["source"] if saved["source"] in SOURCES and saved["source"] != "usb" else "nas")
+        # UX2-38: a boot always starts with no source selected (whatever was saved); the user picks one, or playback starting selects it
+        self.now = empty_now(None)
         self.recent_queries: list[str] = [q for q in (saved.get("recent_queries") or []) if isinstance(q, str)][:RECENT_QUERIES]
         self.recent_yt: list[str] = [q for q in (saved.get("recent_searches_youtube") or []) if isinstance(q, str)][:RECENT_SEARCHES_YT]
         cp = saved.get("context_played")

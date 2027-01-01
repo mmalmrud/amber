@@ -340,3 +340,43 @@ def test_overlay_is_hidden_even_if_the_fade_out_never_gets_frames(browser, serve
     skip_to_end(pg)
     pg.wait_for_function("document.body.dataset.wake === ''", timeout=3000)
     pg.wait_for_selector("#wake", state="hidden", timeout=1500)
+
+
+def test_taps_during_the_settle_never_cancel_the_wake(browser, server):
+    """Regression (real Pi 13:55): play (delay 3500) and then nothing: the user tapped again on the black panel, which skipped the pending run."""
+    pg = open_page(browser, server, "mock=1&wake=1&wakesettle=1200")
+    pg.wait_for_function("document.body.dataset.wake === ''", timeout=8000)
+    standby(pg, True)
+    pg.wait_for_timeout(150)
+    standby(pg, False)
+    pg.wait_for_function("document.body.dataset.wake === 'play'")
+    pg.evaluate("window.__hits = 0; document.addEventListener('click', () => window.__hits++, true)")
+    pg.mouse.click(60, 20)                                 # touch, key and wheel during the settle
+    pg.keyboard.press("Enter")
+    pg.mouse.wheel(0, 100)
+    pg.evaluate("window.amberMock.event('encoder', { delta: 2 }); window.amberMock.event('encoder_push', {})")
+    assert pg.evaluate(ANY_WAKE) == "play" and pg.evaluate("window.__hits") == 0 and pg.is_visible("#wake")
+    assert pg.evaluate("window.amberMock.dev.volCalls.length") == 0            # and none of it reached the UI
+    pg.wait_for_function("document.getAnimations().filter(a => a.effect.target.closest('#wake')).length === 6", timeout=4000)   # the run began
+    pg.wait_for_function("document.body.dataset.wake === ''", timeout=8000)
+
+
+def test_no_encoder_cursor_or_pressed_box_after_boot_and_after_a_standby_wake(browser, server):
+    pg = open_page(browser, server, "mock=1&wake=0")
+    pg.wait_for_selector(".now .title")
+    pg.click("[data-tab=src]")
+    pg.wait_for_selector("#view .srow")
+    pg.evaluate("window.amberMock.event('encoder_push', {})")               # a push on a list screen shows the cursor (NAV)
+    pg.wait_for_selector("#view .focus")
+    pg.evaluate("document.querySelector('#view .srow .row').classList.add('pressed')")          # a touch whose pointerup never came
+    standby(pg, True)
+    pg.wait_for_timeout(150)
+    assert pg.evaluate("document.querySelectorAll('#view .focus, #view .pressed').length") == 0
+    pg.evaluate("window.amberMock.event('encoder_push', {})")
+    pg.wait_for_selector("#view .focus", state="attached")               # (the screen is hidden while off)
+    standby(pg, False)
+    pg.wait_for_timeout(300)
+    assert pg.evaluate("document.querySelectorAll('#view .focus, #view .pressed, .tab.focus').length") == 0
+    pg.evaluate("window.amberMock.event('encoder', { delta: 1 })")          # VOL mode: a turn is volume, and still no outline
+    pg.wait_for_timeout(200)
+    assert pg.evaluate("document.querySelectorAll('#view .focus').length") == 0

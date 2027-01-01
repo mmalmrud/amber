@@ -56,7 +56,8 @@ export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS
   if (!el || !enabled) return { play() {}, ready() {}, revealed() {}, onState() {}, skip: () => false, settings() {}, active: () => false };
   el.innerHTML = svg();
 
-  function finish(fade) {
+  function finish(fade, why = '?') {
+    log('finish', { why, started, waiting, after_ms: Math.round(performance.now() - t0) });
     active = waiting = started = false; clearTimeout(still); clearTimeout(holdT); clearTimeout(begun); clearTimeout(endT);
     document.body.dataset.wake = '';
     const stop = () => { if (!active) { el.hidden = true; anims.forEach(a => a.cancel()); anims = []; } };      // idempotent
@@ -66,8 +67,8 @@ export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS
     } else stop();
   }
   // Not ready yet: the final logo stays, but at most holdMs (backend down: the shell's own NO LINK page must show).
-  function hold() { waiting = true; document.body.dataset.wake = 'hold'; clearTimeout(holdT); holdT = setTimeout(() => finish(true), holdMs); }
-  function end() { if (ready) finish(true); else hold(); }
+  function hold() { waiting = true; document.body.dataset.wake = 'hold'; clearTimeout(holdT); holdT = setTimeout(() => finish(true, 'hold-cap'), holdMs); }
+  function end() { if (ready) finish(true, 'end'); else hold(); }
   // The run is timed from the moment the picture can really be seen: the shell window is opacity 0 until `shell.ready` came back (boot) and
   // the HDMI output may still be waking (standby), so play() only shows the black overlay (the logo's parts hidden) and begin() starts the
   // clock after `delay` ms (boot: when revealed()). No visibility / requestAnimationFrame gate: on the kiosk they never fired after a
@@ -80,7 +81,7 @@ export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS
     clearTimeout(begun); clearTimeout(endT);
     t0 = performance.now();
     begun = setTimeout(go, wait ? revealMs : delay);        // wait: go() is called by revealed(); the timer is only the safety net
-    endT = setTimeout(() => { if (active) { log('cap', { why: 'run did not finish in time' }); finish(false); } }, (wait ? revealMs : delay) + DUR + GRACE_MS + HOLD_MS);
+    endT = setTimeout(() => { if (active) { log('cap', { why: 'run did not finish in time' }); finish(false, 'cap'); } }, (wait ? revealMs : delay) + DUR + GRACE_MS + HOLD_MS);
     log('play', { wait, delay, vis: document.visibilityState });
   }
   function go() {
@@ -99,9 +100,10 @@ export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS
   // Touch / key / wheel while it runs: show the UI (the final logo until the shell is ready) and keep that input away from the UI.
   function skip() {
     if (!active) return false;
-    if (waiting) { finish(false); onSkip(); return true; }               // during the hold a touch goes on to the UI (that touch itself is swallowed)
+    if (!started) { log('input-ignored', {}); onSkip(); return true; }      // before the clock starts (settle / reveal) input is swallowed but never cancels the run: the panel is still waking and the user may tap again
+    if (waiting) { finish(false, 'skip-hold'); onSkip(); return true; }               // during the hold a touch goes on to the UI (that touch itself is swallowed)
     anims.forEach(a => a.cancel()); anims = []; clearTimeout(still); started = true; el.classList.remove('pre');      // a skip before the start shows the final logo too
-    if (ready) finish(false); else hold();
+    if (ready) finish(false, 'skip'); else hold();
     onSkip();
     return true;
   }
@@ -117,10 +119,10 @@ export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS
     skip,
     active: () => active,
     // First render done (or the backend answered): a held logo may go.
-    ready() { ready = true; if (waiting) finish(true); },
+    ready() { ready = true; if (waiting) finish(true, 'ready'); },
     // Every state push: wake from standby plays it; a first state that is already standby / off cancels the boot run (the screen is dark).
     onState(s) {
-      if (prev === null) { if (s.standby || s.display?.power === 'off') { ready = true; finish(false); } }
+      if (prev === null) { if (s.standby || s.display?.power === 'off') { ready = true; finish(false, 'boot-in-standby'); } }
       else if (playsOn(prev, s)) play({ delay: settleMs });
       if (prev === null || prev.standby !== !!s.standby || prev.display.power !== s.display?.power) log('state', { standby: !!s.standby, power: s.display?.power, first: prev === null });
       prev = { standby: !!s.standby, display: { power: s.display?.power } };

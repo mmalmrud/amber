@@ -195,10 +195,19 @@ function engineWarning(s) {
 
 // A language change re-renders everything that is on screen (tabs and chips from index.html are refreshed by i18n.js itself).
 onLang(() => { btConfirm.relang(); placeHl(); if (stMode.dataset.mode) setText(stMode, t(stMode.dataset.mode === 'nav' ? 'NAV' : 'VOL')); if (!store.state) return; header(); engineWarning(store.state); if (!stVol.hidden) setText(stVol, volText()); render(true); });
+// impl-wake-fix3: at boot and on every standby entry / wake nothing on screen may look selected: no encoder cursor (NAV ends, the turn is volume
+// again) and no stuck pressed box (a touch whose pointerup never arrived while the panel was off).
+let lastStandby = null;
+function quietCursor(s) {
+  if (lastStandby === !!s.standby) return;
+  lastStandby = !!s.standby;
+  focus.hide(); document.activeElement?.blur?.();
+  document.querySelectorAll('.pressed').forEach(e => e.classList.remove('pressed'));
+}
 let started = false;
 store.sub(kind => {
   if (kind === 'settings') { applySettings(); wake.settings(); }
-  if (kind === 'state') { applyPower(); if (store.state) wake.onState(store.state); }
+  if (kind === 'state') { applyPower(); if (store.state) { wake.onState(store.state); quietCursor(store.state); } }
   header();
   const s = store.state; if (!s) return;
   if (kind === 'state') {
