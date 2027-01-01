@@ -36,6 +36,6 @@ body:not([data-power=on]) .mq.go,html[data-motion=reduced] .mq.go,html[data-moti
 
 /* impl-dimhue: UX2-36. In the dimmed state every painted amber must sit on the orange side (22-32 deg), not only the CSS tokens (base.css body[data-power=dim]).
    Canvas art (cover dither ramp, logo placeholder rules) and fixed rgba fills are 34-41 deg ambers that the black #dim layer turns olive green;
-   #dimhue (index.html) scales G and B by .72, which moves the ramp's 35-41 deg to 24-31 deg at every shade. */
+   #dimhue (index.html) applies G/B = .8 * x^1.4: bright 41 deg -> ~28, dark shades (92,52,0) -> ~14 deg (the panel loses red at low levels, UX2-36 round 2). */
 body[data-power=dim] .cover canvas{filter:url(#dimhue)}
-body[data-power=dim] .nbar .nfill{background:rgba(255,130,0,.35)}
+body[data-power=dim] .nbar .nfill{background:rgba(255,110,0,.35)}

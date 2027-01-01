@@ -59,7 +59,7 @@ def off_hue(pg, clip=None, floor=10):
     bad = collections.Counter()
     for px in img.getdata():
         if max(px) >= floor and not px[0] == px[1] == px[2]:
-            if not (px[0] > px[1] >= px[2] and 15 <= hue(px) <= 34):
+            if not (px[0] > px[1] >= px[2] and 8 <= hue(px) <= 34):
                 bad[px] += 1
     return bad
 
@@ -91,3 +91,24 @@ def test_filter_applies_to_dimmed_cover_only(page):
     assert "dimhue" in page.evaluate(f"getComputedStyle({sel}).filter")
     page.evaluate("document.body.dataset.power = 'on'")
     assert page.evaluate(f"getComputedStyle({sel}).filter") == "none"
+
+
+def test_dark_shades_are_red_heavy(page):
+    """UX2-36 round 2: the dimmed dark shades the user saw green on the panel (unselected tab border, volume meter fill, source chip border) sit at <= 20 deg."""
+    page.evaluate("document.querySelector('.volbox i').style.clipPath = 'none'")
+    dim(page, "0.65")
+    img = Image.open(BytesIO(page.screenshot())).convert("RGB")
+
+    def edge(sel, dx, dy):
+        b = page.locator(sel).first.bounding_box()
+        return img.getpixel((int(b["x"] + dx), int(b["y"] + dy)))
+    samples = {"tab border": edge("[data-tab=src]", 1, 30), "chip border": edge(".now .srcbadge", 1, 8), "volume fill": None}
+    b = page.locator(".volbox").bounding_box()
+    fill = [img.getpixel((int(b["x"]) + x, int(b["y"] + 32))) for x in range(4, 60)]
+    fill = [p for p in fill if max(p) > 10]
+    assert fill
+    samples["volume fill"] = min(fill, key=hue)
+    samples["volume fill hi"] = max(fill, key=hue)
+    for name, px in samples.items():
+        if px and max(px) > 10:
+            assert hue(px) <= 20, (name, px, hue(px))

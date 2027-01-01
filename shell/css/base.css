@@ -128,5 +128,7 @@ html[data-contrast=high] #scan{display:none}
 
 /* DIM (display.power 'dim'): the black #dim layer scales every colour down, and very dark yellow-orange (#805500, 40 deg) then reads as olive green on the panel.
    Every token moves towards red (24-31 deg) so it stays orange when darkened: --a also colours the borders of big buttons, focus and pressed outlines, and at 35 deg those read green (user report 2026-12-14). tests/shell/test_shell_polish.py checks the hues. */
-body[data-power=dim]{--a:#FF8200;--d:#B84C00;--b:#803800;--hair:#3D1A00}
-html[data-contrast=high] body[data-power=dim]{--b:#B85000;--hair:#803800;--d:#E06A00}
+body[data-power=dim]{--a:#FF8200;--d:#B83800;--b:#802000;--hair:#3D0F00}
+html[data-contrast=high] body[data-power=dim]{--b:#B83000;--hair:#802000;--d:#E04000}
+/* impl-dimhue2 (UX2-36 round 2, user photo of the panel 2027-01-01): this HDMI panel loses red at low levels, so the dark shades (borders --b / --hair, the volume meter fill,
+   chips) still read green at 24 deg. The dark tokens sit at 12-18 deg with little G; the bright --a stays at 31 deg. */

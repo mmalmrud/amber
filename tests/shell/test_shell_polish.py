@@ -119,7 +119,8 @@ def test_dim_mode_keeps_amber_hues(page, contrast):
         raw = page.evaluate(f"getComputedStyle(document.getElementById('app')).getPropertyValue('{name}')")
         rgb = parse(raw)
         dimmed = tuple(round(c * .35) for c in rgb)                     # what the black #dim layer leaves
-        assert 22 <= hue(dimmed) <= 32, (name, raw, dimmed, hue(dimmed))   # 35+ deg reads green/olive on the panel
+        lo, hi = (22, 32) if name == "--a" else (10, 20)                # the panel loses red at low levels: dark tokens sit at 12-18 deg (UX2-36 round 2)
+        assert lo <= hue(dimmed) <= hi, (name, raw, dimmed, hue(dimmed))
     # the actual painted NOW volume-bar stripe colour (a pixel of the screenshot) is orange, not olive
     page.wait_for_timeout(1300)                                         # the #dim layer fades in over 1 s
     box = page.locator(".volbox").bounding_box()
@@ -133,7 +134,7 @@ def test_dim_mode_keeps_amber_hues(page, contrast):
       const out = []; for (let i = 10; i < 150; i++) { const d = x.getImageData(i, 30, 1, 1).data; if (d[0] > 20) out.push([d[0], d[1], d[2]]); }
       return out; }""", base64.b64encode(png).decode())
     assert px
-    assert all(22 <= hue(p) <= 32 for p in px[:40]), px[:5]
+    assert all(10 <= hue(p) <= 32 for p in px[:40]), px[:5]
 
 
 @pytest.mark.parametrize("contrast", [False, True])
@@ -157,7 +158,7 @@ def test_dim_mode_painted_borders_and_outlines_stay_orange(page, contrast):
             if sum(rgb) > 0 and not (rgb[0] == rgb[1] == rgb[2]):
                 seen[el] = tuple(round(c * .35) for c in rgb)
     assert seen
-    bad = {k: (v, hue(v)) for k, v in seen.items() if v[0] > 8 and not 22 <= hue(v) <= 32}
+    bad = {k: (v, hue(v)) for k, v in seen.items() if v[0] > 8 and not 10 <= hue(v) <= 32}
     assert not bad, bad
 
 
