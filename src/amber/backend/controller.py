@@ -1198,6 +1198,8 @@ class Controller:
     async def _select_source(self, source: str, device: str | None = None) -> None:
         """Switch source (`device`: the USB input to play, registry id). Leaving Spotify pauses Soloist (it keeps its own session and would keep playing)."""
         prev = self.now["source"]
+        if prev != source:
+            log.info("source %s -> %s", prev, source)          # UX2-38: the journal shows who (re)selects a source after standby / boot
         if prev == source:
             if source == "usb" and device and not (self.usb.active and self.usb.card is not None and self.usb.card.id == device):
                 duck = self.camilla.connected              # another input of the USB entry: the stream is rebuilt on its card, in one duck
