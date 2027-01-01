@@ -99,6 +99,7 @@ async def test_origins_and_groups(ctrl):
 async def test_soloist_is_the_only_queue_the_web_api_is_not_consulted(ctrl):
     ctrl.spotify_web.api = {"current": None, "items": [{"uri": "spotify:track:w1", "id": "w1", "type": "track", "name": "Web One",
                                                        "subtitle": "A", "image": None, "duration_ms": 1000}]}
+    await ctrl._select_source("nas")                            # a boot starts with no source (UX2-38)
     q = await ctrl.handle_cmd(None, "queue.get", {})            # source defaults to now.source ("nas" here)
     assert q["source"] == "nas"
     q = await ctrl.handle_cmd(None, "queue.get", {"source": "spotify"})

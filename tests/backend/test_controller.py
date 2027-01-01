@@ -140,6 +140,7 @@ async def test_volume_commands_clamp_and_unmute(ctrl):
 async def test_encoder_and_push_default_to_volume_and_playpause(ctrl):
     await ctrl.on_input("encoder", 5)
     assert ctrl.volume.db == -35.0
+    await ctrl._select_source("nas")                 # a boot starts with no source (UX2-38): the push toggles the selected source
     await ctrl.on_input("push", None)
     assert ctrl.mpd.playing is True and ctrl.now["playing"] is True
     await ctrl.on_input("long", None)
@@ -192,6 +193,7 @@ async def test_standby_with_headphones_keeps_both_gates_closed_then_resumes_on_h
 
 async def test_playback_keeps_screen_on_and_wakes(ctrl):
     await ctrl.dispatch_idle(ctrl.idle.sleep())
+    await ctrl._select_source("nas")                         # a boot starts with no source (UX2-38); transport acts on the selected one
     await ctrl.handle_cmd(None, "transport.play", {})        # activity + playing
     assert ctrl.snapshot()["display"]["power"] == "on"
     ctrl.test_clock.t += 3600
@@ -343,7 +345,7 @@ async def test_state_persists_and_restores(env):
     saved = state.load()
     assert saved["headphones_db"] == -42.0 and saved["source"] == "bluetooth"
     c2 = Controller(RecordingCamilla(), MockMpd())
-    assert c2.volume.headphones_db == -42.0 and c2.now["source"] == "bluetooth"
+    assert c2.volume.headphones_db == -42.0 and c2.now["source"] is None          # a boot always starts with no source (UX2-38)
     assert c2.volume.speakers_db == -40.0                         # speakers always start at the startup volume
 
 

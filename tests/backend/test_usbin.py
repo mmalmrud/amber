@@ -334,7 +334,7 @@ async def test_no_card_is_refused_without_switching(ctrl):
     ctrl._cards = [PLAYBACK_ONLY]
     with pytest.raises(CommandError, match="NO USB AUDIO INPUTS"):
         await ctrl.handle_cmd(None, "source.select", {"source": "usb"})
-    assert ctrl.now["source"] == "nas" and ctrl.snapshot()["usb"]["available"] is False
+    assert ctrl.now["source"] is None and ctrl.snapshot()["usb"]["available"] is False          # (a boot starts with no source: nothing was switched)
 
 
 async def test_start_failure_keeps_the_source_and_shows_the_reason(ctrl):
@@ -386,7 +386,7 @@ async def test_usb_is_not_resumed_at_boot(env):
     c.save_state(now=True)
     await asyncio.sleep(0.05)
     assert state_store.load()["source"] == "usb"
-    assert Controller(MockCamilla(), MockMpd(), clock=lambda: 1000.0).now["source"] == "nas"
+    assert Controller(MockCamilla(), MockMpd(), clock=lambda: 1000.0).now["source"] is None        # a boot starts with no source (UX2-38)
 
 
 async def test_settings_trim_reaches_the_stream(ctrl):

@@ -131,6 +131,7 @@ async def test_websocket_round_trip(shell):
         bad = await ws.wait(lambda m: m["type"] == "reply" and m["id"] is None)
         assert bad["ok"] is False
 
+        assert (await ws.call(60, "source.select", source="nas"))["ok"]       # a boot starts with no source (UX2-38)
         assert (await ws.call(6, "transport.play"))["ok"]
         st = await ws.state(lambda d: d["now"]["playing"])
         assert st["data"]["now"]["title"] == "Mock Track One"
