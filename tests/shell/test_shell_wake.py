@@ -331,3 +331,12 @@ def test_the_kiosk_reports_what_it_saw_to_the_journal(browser, server):
     pg.wait_for_timeout(600)
     kinds = [(d["kind"], d["what"]) for d in seen]
     assert ("wake", "play") in kinds and ("wake", "begin") in kinds, kinds
+
+
+def test_overlay_is_hidden_even_if_the_fade_out_never_gets_frames(browser, server):
+    pg = open_page(browser, server)
+    seek(pg, 1000)
+    pg.evaluate("document.getElementById('wake').animate = () => ({})")        # the fade-out animation never finishes (frames stalled)
+    skip_to_end(pg)
+    pg.wait_for_function("document.body.dataset.wake === ''", timeout=3000)
+    pg.wait_for_selector("#wake", state="hidden", timeout=1500)

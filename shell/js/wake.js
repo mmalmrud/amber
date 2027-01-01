@@ -59,8 +59,11 @@ export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS
   function finish(fade) {
     active = waiting = started = false; clearTimeout(still); clearTimeout(holdT); clearTimeout(begun); clearTimeout(endT);
     document.body.dataset.wake = '';
-    const stop = () => { if (!active) { el.hidden = true; anims.forEach(a => a.cancel()); anims = []; } };
-    if (fade && !stillOnly()) { const f = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-out' }); f.onfinish = f.oncancel = stop; } else stop();
+    const stop = () => { if (!active) { el.hidden = true; anims.forEach(a => a.cancel()); anims = []; } };      // idempotent
+    if (fade && !stillOnly()) {
+      const f = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-out' }); f.onfinish = f.oncancel = stop;
+      setTimeout(stop, 350);                       // the fade is frame driven: if frames stall it must not leave the overlay opaque over the UI
+    } else stop();
   }
   // Not ready yet: the final logo stays, but at most holdMs (backend down: the shell's own NO LINK page must show).
   function hold() { waiting = true; document.body.dataset.wake = 'hold'; clearTimeout(holdT); holdT = setTimeout(() => finish(true), holdMs); }
@@ -90,7 +93,7 @@ export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS
     log('begin', { after_ms: Math.round(performance.now() - t0), vis: document.visibilityState, still: stillOnly() });
     if (!stillOnly()) {
       anims = timeline(el); Promise.all(anims.map(a => a.finished)).then(() => active && end(), () => {});
-      clearTimeout(endT); endT = setTimeout(() => { if (active && !waiting) { log('stalled', {}); end(); } }, DUR + GRACE_MS);      // frames stalled: the timer ends it
+      clearTimeout(endT); endT = setTimeout(() => { if (active && !waiting) { log('stalled', {}); end(); } }, DUR + GRACE_MS);      // replaces play()'s cap: end() finishes, or holds for at most holdMs, so the run stays bounded; frames stalled: the timer ends it
     } else still = setTimeout(end, STILL_MS);
   }
   // Touch / key / wheel while it runs: show the UI (the final logo until the shell is ready) and keep that input away from the UI.
