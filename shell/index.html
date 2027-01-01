@@ -10,6 +10,11 @@
 <style>html,body{background:#000;margin:0}</style>
 <link rel="icon" href="data:,">
 <script>
+// impl-wake-fix2: the wake overlay (#wake, opaque black, in this HTML) covers everything from the first paint; wake.js removes it. Where the animation is off
+// (mock mode without ?wake=1, ?wake=0) it never shows. Same rule as main.js.
+(function () { var q = new URLSearchParams(location.search), w = q.get('wake'), m = q.get('mock'); if (w ? w === '0' : (m && m !== '0')) document.documentElement.dataset.nowake = '1'; })();
+</script>
+<script>
 // Boot watchdog (classic script, runs before the module graph). If the app has not set window.__amberReady (first render done) within
 // 20 s, or a script/module fails to load, or an error escapes during startup: report it to the backend (POST /api/log, ends up in the
 // journal), then reload with backoff (1, 2, 4 ... 30 s; the attempt counter lives in sessionStorage and resets once the app is ready).
@@ -71,7 +76,7 @@
     </header>
     <main id="content"><div id="nolink" hidden></div><div id="view"></div><i id="wipe"></i></main>
   </div></div>
-  <div id="wake" hidden></div>
+  <div id="wake" class="pre"></div>
   <div id="scan"></div>
   <div id="bright"></div>
   <div id="dim"></div>

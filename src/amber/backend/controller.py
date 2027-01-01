@@ -943,6 +943,8 @@ class Controller:
 
     # ------------------------------------------------------------ idle / standby
     async def dispatch_idle(self, events: list[str]) -> None:
+        if events:
+            log.info("idle events %s (power=%s standby=%s)", events, self.idle.power, self.idle.standby)
         for e in events:
             if e in ("wake", "sleep", "dim", "undim"):
                 self.event(e)

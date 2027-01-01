@@ -24,7 +24,7 @@ body:not([data-power=on]) .mq.go,html[data-motion=reduced] .mq.go,html[data-moti
 
 /* impl-wake: wake animation overlay (shell/js/wake.js). Static state = the final logo; the movement is Web Animations. */
 #wake{position:absolute;inset:0;background:#000}
-#wake[hidden]{display:none}
+#wake[hidden],html[data-nowake] #wake{display:none}
 #wake svg{display:block;position:absolute;inset:0;filter:drop-shadow(0 0 3px rgba(255,176,0,.5))}
 #wake .wk-cab{transform:translateX(-320px)}
 #wake .wk-streak{opacity:0}

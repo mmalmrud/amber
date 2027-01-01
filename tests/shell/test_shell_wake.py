@@ -278,12 +278,56 @@ def test_boot_clock_starts_only_after_shell_ready_is_answered(browser, server):
     pg.wait_for_function("document.body.dataset.wake === ''", timeout=8000)
 
 
-def test_clock_waits_for_a_visible_document(browser, server):
-    hidden = "Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__vis || 'visible' }); window.__vis = 'hidden';"
-    pg, held = real_boot(browser, server, hold_ready=False, init=hidden)
-    pg.wait_for_function("window.__amberReady === true")
-    pg.wait_for_timeout(1200)
-    assert wake_clock(pg) is None                   # revealed but the page is hidden: no clock
-    pg.evaluate("window.__vis = 'visible'; document.dispatchEvent(new Event('visibilitychange'))")
-    pg.wait_for_function("document.getAnimations().some(a => a.effect.target.closest('#wake'))")
-    assert wake_clock(pg) < 1000
+def test_standby_wake_begins_even_if_the_page_is_hidden_and_rAF_stalls(browser, server):
+    """Regression (real kiosk, DPMS off): the visibility / rAF gates never fired after a standby wake, so nothing played. The Web
+    Animations clock is frame driven by itself, so the run must start after the settle whatever visibilityState / rAF say."""
+    pg = open_page(browser, server, "mock=1&wake=1&wakesettle=600")
+    pg.wait_for_function("document.body.dataset.wake === ''", timeout=8000)
+    pg.evaluate("""() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+                           window.requestAnimationFrame = () => 0; }""")
+    standby(pg, True)
+    pg.wait_for_timeout(150)
+    standby(pg, False)
+    pg.wait_for_function("document.body.dataset.wake === 'play'")
+    pg.wait_for_function("document.getAnimations().filter(a => a.effect.target.closest('#wake')).length === 6", timeout=3000)
+    assert wake_clock(pg) is not None and wake_clock(pg) < 1500
+
+
+def test_boot_covered_from_the_first_paint(browser, server):
+    """Regression: a reload with the window already visible showed the static tab bar / empty UI until main.js ran. #wake is opaque in the
+    HTML itself and covers everything while the module graph loads."""
+    pg = browser.new_context(viewport={"width": 960, "height": 544}).new_page()
+    gate = threading_event()
+    pg.route("**/js/main.js", lambda route: (gate.wait(5), route.continue_()))
+    pg.goto(f"{server}/index.html?wake=1", wait_until="commit")
+    pg.wait_for_selector("#tabs", state="attached")
+    covered = pg.evaluate("""() => { const w = document.getElementById('wake'), cs = getComputedStyle(w), r = w.getBoundingClientRect();
+      return [!w.hidden && cs.display !== 'none', cs.backgroundColor, r.width, r.height, document.elementFromPoint(60, 20) === w]; }""")
+    gate.set()
+    assert covered == [True, "rgb(0, 0, 0)", 960, 544, True], covered
+    pg.wait_for_function("document.body.dataset.wake === 'play'")
+
+
+def threading_event():
+    import threading
+    return threading.Event()
+
+
+def test_no_overlay_in_the_html_when_the_wake_is_off(browser, server):
+    for q in ("mock=1", "wake=0", "mock=1&wake=0"):
+        pg = browser.new_context(viewport={"width": 960, "height": 544}).new_page()
+        pg.goto(f"{server}/index.html?{q}", wait_until="domcontentloaded")
+        assert pg.evaluate("getComputedStyle(document.getElementById('wake')).display") == "none", q
+
+
+def test_the_kiosk_reports_what_it_saw_to_the_journal(browser, server):
+    import json as _json
+    seen = []
+    pg = browser.new_context(viewport={"width": 960, "height": 544}).new_page()
+    pg.route("**/api/log", lambda route: (seen.append(_json.loads(route.request.post_data)), route.fulfill(status=204)))
+    pg.route_web_socket("**/ws", lambda ws: None)
+    pg.goto(f"{server}/index.html?wake=1&wakereveal=200")
+    pg.wait_for_function("document.body.dataset.wake === 'play'")
+    pg.wait_for_timeout(600)
+    kinds = [(d["kind"], d["what"]) for d in seen]
+    assert ("wake", "play") in kinds and ("wake", "begin") in kinds, kinds

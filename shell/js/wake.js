@@ -5,7 +5,7 @@
 import { LOGO_LETTERS } from './dither.js';
 import { store } from './store.js';
 
-const DUR = 5000, STILL_MS = 1200, HOLD_MS = 10000, SETTLE_MS = 3500, REVEAL_MAX_MS = 21000, E = 'cubic-bezier(.16,.8,.24,1)';
+const DUR = 5000, STILL_MS = 1200, HOLD_MS = 10000, SETTLE_MS = 3500, REVEAL_MAX_MS = 21000, GRACE_MS = 1500, E = 'cubic-bezier(.16,.8,.24,1)';
 // Still logo only for the browser's prefers-reduced-motion or display.motion 'off': the user's decision (2026-12-31) is that display.motion
 // 'reduced' (which trims UI movement) still gets the full wake animation, a once-per-wake function.
 const reducedPref = matchMedia('(prefers-reduced-motion: reduce)');
@@ -49,14 +49,15 @@ function timeline(el) {
 }
 
 // opts: onSkip() (the skipping input counts as activity), enabled (false: never shown).
-export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS, revealMs = REVEAL_MAX_MS } = {}) {
+export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS, revealMs = REVEAL_MAX_MS, settleMs = SETTLE_MS, log = () => {} } = {}) {
   const el = $('wake');
-  let token = 0, active = false, started = false, begun = 0, anims = [], still = 0, holdT = 0, ready = false, waiting = false, swallow = false, prev = null;
+  let endT = 0, t0 = 0, active = false, started = false, begun = 0, anims = [], still = 0, holdT = 0, ready = false, waiting = false, swallow = false, prev = null;
+  if (el && !enabled) el.hidden = true;
   if (!el || !enabled) return { play() {}, ready() {}, revealed() {}, onState() {}, skip: () => false, settings() {}, active: () => false };
   el.innerHTML = svg();
 
   function finish(fade) {
-    active = waiting = started = false; token++; clearTimeout(still); clearTimeout(holdT); clearTimeout(begun);
+    active = waiting = started = false; clearTimeout(still); clearTimeout(holdT); clearTimeout(begun); clearTimeout(endT);
     document.body.dataset.wake = '';
     const stop = () => { if (!active) { el.hidden = true; anims.forEach(a => a.cancel()); anims = []; } };
     if (fade && !stillOnly()) { const f = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-out' }); f.onfinish = f.oncancel = stop; } else stop();
@@ -64,28 +65,33 @@ export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS
   // Not ready yet: the final logo stays, but at most holdMs (backend down: the shell's own NO LINK page must show).
   function hold() { waiting = true; document.body.dataset.wake = 'hold'; clearTimeout(holdT); holdT = setTimeout(() => finish(true), holdMs); }
   function end() { if (ready) finish(true); else hold(); }
-  // The run is timed from the moment the picture can really be seen: the shell window is opacity 0 until `shell.ready` came back (boot), the
-  // HDMI output may still be waking (standby), and a hidden page paints no frames. So play() only shows the black overlay (the logo's
-  // parts hidden) and begin() starts the clock after `delay` ms, once the document is visible and the overlay has painted (two frames).
+  // The run is timed from the moment the picture can really be seen: the shell window is opacity 0 until `shell.ready` came back (boot) and
+  // the HDMI output may still be waking (standby), so play() only shows the black overlay (the logo's parts hidden) and begin() starts the
+  // clock after `delay` ms (boot: when revealed()). No visibility / requestAnimationFrame gate: on the kiosk they never fired after a
+  // standby wake (DPMS off), the overlay stayed black and nothing played. The Web Animations clock is frame driven by itself (it starts at
+  // the first frame after begin() and does not run ahead of what is shown), and a timer caps the whole run whatever the frames do.
   function play({ wait = false, delay = 0 } = {}) {
     if (active) return;
     active = true; started = false; waiting = false; el.hidden = false; el.classList.add('pre'); document.body.dataset.wake = 'play';
     anims.forEach(a => a.cancel()); anims = [];
-    clearTimeout(begun);
-    begun = setTimeout(go, wait ? revealMs : delay);        // wait: begin() is called by revealed(); the timer is only the safety net
+    clearTimeout(begun); clearTimeout(endT);
+    t0 = performance.now();
+    begun = setTimeout(go, wait ? revealMs : delay);        // wait: go() is called by revealed(); the timer is only the safety net
+    endT = setTimeout(() => { if (active) { log('cap', { why: 'run did not finish in time' }); finish(false); } }, (wait ? revealMs : delay) + DUR + GRACE_MS + HOLD_MS);
+    log('play', { wait, delay, vis: document.visibilityState });
   }
   function go() {
     clearTimeout(begun);
     if (!active || started) return;
-    const me = ++token, ok = () => me === token && active && !started;
-    const paint = () => requestAnimationFrame(() => requestAnimationFrame(() => ok() && begin()));
-    const visible = () => { if (!ok()) return; if (document.visibilityState === 'visible') paint(); else document.addEventListener('visibilitychange', visible, { once: true }); };
-    visible();
+    begin();
   }
   function begin() {
     started = true; el.classList.remove('pre');
-    if (!stillOnly()) { anims = timeline(el); Promise.all(anims.map(a => a.finished)).then(() => active && end(), () => {}); }
-    else still = setTimeout(end, STILL_MS);
+    log('begin', { after_ms: Math.round(performance.now() - t0), vis: document.visibilityState, still: stillOnly() });
+    if (!stillOnly()) {
+      anims = timeline(el); Promise.all(anims.map(a => a.finished)).then(() => active && end(), () => {});
+      clearTimeout(endT); endT = setTimeout(() => { if (active && !waiting) { log('stalled', {}); end(); } }, DUR + GRACE_MS);      // frames stalled: the timer ends it
+    } else still = setTimeout(end, STILL_MS);
   }
   // Touch / key / wheel while it runs: show the UI (the final logo until the shell is ready) and keep that input away from the UI.
   function skip() {
@@ -112,7 +118,8 @@ export function createWake({ onSkip = () => {}, enabled = true, holdMs = HOLD_MS
     // Every state push: wake from standby plays it; a first state that is already standby / off cancels the boot run (the screen is dark).
     onState(s) {
       if (prev === null) { if (s.standby || s.display?.power === 'off') { ready = true; finish(false); } }
-      else if (playsOn(prev, s)) play({ delay: SETTLE_MS });
+      else if (playsOn(prev, s)) play({ delay: settleMs });
+      if (prev === null || prev.standby !== !!s.standby || prev.display.power !== s.display?.power) log('state', { standby: !!s.standby, power: s.display?.power, first: prev === null });
       prev = { standby: !!s.standby, display: { power: s.display?.power } };
     },
     // `shell.ready` was answered: the window is visible now. A boot run waiting for it starts its clock.
