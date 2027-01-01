@@ -164,6 +164,7 @@ async def test_boot_with_a_saved_null_source_and_no_standby_keeps_none(ctrl):
     await state_store.StateWriter().flush({**s, "standby": False, "source": None})
     c = Controller(MockCamilla(), MockMpd(), throttle_s=0.01, state_delay_s=0.01, version="t", spotify=ctrl.spotify, spotify_web=ctrl.spotify_web)
     assert not c.idle.standby and c.now["source"] is None
-    await state_store.StateWriter().flush({**s, "standby": False, "source": "bogus"})       # an invalid saved source still falls back to NAS
-    c = Controller(MockCamilla(), MockMpd(), throttle_s=0.01, state_delay_s=0.01, version="t", spotify=ctrl.spotify, spotify_web=ctrl.spotify_web)
-    assert c.now["source"] == "nas"
+    for saved in ("bluetooth", "nas", "spotify", "usb", "bogus"):          # a reboot starts with no source, whatever was saved
+        await state_store.StateWriter().flush({**s, "standby": False, "source": saved})
+        c = Controller(MockCamilla(), MockMpd(), throttle_s=0.01, state_delay_s=0.01, version="t", spotify=ctrl.spotify, spotify_web=ctrl.spotify_web)
+        assert c.now["source"] is None, saved
