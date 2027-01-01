@@ -45,6 +45,12 @@ class IdleMachine:
         self._last_activity = self._quiet_since = now
         return self._wake()
 
+    def restart_timers(self) -> None:
+        """Boot: the dim / off / standby clocks count from now, not from when the process built the machine (the startup steps before the
+        tick loop can take a minute on the Pi, which used to dim the panel the moment the UI appeared)."""
+        now = self.clock()
+        self._last_activity = self._quiet_since = now
+
     def set_playing(self, playing: bool) -> list[str]:
         if playing == self.playing:
             return []

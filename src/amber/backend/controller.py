@@ -197,6 +197,7 @@ class Controller:
         saved = state_store.load()
         self.volume = VolumeModel(lambda: self.cfg, speakers_db=None, headphones_db=saved["headphones_db"])
         self.idle = IdleMachine(self._idle_cfg(), clock)
+        self._shell_seen = False
         self.idle.standby = bool(saved["standby"])
         if self.idle.standby:
             self.idle.power = "off"
@@ -273,6 +274,7 @@ class Controller:
             except Exception:
                 log.exception("initial capture device scan failed")
         await self.apply_dsp(force=True)
+        self.idle.restart_timers()                      # UX2-42: the idle clocks start now, at boot
         self._tasks = [asyncio.create_task(self._camilla_loop()), asyncio.create_task(self._mpd_loop()),
                        asyncio.create_task(self._tick_loop())]
         if self.inputs is not None:
@@ -1906,6 +1908,10 @@ class Controller:
             return None
         if cmd == "shell.ready":                    # the page painted its first frame: the compositor may show the window (no blank first frame)
             await self._desktop("reveal_shell")
+            if not self._shell_seen:                # UX2-42: the panel is visible for the first time: fully on, the idle clocks start now (not in standby / off)
+                self._shell_seen = True
+                if not self.idle.standby and self.idle.power != "off":
+                    await self.activity()
             return None
         if cmd == "input.grab":
             if client is not None:
