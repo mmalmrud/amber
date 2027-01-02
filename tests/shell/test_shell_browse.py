@@ -204,6 +204,7 @@ def test_track_and_collection_sheets_share_order_and_the_encoder_reaches_it(page
     page.keyboard.press("ArrowDown")                                       # reach ONLY THIS TRACK, then PLAY NEXT, then ADD TO QUEUE
     page.keyboard.press("ArrowDown")
     page.keyboard.press("ArrowDown")
+    page.wait_for_timeout(300)                                             # (two pushes closer than 250 ms are a double push = BACK)
     page.keyboard.press("Enter")
     page.wait_for_selector(".sbtn.done")
     assert plays(page)[-1]["action"] == "queue" and page.locator(".sbtn.done").inner_text() == "IN QUEUE (1)"
@@ -265,6 +266,14 @@ def focused(pg, selector):
     pg.wait_for_function("s => document.querySelector(s + '.focus') !== null", arg=selector)
 
 
+def long_back(page):
+    """UX2-16: in a long list the first hold is the letter jump and the second goes back; in a short one the first goes back."""
+    page.evaluate("window.amberMock.event('encoder_long', {})")
+    page.wait_for_timeout(150)
+    if page.locator(".letterjump:visible").count():
+        page.evaluate("window.amberMock.event('encoder_long', {})")
+
+
 def test_encoder_rotates_highlight_pushes_and_long_press_goes_back(page):
     """Deterministic: every step waits for the state it needs (grabbed encoder, loaded page, visible cursor), never for time.
     The old version raced a requestAnimationFrame in the browse screen that reset the cursor after the first key presses."""
@@ -292,14 +301,15 @@ def test_encoder_rotates_highlight_pushes_and_long_press_goes_back(page):
     page.keyboard.press("ArrowDown")                                       # ... SHUFFLE ...
     page.keyboard.press("ArrowDown")                                       # ... first track
     focused(page, ".brow.br-t")
+    page.wait_for_timeout(300)                                             # (two pushes closer than 250 ms are a double push = BACK)
     page.keyboard.press("Enter")                                           # push on a track opens the sheet
     page.wait_for_selector(".sheet")
     focused(page, ".sheet .sbtn")
     page.evaluate("window.amberMock.event('encoder_long', {})")           # long-press closes the sheet first ...
     page.wait_for_selector(".sheet", state="detached")
-    page.evaluate("window.amberMock.event('encoder_long', {})")           # ... then goes back one level
+    long_back(page)                                                        # ... then goes back one level
     page.wait_for_function("document.querySelector('.crumb')?.textContent === 'SRC > SPOTIFY' && !document.querySelector('.bdetail')")
-    page.evaluate("window.amberMock.event('encoder_long', {})")           # at the root: home
+    long_back(page)                                                        # at the root: home
     page.wait_for_selector(".now .title")
     assert page.errors == []
 

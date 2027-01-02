@@ -4,7 +4,9 @@
 // screens keep (focus.index() / setIndex) stay theirs.
 import { clamp } from './dom.js';
 
-export const NAV_MS = 4000;
+export const NAV_MS = 8000;                  // UX2-16: long enough to read a long list between turns
+export const LETTER_MIN = 12;                // letter jump only in lists of at least this many rows
+let letter = false, letterEl = null;
 let items = [], idx = 0, held = null, editing = false, visible = false, onTabs = false, tabs = null, nav = false, navT = 0;
 let sticky = () => false;
 const modeSubs = new Set();
@@ -27,6 +29,7 @@ function paint() {
     it.el.classList.toggle('editing', on && editing);
   });
   if (tabs && onTabs && visible) { const el = tabs.el; if (el) { el.classList.add('focus'); el.classList.toggle('editing', editing); } }
+  letterPaint();
   const el = onTabs ? null : items[idx]?.el;
   if (visible && el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
 }
@@ -35,8 +38,16 @@ function arm() {
   if (!nav) return;
   navT = setTimeout(() => { if (sticky()) arm(); else focus.exitNav(); }, NAV_MS);
 }
+// impl-enc2: letter jump (held push in a long list). The turn jumps between first letters of the row names; the letter shows in a box.
+const letterOf = it => { const c = (it?.el?.querySelector?.('.nm')?.textContent || it?.el?.textContent || '').trim().charAt(0).toUpperCase(); return /[A-ZÅÄÖ]/.test(c) ? c : c ? '#' : ''; };
+function letterPaint() {
+  if (!letter) { if (letterEl) letterEl.hidden = true; return; }
+  if (!letterEl) { letterEl = document.createElement('div'); letterEl.className = 'letterjump'; (document.getElementById('content') || document.body).appendChild(letterEl); }   // inside #screen: under #wake, #scan and #dim
+  letterEl.textContent = letterOf(items[idx]) || '?'; letterEl.hidden = false;
+}
 function setNav(on) {
   if (on === nav) return;
+  if (!on) { letter = false; letterPaint(); }
   nav = on; clearTimeout(navT);
   if (on) arm();
   for (const f of modeSubs) f(on ? 'nav' : 'vol');
@@ -61,9 +72,26 @@ export const focus = {
   exitNav() { editing = false; visible = false; setNav(false); paint(); },
   hide() { if (visible || nav) this.exitNav(); },
   // A new screen: the cursor goes back to its first item. NAV carries over (cursor visible), as does a tabs edit in progress (turn cycles the tabs).
-  reset() { if (onTabs && nav) { idx = 0; return; } idx = 0; editing = false; onTabs = false; visible = nav; },
+  reset() { letter = false; letterPaint(); if (onTabs && nav) { idx = 0; return; } idx = 0; editing = false; onTabs = false; visible = nav; },
   cancelEdit() { editing = false; paint(); },
   count() { return items.length; },
+  editing() { return editing; },
+  canLetter() { return this.accelOk() && items.length >= LETTER_MIN && new Set(items.map(letterOf)).size > 1; },
+  letter() { return letter; },
+  startLetter() { if (letter || !this.canLetter()) return false; letter = true; arm(); paint(); return true; },
+  endLetter() { letter = false; arm(); paint(); },
+  // One group of equal first letters per step: forward = start of the next group, back = start of this group, or of the previous one if already there.
+  letterStep(s) {
+    if (!letter) return;
+    arm();
+    let i = idx; const L = letterOf(items[i]);
+    if (s > 0) { while (i < items.length - 1 && letterOf(items[i]) === L) i++; }
+    else {
+      while (i > 0 && letterOf(items[i - 1]) === L) i--;
+      if (i === idx && i > 0) { i--; const M = letterOf(items[i]); while (i > 0 && letterOf(items[i - 1]) === M) i--; }
+    }
+    idx = i; paint();
+  },
   accelOk() { return nav && visible && !editing && !onTabs; },    // a turn may move several rows (UX2-16)
   delta(d, n = 1) {
     if (!nav) return;

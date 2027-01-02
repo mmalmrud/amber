@@ -186,16 +186,16 @@ def test_turn_is_volume_on_every_screen_and_push_enters_nav(page):
     assert page.evaluate("[...document.querySelectorAll('#view button, #view .row')].indexOf(document.querySelector('#view .focus'))") > 0
 
 
-def test_nav_ends_after_four_seconds_idle(page):
+def test_nav_ends_after_eight_seconds_idle(page):
     tab(page, "src")
     knob(page, "encoder_push")
     assert page.inner_text("#st-mode") == "NAV"
-    page.wait_for_timeout(3000)
+    page.wait_for_timeout(5000)
     assert page.inner_text("#st-mode") == "NAV"
-    knob(page, "encoder", delta=1)                                # a turn restarts the 4 s
-    page.wait_for_timeout(3000)
+    knob(page, "encoder", delta=1)                                # a turn restarts the 8 s
+    page.wait_for_timeout(5000)
     assert page.inner_text("#st-mode") == "NAV"
-    page.wait_for_timeout(1500)
+    page.wait_for_timeout(3500)
     assert page.inner_text("#st-mode") == "VOL" and page.locator(".focus").count() == 0
     before = vol_db(page)
     knob(page, "encoder", delta=1)
@@ -226,6 +226,7 @@ def test_tabs_are_reachable_with_the_knob(page):
     knob(page, "encoder_push")                                    # NAV, cursor on the first item
     knob(page, "encoder", delta=-1)                               # up from the first item: the tabs
     assert page.locator(".tab.focus").get_attribute("data-tab") == "src"
+    page.wait_for_timeout(300)                                    # (two pushes closer than 250 ms are a double push = BACK)
     knob(page, "encoder_push")                                    # edit: the turn cycles the tabs
     knob(page, "encoder", delta=1)
     page.wait_for_timeout(400)
@@ -254,14 +255,14 @@ def test_sheet_keeps_nav_without_a_timeout(page):
     page.evaluate("document.querySelector('[data-key=\"display.language\"]').scrollIntoView()")
     page.evaluate("window.amberMock.event('encoder_push', {})")
     assert page.inner_text("#st-mode") == "NAV"
-    # a confirm page (POWER DOWN) is sticky: still NAV after more than 4 s
+    # a confirm page (POWER DOWN) is sticky: still NAV after more than 8 s
     tab(page, "sys")
     page.locator(".sysmenu .row").nth(6).click()
     page.click("[data-act=poweroff]")
     page.wait_for_selector(".confirm")
     knob(page, "encoder_push")
     knob(page, "encoder", delta=1)
-    page.wait_for_timeout(4600)
+    page.wait_for_timeout(8600)
     assert page.inner_text("#st-mode") == "NAV" and page.locator(".confirm .focus").count() == 1
 
 
@@ -271,7 +272,7 @@ def test_room_correction_wizard_is_usable_with_the_knob(page):
     page.wait_for_timeout(400)
     knob(page, "encoder_push")
     assert page.inner_text("#st-mode") == "NAV"
-    page.wait_for_timeout(4600)                                   # the wizard is sticky: no fall back to VOL mid-run
+    page.wait_for_timeout(8600)                                   # the wizard is sticky: no fall back to VOL mid-run
     assert page.inner_text("#st-mode") == "NAV" and page.locator("#view .focus").count() == 1
 
 
