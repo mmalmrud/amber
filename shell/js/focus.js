@@ -76,7 +76,8 @@ export const focus = {
   cancelEdit() { editing = false; paint(); },
   count() { return items.length; },
   editing() { return editing; },
-  canLetter() { return this.accelOk() && items.length >= LETTER_MIN && new Set(items.map(letterOf)).size > 1; },
+  // browse rows only (.brow: the albums / tracks / folders lists): the queue is in play order and the SYS / SRC menus are short, there a long-press stays BACK
+  canLetter() { const rows = items.filter(it => it.el?.classList?.contains('brow')); return this.accelOk() && rows.length >= LETTER_MIN && new Set(rows.map(letterOf)).size > 1; },
   letter() { return letter; },
   startLetter() { if (letter || !this.canLetter()) return false; letter = true; arm(); paint(); return true; },
   endLetter() { letter = false; arm(); paint(); },

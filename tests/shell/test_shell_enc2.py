@@ -93,6 +93,12 @@ def test_double_push_goes_back_one_level(page):
     ev(page, "encoder_long")                                           # close the sheet
     page.wait_for_selector(".sheet", state="detached")
     assert page.locator(".bdetail").count() == 1
+    for _ in range(6):                                                 # up onto PLAY (a button: a push does not open a sheet)
+        page.keyboard.press("ArrowLeft")
+        page.wait_for_timeout(30)
+        if page.locator(".bdetail .brow.focus").count() == 0 and page.locator(".focus").count():
+            break
+    page.wait_for_timeout(300)
     page.evaluate("window.amberMock.event('encoder_push', {}); setTimeout(() => window.amberMock.event('encoder_push', {}), 120)")
     page.wait_for_timeout(500)
     assert page.locator(".bdetail").count() == 0
