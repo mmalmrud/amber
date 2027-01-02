@@ -2,7 +2,7 @@
 /* type scale: five sizes only (px at 960x544). s = small print, m = body, l = headings and buttons, xl = titles, hero = the NOW title and the + tile glyph */
 :root{--inset:24px;--hb-s:124px;--hb-l:200px;--tab-w:132px;--fs-s:22px;--fs-m:26px;--fs-l:32px;--fs-xl:44px;--fs-hero:72px;--a:#FFB000;--d:#B87800;--b:#805500;--hair:#3D2900;--glow-a:.45;--scan-a:.15;--mask:0;--dimmask:0}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:#000;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:default}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:none}
 img,canvas{-webkit-user-drag:none;user-drag:none;-webkit-touch-callout:none}
 #stage{position:absolute;left:0;top:0;width:960px;height:544px;transform-origin:0 0}
 #app{position:relative;width:960px;height:544px;overflow:hidden;background:#000;color:var(--a);
@@ -132,3 +132,6 @@ body[data-power=dim]{--a:#FF8200;--d:#B83800;--b:#802000;--hair:#3D0F00}
 html[data-contrast=high] body[data-power=dim]{--b:#B83000;--hair:#802000;--d:#E04000}
 /* impl-dimhue2 (UX2-36 round 2, user photo of the panel 2027-01-01): this HDMI panel loses red at low levels, so the dark shades (borders --b / --hair, the volume meter fill,
    chips) still read green at 24 deg. The dark tokens sit at 12-18 deg with little G; the bright --a stays at 31 deg. */
+
+/* impl-cursor (UX2-43): the kiosk never shows a mouse pointer; index.html's head has the same rule so it holds from the first paint */
+*{cursor:none!important}

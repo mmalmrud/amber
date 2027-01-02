@@ -30,6 +30,35 @@ GLOBAL_USER_UNITS = ["mpd.service", "pipewire.socket", "pipewire-pulse.socket",
                      "wireplumber.service"]
 
 
+# The kiosk never shows a mouse pointer (UX2-43). sway draws its seat cursor from the moment it starts until `hide_cursor` first fires, and
+# Chromium draws its own before the page's CSS (cursor:none) has loaded, so both use this fully transparent 1x1 Xcursor theme
+# (sway config: `seat * xcursor_theme amber-blank`; chromium.sh: XCURSOR_THEME). xcursor files are binary, so the installer generates them.
+BLANK_THEME = ".icons/amber-blank"
+BLANK_NAMES = ["left_ptr", "default", "arrow", "top_left_arrow", "pointer", "hand", "hand1", "hand2", "text", "xterm", "ibeam", "watch", "wait",
+               "progress", "crosshair", "cross", "grab", "grabbing", "move", "fleur", "not-allowed", "help", "question_arrow", "left_ptr_watch",
+               "sb_h_double_arrow", "sb_v_double_arrow", "col-resize", "row-resize", "context-menu", "all-scroll"]
+
+
+def blank_cursor() -> bytes:
+    """A one-image Xcursor file: 1x1 pixel, fully transparent (ARGB 0)."""
+    import struct
+    image = struct.pack("<9I", 36, 0xFFFD0002, 24, 1, 1, 1, 0, 0, 0) + struct.pack("<I", 0)    # header, type, nominal size, version, w, h, xhot, yhot, delay; pixel
+    return b"Xcur" + struct.pack("<3I", 16, 0x10000, 1) + struct.pack("<3I", 0xFFFD0002, 24, 28) + image
+
+
+def blank_cursor_theme(ctx: Context) -> list[str]:
+    changes = []
+    data = blank_cursor()
+    if ctx.write_file(ctx.home / BLANK_THEME / "index.theme", "[Icon Theme]\nName=amber-blank\nComment=Invisible pointer (Amber kiosk)\n", mode=0o644, root=False):
+        changes.append(f"~/{BLANK_THEME}/index.theme")
+    for name in BLANK_NAMES:
+        if ctx.write_file(ctx.home / BLANK_THEME / "cursors" / name, data, mode=0o644, root=False):
+            changes.append(f"~/{BLANK_THEME}/cursors/{name}")
+    if changes and not ctx.check:
+        ctx.reboot_needed = True                      # sway and Chromium read the theme at start
+    return changes
+
+
 def replace_block(text: str, body: str) -> str:
     """Replace the amber block in text (or append it), leaving everything else alone."""
     block = f"{BEGIN}\n{body.rstrip()}\n{END}\n"
@@ -155,6 +184,7 @@ def run(ctx: Context) -> list[str]:
             if not ctx.check:
                 action_for(rel, ctx)
 
+    changes += blank_cursor_theme(ctx)
     changes += multi_asound(ctx, eff)
     changes += aloop.pending(ctx)
 

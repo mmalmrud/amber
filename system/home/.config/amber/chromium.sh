@@ -14,6 +14,8 @@ CHROMIUM=$(command -v chromium || command -v chromium-browser)
 #                                       no touch long-press menu or drag; no translate offer on the Swedish UI; Chromium does not take the media keys (no policy exists,
 #                                       only this feature), so a knob or remote sending them reaches Amber
 # Prompts and autofill are switched off by the managed policy /etc/chromium/policies/managed/amber.json (see docs/ARCHITECTURE.md).
+# No mouse pointer, not even before the page CSS (cursor:none) loads: the invisible theme from system_files.blank_cursor_theme (UX2-43).
+export XCURSOR_THEME=amber-blank XCURSOR_SIZE=24
 exec "$CHROMIUM" --ozone-platform=wayland \
     --enable-wayland-ime --wayland-text-input-version=3 \
     --user-data-dir={{AMBER_ROOT}}/data/chromium-profile \
