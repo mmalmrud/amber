@@ -181,3 +181,17 @@ def test_string_values_and_pattern_rules(env):
     assert settings._check_value("k", spec, "abc") is None
     assert settings._check_value("k", spec, "abc1")
     assert settings._check_value("k", {"type": "string", "values": ["x"]}, "y")
+
+
+def test_encoder_nav_defaults_on_and_persists(env):
+    """UX2-44: display.encoder_nav is a live UI bool, on by default, and an off value survives a reload from settings.json."""
+    spec = settings.load_schema()["keys"]["display.encoder_nav"]
+    assert spec["type"] == "bool" and spec["ui"] is True and spec["apply"] == "live" and spec["label"]
+    assert settings.get("display.encoder_nav") is True
+    assert settings.set_value("display.encoder_nav", False) == "live"
+    assert json.loads(paths.SETTINGS.read_text())["values"] == {"display": {"encoder_nav": False}}
+    assert settings.get("display.encoder_nav") is False and settings.effective()["display"]["encoder_nav"] is False
+    with pytest.raises(settings.SettingsError):
+        settings.set_value("display.encoder_nav", "maybe")
+    settings.set_value("display.encoder_nav", True)
+    assert settings.load_user() == {}

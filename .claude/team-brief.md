@@ -302,3 +302,4 @@ User request 2027-01-02: a setting that turns encoder navigation on or off.
 - EN and SV strings. Before and after screenshots in EN and SV go in .claude/screens/encnav/.
 - Tests: shell tests for both modes; backend tests for persisting the setting.
 - Owns: shell/js/input.js, shell/js/focus.js, the settings screen file, the backend setting and its tests. It doesn't touch wake.js or idle.py beyond reading power state.
+- Decided 2027-01-02 (lead): with nav off, sheets, confirm pages and dialogs are touch-only; the knob only does volume, play/pause and standby. The backend skips `app_home` for a grabbed long push then.

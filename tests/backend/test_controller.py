@@ -461,3 +461,23 @@ async def test_stop_is_bounded_when_a_step_hangs(ctrl):
     t0 = time.monotonic()
     await ctrl.stop()
     assert time.monotonic() - t0 < 2 and closed == ["spotify"]
+
+
+async def test_display_standby_command(ctrl):
+    """UX2-44: the knob's long push with encoder navigation off enters soft standby at once."""
+    await ctrl.handle_cmd(None, "display.standby", {})
+    snap = ctrl.snapshot()
+    assert snap["standby"] and snap["display"]["power"] == "off"
+    await ctrl.handle_cmd(None, "display.wake", {})                 # any input leaves it again
+    assert not ctrl.snapshot()["standby"]
+
+
+async def test_long_push_with_encoder_nav_off_is_only_the_event(ctrl):
+    """UX2-44: a grabbed long push with display.encoder_nav off reaches the shell (it sends display.standby) and does not also go home."""
+    ctrl.client.grab = True
+    ctrl.cfg["display"]["encoder_nav"] = False
+    await ctrl.on_input("long", None)
+    assert await events(ctrl, "encoder_long") and not await events(ctrl, "home")
+    ctrl.cfg["display"]["encoder_nav"] = True                       # on: as before, the long push also goes home
+    await ctrl.on_input("long", None)
+    assert await events(ctrl, "home")

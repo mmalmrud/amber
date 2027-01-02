@@ -225,6 +225,7 @@ All `bt.*` commands answer the error `BLUETOOTH NOT AVAILABLE` when the service 
 | `dsp.preset_delete` | `{name}` | delete a saved preset (result `{name}`); the current preset becomes `custom` if it was that one |
 | `dsp.clip_reset` | | zero the clip counter (ours and CamillaDSP's) |
 | `display.wake` / `display.sleep` | | |
+| `display.standby` | | enter soft standby now (the shell sends it for a long push when `display.encoder_nav` is off) |
 | `sleep.set` | `{minutes}` | sleep timer: 0 cancels, 1..480 starts it (the panel offers 15, 30, 60, 90); counts as activity; result `{minutes}` |
 | `shell.ready` | | the page painted its first frame: `Desktop.reveal_shell` makes the shell window visible (sway `opacity 1`); see "Boot" |
 | `input.grab` | `{on}` | when on, encoder rotate/push go to the page as events instead of volume/play-pause |
@@ -449,6 +450,7 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
   wizards stay fully usable with the knob. A top-bar chip shows `NAV` (filled) while navigating and `VOL` for 1.5 s when it ends. The keyboard fallback keeps
   Up/Down as cursor keys (the first press enters NAV) and Left/Right as encoder turns; without focus items Up/Down are volume.
   **Long lists (UX2-16).** In NAV on a browse list of 12+ rows (`.brow`; not the queue or menus) a long-press (held push) starts the **letter jump** instead of going back: the turn jumps between first letters (a box at the right shows the letter, `.letterjump`), a push settles on the row, a second long-press leaves it and goes back as usual. **Double push** (two pushes within 250 ms, only in NAV or on a screen with list items, never where a push is play/pause, not while editing) = BACK one level.
+- **Encoder navigation setting (UX2-44).** `display.encoder_nav` (SYS > DISPLAY & IDLE, bool, live, default on). Off makes the knob a plain remote: turn = volume (same turn-speed acceleration and shell cap), push = play/pause, long push = `display.standby` (enter soft standby; from standby any input wakes it). No NAV, no cursor (`focus.setAllowed`), no letter jump, no double push. Input that only woke the panel (power not `on`, or a `wake` event in the last 600 ms) does nothing else. Turning it off from the touch panel ends a running NAV at once. With it off, sheets, confirm pages and dialogs (POWER DOWN, passkey) are touch-only: the knob only does volume, play/pause and standby (decided 2027-01-02). The backend also skips `app_home` for a grabbed long push then. Tests: `tests/shell/test_shell_encnav.py`.
 - **Tabs in the ring (F05).** The ring is `[tabs item, ...items]`; the tabs item lives in `focus.js` outside `items`, so screens' `focus.index()` / `setIndex()`
   are unchanged. Turn up from the first item to reach it; its `.tab.active` gets the cursor, push enters edit and the turn cycles the four tabs (the NAV state
   and the tabs edit survive the screen change, `focus.reset()`). NOW registers its own items (QUEUE, transport ...) for NAV.

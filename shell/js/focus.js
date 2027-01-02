@@ -8,7 +8,7 @@ export const NAV_MS = 8000;                  // UX2-16: long enough to read a lo
 export const LETTER_MIN = 12;                // letter jump only in lists of at least this many rows
 let letter = false, letterEl = null;
 let items = [], idx = 0, held = null, editing = false, visible = false, onTabs = false, tabs = null, nav = false, navT = 0;
-let sticky = () => false;
+let sticky = () => false, allowed = () => true;      // UX2-44: allowed() false (display.encoder_nav off) = no NAV, no cursor at all
 const modeSubs = new Set();
 
 // impl-states: an item under the NO LINK banner is dimmed and inert (css pointer-events:none); the ring steps over it and a push on it does nothing.
@@ -39,6 +39,7 @@ function arm() {
   navT = setTimeout(() => { if (sticky()) arm(); else focus.exitNav(); }, NAV_MS);
 }
 // impl-enc2: letter jump (held push in a long list). The turn jumps between first letters of the row names; the letter shows in a box.
+const isRow = it => !!it?.el?.classList?.contains('brow');
 const letterOf = it => { const c = (it?.el?.querySelector?.('.nm')?.textContent || it?.el?.textContent || '').trim().charAt(0).toUpperCase(); return /[A-ZÅÄÖ]/.test(c) ? c : c ? '#' : ''; };
 function letterPaint() {
   if (!letter) { if (letterEl) letterEl.hidden = true; return; }
@@ -46,6 +47,7 @@ function letterPaint() {
   letterEl.textContent = letterOf(items[idx]) || '?'; letterEl.hidden = false;
 }
 function setNav(on) {
+  if (on && !allowed()) return;
   if (on === nav) return;
   if (!on) { letter = false; letterPaint(); }
   nav = on; clearTimeout(navT);
@@ -67,8 +69,9 @@ export const focus = {
   onMode(fn) { modeSubs.add(fn); },
   nav() { return nav; },
   // Reveal the cursor and switch to NAV (also what a sheet does when it takes the ring: sheets are sticky, see main.js).
-  show() { onTabs = false; visible = true; setNav(true); paint(); },
-  enterNav() { visible = true; setNav(true); arm(); paint(); },
+  setAllowed(fn) { allowed = fn; },
+  show() { if (!allowed()) return; onTabs = false; visible = true; setNav(true); paint(); },
+  enterNav() { if (!allowed()) return; visible = true; setNav(true); arm(); paint(); },
   exitNav() { editing = false; visible = false; setNav(false); paint(); },
   hide() { if (visible || nav) this.exitNav(); },
   // A new screen: the cursor goes back to its first item. NAV carries over (cursor visible), as does a tabs edit in progress (turn cycles the tabs).
@@ -77,7 +80,7 @@ export const focus = {
   count() { return items.length; },
   editing() { return editing; },
   // browse rows only (.brow: the albums / tracks / folders lists): the queue is in play order and the SYS / SRC menus are short, there a long-press stays BACK
-  canLetter() { const rows = items.filter(it => it.el?.classList?.contains('brow')); return this.accelOk() && rows.length >= LETTER_MIN && new Set(rows.map(letterOf)).size > 1; },
+  canLetter() { const rows = items.filter(isRow); return this.accelOk() && rows.length >= LETTER_MIN && new Set(rows.map(letterOf)).size > 1; },
   letter() { return letter; },
   startLetter() { if (letter || !this.canLetter()) return false; letter = true; arm(); paint(); return true; },
   endLetter() { letter = false; arm(); paint(); },
@@ -85,13 +88,14 @@ export const focus = {
   letterStep(s) {
     if (!letter) return;
     arm();
-    let i = idx; const L = letterOf(items[i]);
-    if (s > 0) { while (i < items.length - 1 && letterOf(items[i]) === L) i++; }
-    else {
-      while (i > 0 && letterOf(items[i - 1]) === L) i--;
-      if (i === idx && i > 0) { i--; const M = letterOf(items[i]); while (i > 0 && letterOf(items[i - 1]) === M) i--; }
-    }
-    idx = i; paint();
+    const R = items.map((it, k) => k).filter(k => isRow(items[k]));            // only browse rows take part (not PLAY / SHUFFLE and the like)
+    if (!R.length) return;
+    let p = R.findIndex(k => k >= idx); if (p < 0) p = R.length - 1;
+    const L = letterOf(items[R[p]]), start = q => { while (q > 0 && letterOf(items[R[q - 1]]) === letterOf(items[R[q]])) q--; return q; };
+    let q = p;
+    if (s > 0) { while (q < R.length - 1 && letterOf(items[R[q]]) === L) q++; }
+    else { q = start(p); if (R[q] === idx && q > 0) q = start(q - 1); }
+    idx = R[q]; paint();
   },
   accelOk() { return nav && visible && !editing && !onTabs; },    // a turn may move several rows (UX2-16)
   delta(d, n = 1) {

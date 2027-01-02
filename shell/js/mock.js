@@ -34,6 +34,7 @@ const SCHEMA = {
   'display.glow': E(['off', 'low', 'medium', 'high'], 'Glow'), 'display.scanlines': E(['off', 'low', 'medium', 'high'], 'Scanlines'),
   'display.high_contrast': { type: 'bool', label: 'High contrast', note: 'Glow and scanlines off, brighter borders', ui: true, apply: 'live' },
   'display.motion': E(['full', 'reduced', 'off'], 'Motion'),
+  'display.encoder_nav': { type: 'bool', label: 'Encoder navigation', note: 'Off: turn is volume, push is play/pause, hold is standby', ui: true, apply: 'live' },
   'display.cover_style': E(['dither', 'duotone', 'color'], 'Cover art', { value_labels: { dither: 'AMBER DITHER', duotone: 'AMBER DUOTONE', color: 'FULL COLOUR' } }),
   'display.dim_after_min': E([0, 1, 2, 5, 10, 15], 'Dim after', { unit: 'min' }), 'display.dim_level': E([10, 20, 35, 50, 70], 'Dim level', { unit: '%' }),
   'display.blank_mode': E(['dim', 'off'], 'Blank screen'),
@@ -96,7 +97,7 @@ const VALUES = {
   vu: { reference_db: -18, tap: 'post' },
   audio: { sample_rate: 48000, resampler: 'balanced', dither: 'tpdf', output_bits: 24, limiter_enabled: true, limiter_db: -1, max_volume_db: -6, startup_volume_db: -40, volume_step_db: 1 },
   headphones: { volume_cap_db: -20, start_db: -45 },
-  display: { language: 'en', brightness: 100, glow: 'medium', scanlines: 'low', high_contrast: false, motion: 'full', cover_style: 'dither', dim_after_min: 2, dim_level: 35, off_after_min: 10, blank_mode: 'off', standby_after_min: 30 },
+  display: { language: 'en', brightness: 100, glow: 'medium', scanlines: 'low', high_contrast: false, motion: 'full', cover_style: 'dither', encoder_nav: true, dim_after_min: 2, dim_level: 35, off_after_min: 10, blank_mode: 'off', standby_after_min: 30 },
   hardware: { dac_present: false },
   bluetooth: { enabled: true, device_name: 'Amber', pair_window_s: 120, auto_source: true, absolute_volume: true },
   youtube: { default_mode: 'video', max_height: 720 },
@@ -747,6 +748,7 @@ export function createMock(store) {
     'dsp.clip_reset': () => { dev.dspCalls.push({ cmd: 'clip_reset' }); st.dsp.clip = { count: 0, last_at: null }; st.dsp.clipped = false; push(); },
     'display.wake': () => { dev.wakes++; if (st.display.power !== 'on') { st.display.power = 'on'; push(); } },
     'display.sleep': () => { st.display.power = 'off'; push(); },
+    'display.standby': () => { st.standby = true; st.display.power = 'off'; push(); },
     // sleep timer: remaining_s is as of the push (the shell counts down from there); window.amberMock.expireSleep() lets it run out
     'sleep.set': a => {
       const m = Number(a.minutes); if (!(m >= 0 && m <= 480)) throw new Error('minutes must be 0..480');

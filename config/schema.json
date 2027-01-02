@@ -369,6 +369,13 @@
       },
       "label": "Cover art"
     },
+    "display.encoder_nav": {
+      "type": "bool",
+      "ui": true,
+      "apply": "live",
+      "label": "Encoder navigation",
+      "note": "Off: turn is volume, push is play/pause, hold is standby"
+    },
     "display.dim_after_min": {
       "type": "enum",
       "ui": true,

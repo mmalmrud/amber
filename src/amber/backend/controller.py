@@ -1192,6 +1192,8 @@ class Controller:
         elif name == "long":
             if grabbed:
                 self.event("encoder_long")
+                if not self.cfg["display"].get("encoder_nav", True):      # UX2-44: a plain remote: the shell turns the long push into standby, nothing else
+                    return
             await self.app_home()
 
     # ------------------------------------------------------------ commands
@@ -1905,6 +1907,9 @@ class Controller:
             return None
         if cmd == "display.sleep":
             await self.dispatch_idle(self.idle.sleep())
+            return None
+        if cmd == "display.standby":                # UX2-44: the knob's long push with encoder navigation off (awake: enter soft standby; asleep the input itself already woke it)
+            await self.dispatch_idle(self.idle.enter_standby())
             return None
         if cmd == "shell.ready":                    # the page painted its first frame: the compositor may show the window (no blank first frame)
             await self._desktop("reveal_shell")

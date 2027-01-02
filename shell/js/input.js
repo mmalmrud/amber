@@ -37,6 +37,11 @@ export function setupInput(ctx) {
   // Knob model (docs/ARCHITECTURE.md "Encoder"): VOL = turn is volume, push is play/pause on NOW and enters NAV on any other screen with a list;
   // NAV (focus.nav()) = turn moves the cursor, push activates. On NOW itself a long-press (home would be a no-op there) enters NAV.
   const onNow = () => ctx.route.tab === 'now' && !ctx.route.sub;
+  // UX2-44: display.encoder_nav off = the knob is a plain remote: turn = volume, push = play/pause, long push = standby; no NAV, cursor, letter jump or double push.
+  const navOn = () => store.get('display.encoder_nav') !== false;
+  focus.setAllowed(navOn);
+  let wokeAt = -1e9;                                                  // input that only woke the panel (dim / off / standby) does nothing else
+  const sleeping = () => power() !== 'on' || performance.now() - wokeAt < 600;
   const volume = d => ctx.cmd('volume.step', { steps: Math.sign(d) * Math.abs(Math.round(d)) }).catch(e => ctx.fail?.(e));
   const gap = makeTracker();
   const stepDb = () => Number(store.get('audio.volume_step_db')) || 1;
@@ -45,6 +50,7 @@ export function setupInput(ctx) {
     if (!Math.round(d)) return;
     lastPush = -1e9;
     const dt = fast ? gap(d) : 0;
+    if (!navOn()) { if (focus.nav()) focus.hide(); volume(fast ? Math.sign(d) * volumeSteps(d, dt, stepDb()) : d); return; }
     if (focus.letter()) focus.letterStep(Math.sign(d));
     else if (focus.nav()) focus.delta(Math.sign(d), fast && focus.accelOk() ? listSteps(d, dt, focus.count()) : Math.abs(Math.round(d)));
     else volume(fast ? Math.sign(d) * volumeSteps(d, dt, stepDb()) : d);
@@ -53,6 +59,7 @@ export function setupInput(ctx) {
   const DOUBLE_MS = 250;
   let lastPush = -1e9;                                       // a turn or a hold between two pushes makes them two single pushes
   const onPush = () => {
+    if (!navOn()) { if (focus.nav()) focus.hide(); if (!sleeping()) ctx.cmd('transport.toggle').catch(e => ctx.fail?.(e)); return; }
     const now = performance.now(), dbl = now - lastPush < DOUBLE_MS && (focus.nav() || (focus.has() && !onNow())) && !focus.editing() && !focus.letter();   // off where a single push is transport
     lastPush = dbl ? -1e9 : now;
     if (dbl) { ctx.back(); return; }
@@ -63,6 +70,7 @@ export function setupInput(ctx) {
   };
   const onLong = () => {
     lastPush = -1e9;
+    if (!navOn()) { if (focus.nav()) focus.hide(); if (!sleeping()) ctx.cmd('display.standby').catch(e => ctx.fail?.(e)); return; }
     if (focus.startLetter()) return;                         // held push in a long list: jump by first letter (a second hold leaves it and goes back as usual)
     if (focus.letter()) focus.endLetter();
     if (onNow() && !focus.nav()) focus.enterNav();
@@ -71,6 +79,7 @@ export function setupInput(ctx) {
 
   store.onEvent((name, data) => {
     if (/^encoder|^home$/.test(name) && ctx.wake?.skip()) return;       // impl-wake: the encoder skips the wake animation and does nothing else
+    if (name === 'wake') wokeAt = performance.now();
     if (name === 'encoder') onDelta(data.delta, true);
     else if (name === 'encoder_push') onPush();
     else if (name === 'encoder_long') onLong();
@@ -85,6 +94,7 @@ export function setupInput(ctx) {
     else if (k === 'ArrowDown' || k === 'ArrowUp') {          // keyboard fallback: up/down move the cursor (the first press enters NAV), without a list they are volume
       const d = k === 'ArrowDown' ? 1 : -1;
       lastPush = -1e9;
+      if (!navOn()) { volume(-d); e.preventDefault(); return; }
       if (focus.nav()) focus.delta(d); else if (focus.has()) focus.enterNav(); else volume(-d);
     }
     else if (k === 'Enter') onPush();
