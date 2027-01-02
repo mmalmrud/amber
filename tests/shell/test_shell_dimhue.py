@@ -112,3 +112,13 @@ def test_dark_shades_are_red_heavy(page):
     for name, px in samples.items():
         if px and max(px) > 10:
             assert hue(px) <= 20, (name, px, hue(px))
+
+
+def test_dimmed_bluetooth_logo_has_no_olive_pixels(page, server):
+    """UX2-41: the Bluetooth NOW screen shows the Amber logo; dimmed it stays orange too."""
+    page.goto(f"{server}/index.html?mock=1&source=bluetooth")
+    page.wait_for_selector(".now .cover canvas")
+    page.wait_for_timeout(900)
+    dim(page, "0.65")
+    bad = off_hue(page)
+    assert not bad, bad.most_common(6)

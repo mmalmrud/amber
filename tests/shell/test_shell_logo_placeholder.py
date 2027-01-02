@@ -1,5 +1,4 @@
-"""No-cover placeholder is the Amber logo (five letter tiles, double rules), drawn through the amber mapping; real covers and the
-Bluetooth phone placeholder are unaffected."""
+"""No-cover placeholder is the Amber logo (five letter tiles, double rules), drawn through the amber mapping; real covers are unaffected. The Bluetooth source shows the same logo (UX2-41)."""
 import pytest
 
 from test_shell_cover import page, browser, server, STATS, ROOT, SHELL  # noqa: F401
@@ -47,9 +46,24 @@ def test_now_shows_logo_for_a_no_cover_track_and_real_covers_are_unchanged(page)
     assert page.errors == []
 
 
-def test_phone_placeholder_kept():
-    src = (SHELL / "js/dither.js").read_text()
-    assert "function phonePlaceholder()" in src and "if (kind === 'phone') return phonePlaceholder();" in src
+def test_phone_placeholder_is_gone_and_bluetooth_uses_the_logo(page):
+    """UX2-41: the Bluetooth no-cover art is the Amber tile logo, pixel-identical to the normal placeholder."""
+    assert "phonePlaceholder" not in (SHELL / "js/dither.js").read_text()
+    same = page.evaluate("""async () => { const m = await import('/js/dither.js'); const px = async kind => { const c = document.createElement('canvas'); c.width = c.height = 276;
+        m.showCover(c, '', false, kind); await new Promise(r => setTimeout(r, 700)); return Array.from(c.getContext('2d').getImageData(0, 0, 276, 276).data).join(); };
+      return (await px('phone')) === (await px(undefined)); }""")
+    assert same
+
+
+def test_bluetooth_now_screen_shows_the_logo_tiles(page):
+    page.goto(page.url.split("?")[0] + "?mock=1&source=bluetooth")
+    page.wait_for_selector(".now .cover canvas")
+    page.wait_for_timeout(900)
+    # the logo has lit pixels in the tile band (y 116-160 of 276) and nothing in the top 90 px; the old phone drawing filled the top
+    r = page.evaluate("""() => { const c = document.querySelector('.now .cover canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let top = 0, band = 0;
+      for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4] > 60) { if (y < 90) top++; else if (y >= 116 && y < 160) band++; }
+      return [top, band]; }""")
+    assert r[0] == 0 and r[1] > 500, r
 
 
 def test_letter_strokes_survive_at_list_thumbnail_size(page):

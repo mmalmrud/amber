@@ -21,19 +21,6 @@ const RAMP = (() => {
 const DITHER_LEVELS = 5;
 const LIN = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= .04045 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4); });
 
-function phonePlaceholder() {                 // Bluetooth source: AVRCP carries no cover, so a phone with radio waves
-  const c = document.createElement('canvas'); c.width = c.height = 140;
-  const g = c.getContext('2d');
-  g.fillStyle = '#222'; g.fillRect(0, 0, 140, 140);
-  g.fillStyle = '#ddd'; g.fillRect(44, 22, 52, 96);                       // handset
-  g.fillStyle = '#333'; g.fillRect(49, 32, 42, 68);                       // screen
-  g.fillStyle = '#ddd'; g.fillRect(63, 106, 14, 6);                       // button
-  g.strokeStyle = '#fff'; g.lineWidth = 4;
-  for (const r of [14, 26, 38]) { g.beginPath(); g.arc(100, 40, r, -0.9, 0.9); g.stroke(); }   // radio waves
-  g.beginPath(); g.arc(100, 40, 3, 0, 7); g.fillStyle = '#fff'; g.fill();
-  return c;
-}
-
 // No-cover placeholder: the Amber logo (DEC style: AMBER in five square tiles, alternately filled and outlined, double rules above
 // and below, no other marks). Drawn in greyscale on a 276 px canvas (the NOW size), flat and high contrast, so level() maps it
 // onto the theme's amber ramp and the dither leaves it crisp. Grey values are chosen to land on dither levels: 0 / 92 / 144 / 255 (exact dither levels 1, 2).
@@ -55,11 +42,10 @@ function logoPlaceholder() {
 }
 
 // The logo is a greyscale drawing meant for the amber mapping: the FULL COLOUR style would show it as plain grey/white, so it always
-// uses the amber dither (or duotone) instead. The Bluetooth phone placeholder gets the same treatment.
+// uses the amber dither (or duotone) instead. The Bluetooth source (AVRCP carries no cover) shows the same logo (UX2-41; kind 'phone' is kept by the callers).
 const phStyle = style => style === 'color' ? 'dither' : style;
 
-function placeholder(kind) {                  // used when there is no cover
-  if (kind === 'phone') return phonePlaceholder();
+function placeholder(kind) {                  // used when there is no cover; the Bluetooth source ('phone') shows the same Amber logo
   return logoPlaceholder();
 }
 
