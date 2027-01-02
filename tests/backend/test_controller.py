@@ -461,3 +461,12 @@ async def test_stop_is_bounded_when_a_step_hangs(ctrl):
     t0 = time.monotonic()
     await ctrl.stop()
     assert time.monotonic() - t0 < 2 and closed == ["spotify"]
+
+
+async def test_display_standby_command(ctrl):
+    """UX2-44: the knob's long push with encoder navigation off enters soft standby at once."""
+    await ctrl.handle_cmd(None, "display.standby", {})
+    snap = ctrl.snapshot()
+    assert snap["standby"] and snap["display"]["power"] == "off"
+    await ctrl.handle_cmd(None, "display.wake", {})                 # any input leaves it again
+    assert not ctrl.snapshot()["standby"]

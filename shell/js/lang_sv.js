@@ -250,6 +250,7 @@ export const SV = {
   "The phone's volume slider follows and controls Amber's volume": 'Telefonens volymreglage följer och styr Ambers volym',
   'YouTube resolution': 'YouTube-upplösning', 'Highest resolution played': 'Högsta upplösning som spelas', 'USB signal threshold': 'USB-signaltröskel', 'USB signal hold': 'USB-signalhåll',
   'Bluetooth input': 'Bluetooth-ingång', 'A2DP sink: a phone plays through Amber': 'A2DP: en telefon spelar via Amber',
+  'Encoder navigation': 'Rattnavigering', 'Off: turn is volume, push is play/pause, hold is standby': 'Av: vrid är volym, tryck är spela/pausa, håll är vänteläge',
   'High contrast': 'Hög kontrast', 'Glow and scanlines off, brighter borders': 'Glöd och rasterlinjer av, ljusare ramar',
 
   // ---- messages that come ready-made from the backend (Controller.notice, error replies, page titles and notes); matched by tr()

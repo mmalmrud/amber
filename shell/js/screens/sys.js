@@ -13,7 +13,7 @@ import { createApply, isApply } from './apply.js';
 import { createRoom, isRoom, roomSummary } from './roomcorr.js';
 import { t, tr } from '../i18n.js';
 
-const DISPLAY_KEYS = ['display.language', 'display.brightness', 'display.glow', 'display.scanlines', 'display.high_contrast', 'display.motion', 'display.cover_style'];
+const DISPLAY_KEYS = ['display.language', 'display.brightness', 'display.glow', 'display.scanlines', 'display.high_contrast', 'display.motion', 'display.cover_style', 'display.encoder_nav'];
 const col = (title, rows) => h('div', {}, h('div', { class: 'lab' }, title), h('div', { class: 'stack' }, rows));
 
 // The menu rows show their current value (F35); POWER DOWN and REBOOT live on the SYSTEM INFO page.

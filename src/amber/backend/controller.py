@@ -1906,6 +1906,9 @@ class Controller:
         if cmd == "display.sleep":
             await self.dispatch_idle(self.idle.sleep())
             return None
+        if cmd == "display.standby":                # UX2-44: the knob's long push with encoder navigation off (awake: enter soft standby; asleep the input itself already woke it)
+            await self.dispatch_idle(self.idle.enter_standby())
+            return None
         if cmd == "shell.ready":                    # the page painted its first frame: the compositor may show the window (no blank first frame)
             await self._desktop("reveal_shell")
             if not self._shell_seen:                # UX2-42: the panel is visible for the first time: fully on, the idle clocks start now (not in standby / off)

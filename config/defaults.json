@@ -241,6 +241,7 @@
     "high_contrast": false,
     "motion": "full",
     "cover_style": "dither",
+    "encoder_nav": true,
     "dim_after_min": 2,
     "dim_level": 35,
     "off_after_min": 10,
