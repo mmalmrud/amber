@@ -124,7 +124,7 @@ def power(page):
 
 def test_tabs_and_header_in_db(page, backend):
     base, _ = backend
-    for name, needle in [("src", "SET UP NAS"), ("dsp", "CROSSOVER / SUB"), ("sys", "DISPLAY & IDLE"), ("now", "MOCK TRACK ONE")]:
+    for name, needle in [("src", "SET UP NAS"), ("dsp", "CROSSOVER / SUB"), ("sys", "DISPLAY & IDLE"), ("now", "CHOOSE A SOURCE")]:
         tab(page, name)
         assert needle in page.inner_text("#view")
         shot(page, f"tab-{name}")
