@@ -444,10 +444,11 @@ can be developed in any desktop browser. Mockups: `docs/mockups/*.html`.
 - **Encoder (`input.js`, `focus.js`).** The shell always holds the encoder (`input.grab` on after the first render), so it does the volume itself. Two modes.
   **VOL** (default, cursor hidden): turn = `volume.step` on every screen; push = play/pause on NOW, and on any other screen with focus items it enters **NAV**;
   long-press = home as before (on NOW, where home is a no-op, a long-press enters NAV instead). **NAV**: turn moves the cursor, push activates (`press`) or enters
-  edit (`edit`: slider, `< >` row, segmented row: turn edits, push confirms). NAV ends after 4 s without a turn or push (`NAV_MS`, which also cancels an edit),
+  edit (`edit`: slider, `< >` row, segmented row: turn edits, push confirms). NAV ends after 8 s without a turn or push (`NAV_MS`, which also cancels an edit),
   on any touch, and never while a sheet or confirm page is open or a wizard asks (`view.navSticky()`, the room-correction wizard does): sheets, confirms and
   wizards stay fully usable with the knob. A top-bar chip shows `NAV` (filled) while navigating and `VOL` for 1.5 s when it ends. The keyboard fallback keeps
   Up/Down as cursor keys (the first press enters NAV) and Left/Right as encoder turns; without focus items Up/Down are volume.
+  **Long lists (UX2-16).** In NAV on a list of 12+ rows a long-press (held push) starts the **letter jump** instead of going back: the turn jumps between first letters (a box at the right shows the letter, `.letterjump`), a push settles on the row, a second long-press leaves it and goes back as usual. **Double push** (two pushes within 250 ms, not on NOW, not while editing) = BACK one level.
 - **Tabs in the ring (F05).** The ring is `[tabs item, ...items]`; the tabs item lives in `focus.js` outside `items`, so screens' `focus.index()` / `setIndex()`
   are unchanged. Turn up from the first item to reach it; its `.tab.active` gets the cursor, push enters edit and the turn cycles the four tabs (the NAV state
   and the tabs edit survive the screen change, `focus.reset()`). NOW registers its own items (QUEUE, transport ...) for NAV.

@@ -372,6 +372,7 @@ def test_no_encoder_cursor_or_pressed_box_after_boot_and_after_a_standby_wake(br
     standby(pg, True)
     pg.wait_for_timeout(150)
     assert pg.evaluate("document.querySelectorAll('#view .focus, #view .pressed').length") == 0
+    pg.wait_for_timeout(300)                                                # (two pushes closer than 250 ms are a double push = BACK)
     pg.evaluate("window.amberMock.event('encoder_push', {})")
     pg.wait_for_selector("#view .focus", state="attached")               # (the screen is hidden while off)
     standby(pg, False)

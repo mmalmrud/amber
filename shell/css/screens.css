@@ -586,3 +586,6 @@ html.short .netip .iprow{margin-top:4px}
    layout are unchanged, the text sits on the column of the title, the ">" chevron is the affordance. The focus state (base.css .focus) still draws the box,
    and the pressed state keeps its amber fill. */
 .artist.jump,.album.jump{border-color:transparent;margin-left:-2px;padding-left:4px}
+/* impl-enc2: letter jump (held push in a long list): the current first letter in a box, same look as the scroll bar bubble */
+.letterjump{position:fixed;right:96px;top:50%;margin-top:-48px;width:96px;height:96px;line-height:92px;text-align:center;font-size:var(--fs-hero);background:#000;color:var(--a);border:2px solid var(--a);box-sizing:border-box;pointer-events:none;z-index:50}
+.letterjump[hidden]{display:none!important}
