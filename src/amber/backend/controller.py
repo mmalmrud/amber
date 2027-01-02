@@ -1192,6 +1192,8 @@ class Controller:
         elif name == "long":
             if grabbed:
                 self.event("encoder_long")
+                if not self.cfg["display"].get("encoder_nav", True):      # UX2-44: a plain remote: the shell turns the long push into standby, nothing else
+                    return
             await self.app_home()
 
     # ------------------------------------------------------------ commands

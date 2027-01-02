@@ -470,3 +470,14 @@ async def test_display_standby_command(ctrl):
     assert snap["standby"] and snap["display"]["power"] == "off"
     await ctrl.handle_cmd(None, "display.wake", {})                 # any input leaves it again
     assert not ctrl.snapshot()["standby"]
+
+
+async def test_long_push_with_encoder_nav_off_is_only_the_event(ctrl):
+    """UX2-44: a grabbed long push with display.encoder_nav off reaches the shell (it sends display.standby) and does not also go home."""
+    ctrl.client.grab = True
+    ctrl.cfg["display"]["encoder_nav"] = False
+    await ctrl.on_input("long", None)
+    assert await events(ctrl, "encoder_long") and not await events(ctrl, "home")
+    ctrl.cfg["display"]["encoder_nav"] = True                       # on: as before, the long push also goes home
+    await ctrl.on_input("long", None)
+    assert await events(ctrl, "home")
