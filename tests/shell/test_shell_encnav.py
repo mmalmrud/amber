@@ -1,6 +1,6 @@
 """UX2-44: display.encoder_nav. On (default) = today's knob; off = a plain remote (turn = volume, push = play/pause, hold = standby),
-no NAV, no cursor, no letter jump, no double push back."""
-With it off, sheets and confirm pages are touch-only (decided 2027-01-02): focus.show() / enterNav() are no-ops.
+no NAV, no cursor, no letter jump, no double push back. Sheets and confirm pages are then touch-only (decided 2027-01-02):
+focus.show() / enterNav() are no-ops."""
 import pathlib
 
 import pytest
