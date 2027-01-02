@@ -96,3 +96,19 @@ def test_double_push_goes_back_one_level(page):
     page.evaluate("window.amberMock.event('encoder_push', {}); setTimeout(() => window.amberMock.event('encoder_push', {}), 120)")
     page.wait_for_timeout(500)
     assert page.locator(".bdetail").count() == 0
+
+
+def test_double_push_is_off_where_a_push_is_play_pause(page):
+    assert page.locator(".now .title").count() == 1                    # NOW: no list focus, a push is transport
+    page.evaluate("(() => { const m = window.amberMock, h = m.handlers['transport.toggle']; window.__n = 0; m.handlers['transport.toggle'] = (...a) => { window.__n++; return h(...a); }; })()")
+    page.evaluate("window.amberMock.event('encoder_push', {}); setTimeout(() => window.amberMock.event('encoder_push', {}), 100)")
+    page.wait_for_timeout(400)
+    assert page.locator(".now .title").count() == 1 and page.evaluate("window.__n") == 2   # two plain toggles, nothing went back
+
+
+def test_letter_box_stacks_under_the_wake_overlay(page):
+    open_chill(page)
+    enter_rows(page)
+    ev(page, "encoder_long")
+    assert letter_box(page) is not None
+    assert page.evaluate("document.getElementById('screen').contains(document.querySelector('.letterjump'))")

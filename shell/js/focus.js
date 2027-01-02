@@ -42,7 +42,7 @@ function arm() {
 const letterOf = it => { const c = (it?.el?.querySelector?.('.nm')?.textContent || it?.el?.textContent || '').trim().charAt(0).toUpperCase(); return /[A-ZÅÄÖ]/.test(c) ? c : c ? '#' : ''; };
 function letterPaint() {
   if (!letter) { if (letterEl) letterEl.hidden = true; return; }
-  if (!letterEl) { letterEl = document.createElement('div'); letterEl.className = 'letterjump'; document.body.appendChild(letterEl); }
+  if (!letterEl) { letterEl = document.createElement('div'); letterEl.className = 'letterjump'; (document.getElementById('content') || document.body).appendChild(letterEl); }   // inside #screen: under #wake, #scan and #dim
   letterEl.textContent = letterOf(items[idx]) || '?'; letterEl.hidden = false;
 }
 function setNav(on) {

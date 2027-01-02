@@ -48,11 +48,11 @@ export function setupInput(ctx) {
     else if (focus.nav()) focus.delta(Math.sign(d), fast && focus.accelOk() ? listSteps(d, dt, focus.count()) : Math.abs(Math.round(d)));
     else volume(fast ? Math.sign(d) * volumeSteps(d, dt, stepDb()) : d);
   };
-  // Double push (two pushes within DOUBLE_MS, away from NOW and not while editing) = BACK, one level up: the fast way out of a long path.
+  // Double push (two pushes within DOUBLE_MS, only where a single push is not play/pause: in NAV or on a screen with items; not while editing) = BACK, one level up: the fast way out of a long path.
   const DOUBLE_MS = 250;
   let lastPush = -1e9;
   const onPush = () => {
-    const now = performance.now(), dbl = now - lastPush < DOUBLE_MS && !onNow() && !focus.editing() && !focus.letter();
+    const now = performance.now(), dbl = now - lastPush < DOUBLE_MS && (focus.nav() || (focus.has() && !onNow())) && !focus.editing() && !focus.letter();   // off where a single push is transport
     lastPush = dbl ? -1e9 : now;
     if (dbl) { ctx.back(); return; }
     if (focus.letter()) focus.endLetter();                   // push settles on the letter's row
