@@ -226,6 +226,7 @@ def test_focus_returns_to_name_row_after_escape_and_save(page):
             break
     assert page.evaluate("document.querySelector('.focus')?.dataset.key") == "bluetooth.device_name"
     for how in ("escape", "save"):
+        page.wait_for_timeout(300)                                          # (two pushes closer than 250 ms are a double push = BACK)
         page.keyboard.press("Enter")
         page.wait_for_selector("[data-sheet=text] input")
         page.focus("[data-sheet=text] input")

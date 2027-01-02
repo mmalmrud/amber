@@ -266,6 +266,7 @@ def test_queue_sheet_go_to_album_spotify_playing_row_only_and_encoder(open_now):
     pg.wait_for_selector(".qcur.focus")
     encoder(pg, "encoder_push")
     pg.wait_for_selector(".sheet")
+    pg.wait_for_timeout(300)                                                 # (two pushes closer than 250 ms are a double push = BACK)
     encoder(pg, "encoder_push")                                              # the first sheet button: GO TO ALBUM
     assert "KIND OF BLUE" in crumb(pg)
 

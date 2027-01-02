@@ -43,6 +43,7 @@ export function setupInput(ctx) {
   // `fast`: a real encoder event (accelerated by turn speed); the keyboard fallback passes false and always moves one step.
   const onDelta = (d, fast = false) => {
     if (!Math.round(d)) return;
+    lastPush = -1e9;
     const dt = fast ? gap(d) : 0;
     if (focus.letter()) focus.letterStep(Math.sign(d));
     else if (focus.nav()) focus.delta(Math.sign(d), fast && focus.accelOk() ? listSteps(d, dt, focus.count()) : Math.abs(Math.round(d)));
@@ -50,7 +51,7 @@ export function setupInput(ctx) {
   };
   // Double push (two pushes within DOUBLE_MS, only where a single push is not play/pause: in NAV or on a screen with items; not while editing) = BACK, one level up: the fast way out of a long path.
   const DOUBLE_MS = 250;
-  let lastPush = -1e9;
+  let lastPush = -1e9;                                       // a turn or a hold between two pushes makes them two single pushes
   const onPush = () => {
     const now = performance.now(), dbl = now - lastPush < DOUBLE_MS && (focus.nav() || (focus.has() && !onNow())) && !focus.editing() && !focus.letter();   // off where a single push is transport
     lastPush = dbl ? -1e9 : now;
@@ -61,6 +62,7 @@ export function setupInput(ctx) {
     else ctx.cmd('transport.toggle').catch(e => ctx.fail?.(e));
   };
   const onLong = () => {
+    lastPush = -1e9;
     if (focus.startLetter()) return;                         // held push in a long list: jump by first letter (a second hold leaves it and goes back as usual)
     if (focus.letter()) focus.endLetter();
     if (onNow() && !focus.nav()) focus.enterNav();
@@ -82,6 +84,7 @@ export function setupInput(ctx) {
     else if (k === 'ArrowLeft') onDelta(-1);
     else if (k === 'ArrowDown' || k === 'ArrowUp') {          // keyboard fallback: up/down move the cursor (the first press enters NAV), without a list they are volume
       const d = k === 'ArrowDown' ? 1 : -1;
+      lastPush = -1e9;
       if (focus.nav()) focus.delta(d); else if (focus.has()) focus.enterNav(); else volume(-d);
     }
     else if (k === 'Enter') onPush();
